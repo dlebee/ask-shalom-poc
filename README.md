@@ -31,3 +31,12 @@ session/     session service contract              service/ (in-agent daemon / s
 shalom/      Model, Voice, Memory interfaces       ollama/, router, MCP server, web UI
 cmd/         ask-shalom (client: CLI, MCP, UI), controller-kevaso, controller-k8s, sidecar
 ```
+
+## Run it
+
+`demo.sh` runs the whole path, timed: both targets added and installed, a Claude Code agent on
+Kevaso and a Cursor agent on Kubernetes (kind), sessions started, sent to, read back and stopped
+through Shalom, agents deleted. `./demo.sh chat` uses local Qwen (Ollama), `./demo.sh mcp` uses
+Claude Code as the MCP client, `./demo.sh build` rebuilds the Kevaso binaries and the kind images.
+It needs `KEVASO_CONFIG` (a kvo config with a certificate context). What it showed, and what is
+left to decide: NOTES-integration.md.

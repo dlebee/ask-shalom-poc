@@ -89,6 +89,43 @@ desktop app ────────────┘    (same tools)             
 - `tools.Set.Open` (an Opener; nil = `target.Open`), `shalom/models` (model from a spec string, used
   by the CLI and the app), `AgentRow.Message` (why an agent isn't Ready).
 
+## End to end, timed (2026-12-27, this Mac → personal Kevaso in OVH Vint Hill, and kind)
+
+`./demo.sh chat` (Shalom on `ollama:qwen3.5:4b`) and `./demo.sh mcp` (Claude Code 2.1.355,
+`--model haiku`, per-run `--mcp-config` with `--strict-mcp-config`, its own tools off, from an empty
+folder). Agent `builder` = claude on personal (placed by Kevaso; the controller is on personal-w1),
+`reviewer` = cursor on kind. Each Shalom step is one request, start to reply.
+
+| Step | chat (Qwen) | mcp (Claude Code) |
+|---|---|---|
+| targets add (kevaso / kubernetes) | 0.63 s / 0.75 s | 0.79 s / 0.05 s |
+| targets install (kevaso / kubernetes) | 2.60 s / 0.12 s | 3.02 s / 0.08 s |
+| Shalom: create claude agent on personal | 11.45 s (model cold) | 3.21 s |
+| Shalom: create cursor agent on kind | 6.71 s | 2.40 s |
+| builder Ready (VM boot + Claude Code install + push) | 43.5 s | 46.6 s |
+| reviewer Ready (pod, images loaded) | under 1 s after create | under 1 s |
+| Shalom: start session (builder / reviewer) | 2.49 s / 2.04 s | 2.78 s / 2.60 s |
+| Shalom: send text (builder / reviewer) | 2.78 s / 2.75 s | 3.88 s / 3.13 s |
+| Shalom: read back (builder / reviewer) | 3.79 s / 3.60 s | 3.90 s / 4.26 s |
+| Shalom: what is going on (all panes) | 2.01 s | 4.18 s |
+| Shalom: stop session (builder / reviewer) | 1.98 s / 1.82 s | 3.31 s / 4.18 s |
+| Shalom: delete agent (builder / reviewer) | 1.95 s / 1.44 s | 5.41 s / 4.24 s |
+
+Tool time inside those (from `--timing`): Kevaso session calls 80 to 240 ms (an exec relay per
+CLI run; about 70 ms on a kept connection), kind 9 to 40 ms, the rest is the model. Qwen's routing
+was right on every step. Both agents reported `login: missing` in `Agent.status` and their
+sessions `needs-you` with a `sign in:` ask, which is expected: no CLI inside an agent is signed in.
+
+Found on the way and fixed: Cursor's sign-in link screen (after a key on "Press any key to log
+in") read as `done`; it is now a `sign in:` ask. In the first MCP run Claude Code, started in the
+repository with its own tools on, read "Delete the agent builder" as a code change (its writes were
+refused; nothing changed). `demo.sh` now runs it from an empty folder with `--tools ""`, so only
+Ask Shalom's tools exist. Worth the same care in any doc that tells people to use Claude Code as
+the client.
+
+Not checked: the desktop app's window in `ASKSHALOM_DATA=real` (its backend runs the router in a
+test over the demo world, and its config discovery reads the real kvo config and kubeconfig).
+
 ## Decisions for the owner
 
 Real design choices the integration ran into; nothing below is in code beyond what the POC needed
@@ -125,3 +162,13 @@ to run.
     Kubernetes the pod template is updated. Same behaviour on both, or not?
 12. **Status refresh**: controllers poll each Ready agent every 10 s. Fine for a few agents; for
     many, the session service could push (Kevaso panes already do) instead.
+
+## Left running
+
+- kind cluster `ask-shalom-poc`: the controller (namespace `ask-shalom`) on the real images; no
+  agents. Namespace `demo` stays.
+- personal Kevaso: KindDefinition `agents.askshalom.ai`, silo `ask-shalom/controller` (personal-w1),
+  namespace `shalom-demo` with no agents. The earlier `shalom-demo/demo` agent (stub) was deleted.
+- The `DOCKER-USER` rules on both personal workers (removal above).
+- Ollama (`ollama serve`, qwen3.5:4b) from the shalom session; cleanup in STATUS-shalom.md.
+- Local Docker images `ask-shalom/*:poc` and `ask-shalom/controller-k8s:dev` (rebuilt here).
