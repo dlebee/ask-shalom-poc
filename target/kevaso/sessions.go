@@ -68,6 +68,10 @@ func (s *sessions) Answer(ctx context.Context, name string, approve bool) error 
 	return kevasoctl.DoJSON(ctx, s.hc, http.MethodPost, p(session.RouteAnswer, name), session.AnswerRequest{Approve: approve}, nil)
 }
 
+func (s *sessions) Stop(ctx context.Context, name string) error {
+	return kevasoctl.DoJSON(ctx, s.hc, http.MethodDelete, p(session.RouteSession, name), nil, nil)
+}
+
 func (s *sessions) Panes(ctx context.Context) ([]session.Pane, error) {
 	var out []session.Pane
 	return out, kevasoctl.GetJSON(ctx, s.hc, session.RoutePanes, &out)

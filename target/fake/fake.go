@@ -377,6 +377,26 @@ func (c *client) Answer(ctx context.Context, name string, approve bool) error {
 	return nil
 }
 
+func (c *client) Stop(ctx context.Context, name string) error {
+	if err := wait(ctx); err != nil {
+		return err
+	}
+	c.t.mu.Lock()
+	defer c.t.mu.Unlock()
+	a, s, err := c.sess(name)
+	if err != nil {
+		return err
+	}
+	for i, x := range a.Sessions {
+		if x == s {
+			a.Sessions = append(a.Sessions[:i], a.Sessions[i+1:]...)
+			break
+		}
+	}
+	c.t.save()
+	return nil
+}
+
 func (c *client) Panes(ctx context.Context) ([]session.Pane, error) {
 	ss, err := c.List(ctx)
 	if err != nil {

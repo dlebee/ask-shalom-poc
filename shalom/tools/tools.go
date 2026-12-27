@@ -328,6 +328,9 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "answer", Description: "Answer a session that needs you (state needs-you): approve or decline what it asks. Only when the user clearly says yes or no.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "approve": prop("boolean", "true to approve, false to decline."), "target": targetP}, "agent", "session", "approve")},
 			Terminal: true, Call: s.answer},
+		{Tool: shalom.Tool{Name: "stop_session", Description: "Stop (end) one session of an agent. Only when the user asks to stop or close it.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
+			Terminal: true, Call: s.stopSession},
 		{Tool: shalom.Tool{Name: "create_agent", Description: "Create a new agent on a target. Only when the user asks for a new agent.",
 			Parameters: obj(map[string]any{
 				"name": prop("string", "Agent name."), "namespace": prop("string", "Namespace; default 'default'."),
@@ -634,6 +637,16 @@ func (s *Set) answer(ctx context.Context, args map[string]any) (string, error) {
 			word = "Declined"
 		}
 		return fmt.Sprintf("%s for %s/%s.", word, agentName(e), str(args, "session")), nil
+	})
+}
+
+func (s *Set) stopSession(ctx context.Context, args map[string]any) (string, error) {
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		if err := c.Stop(ctx, str(args, "session")); err != nil {
+			return "", err
+		}
+		s.invalidate()
+		return fmt.Sprintf("Stopped session %s in %s.", str(args, "session"), agentName(e)), nil
 	})
 }
 

@@ -61,6 +61,8 @@ type SessionClient interface {
 	Send(ctx context.Context, name, text string) error
 	Output(ctx context.Context, name string, lines int) (session.Output, error)
 	Answer(ctx context.Context, name string, approve bool) error
+	// Stop ends a session (its tmux session is killed).
+	Stop(ctx context.Context, name string) error
 	Panes(ctx context.Context) ([]session.Pane, error)
 	Close() error
 }

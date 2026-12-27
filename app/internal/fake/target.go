@@ -357,6 +357,16 @@ func (fs *fsession) send(text string) {
 	fs.State, fs.Ask, fs.every = "running", "", 2
 }
 
+func (s *sessions) Stop(_ context.Context, name string) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	if _, err := s.get(name); err != nil {
+		return err
+	}
+	delete(s.a.sessions, name)
+	return nil
+}
+
 func (s *sessions) get(name string) (*fsession, error) {
 	fs, ok := s.a.sessions[name]
 	if !ok {

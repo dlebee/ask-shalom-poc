@@ -117,6 +117,10 @@ func (s *sessions) Output(ctx context.Context, name string, lines int) (session.
 	return out, s.do(ctx, http.MethodGet, path, nil, &out)
 }
 
+func (s *sessions) Stop(ctx context.Context, name string) error {
+	return s.do(ctx, http.MethodDelete, route(session.RouteSession, name), nil, nil)
+}
+
 func (s *sessions) Answer(ctx context.Context, name string, approve bool) error {
 	return s.do(ctx, http.MethodPost, route(session.RouteAnswer, name), session.AnswerRequest{Approve: approve}, nil)
 }
