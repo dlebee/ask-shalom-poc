@@ -257,7 +257,9 @@ func (a *agent) sortedSessions() []*fsession {
 	for _, s := range a.sessions {
 		out = append(out, s)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Started.Before(out[j].Started) || (out[i].Started.Equal(out[j].Started) && out[i].Name < out[j].Name) })
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Started.Before(out[j].Started) || (out[i].Started.Equal(out[j].Started) && out[i].Name < out[j].Name)
+	})
 	return out
 }
 

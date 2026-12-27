@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dlebee/ask-shalom-poc/shalom/router"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,10 @@ type Backend struct {
 	voice  voiceRun
 	emit   func(name string, data any)
 	cancel context.CancelFunc
+
+	rt    *router.Router // Shalom over the current targets (assistant.go)
+	rtKey string
+	shown *PaneRef // set by show_pane during a turn
 }
 
 func New(w Wiring, settingsPath string) (*Backend, error) {
@@ -75,9 +80,9 @@ func (b *Backend) ServiceShutdown() error {
 // ---- app state ----
 
 type AppInfo struct {
-	Mode       string `json:"mode"` // fake, demo, real
-	ModelName  string `json:"modelName"`
-	FirstRun   bool   `json:"firstRun"`
+	Mode       string     `json:"mode"` // fake, demo, real
+	ModelName  string     `json:"modelName"`
+	FirstRun   bool       `json:"firstRun"`
 	Settings   Settings   `json:"settings"`
 	VoiceState VoiceState `json:"voiceState"`
 }
@@ -277,8 +282,8 @@ func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
 	}
 	a := v1.Agent{
 		APIVersion: v1.APIVersion, Kind: v1.Kind,
-		Metadata:   v1.ObjectMeta{Name: req.Name, Namespace: req.Namespace},
-		Spec:       v1.AgentSpec{Program: v1.ProgramSpec{Kind: req.Program}},
+		Metadata: v1.ObjectMeta{Name: req.Name, Namespace: req.Namespace},
+		Spec:     v1.AgentSpec{Program: v1.ProgramSpec{Kind: req.Program}},
 	}
 	switch {
 	case req.Host != "":

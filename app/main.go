@@ -11,7 +11,13 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
+	_ "github.com/dlebee/ask-shalom-poc/program/claude"
+	_ "github.com/dlebee/ask-shalom-poc/program/cursor"
+	"github.com/dlebee/ask-shalom-poc/shalom/memory"
+	"github.com/dlebee/ask-shalom-poc/shalom/models"
 	"github.com/dlebee/ask-shalom-poc/target"
+	_ "github.com/dlebee/ask-shalom-poc/target/kevaso"
+	_ "github.com/dlebee/ask-shalom-poc/target/kubernetes"
 )
 
 //go:embed all:frontend/dist
@@ -19,17 +25,31 @@ var assets embed.FS
 
 // wiring is the one switch between fake and real data: ASKSHALOM_DATA=fake (default: fake
 // targets, empty), demo (fake targets with agents and sessions) or real (the registered target
-// platforms and the config files on this machine; Shalom's model and voice stay stubs until the
-// shalom package ships them).
+// platforms, the config files on this machine, Shalom's model from shalom/models, default local
+// Qwen, or $ASK_SHALOM_MODEL, and this device's conversation memory). Voice stays a stub.
 func wiring() backend.Wiring {
 	switch os.Getenv("ASKSHALOM_DATA") {
 	case "demo":
 		return fake.Wiring(true)
 	case "real":
 		f := fake.Wiring(false)
+		spec := models.Default()
+		model, _, err := models.New(spec)
+		if err != nil {
+			log.Fatal(err)
+		}
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			log.Fatal(err)
+		}
+		mem, err := memory.Open(filepath.Join(dir, "Ask Shalom", "memory"), memory.DeviceID())
+		if err != nil {
+			log.Fatal(err)
+		}
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
-			Model: f.Model, Memory: f.Memory, Voice: f.Voice, Models: f.Models,
+			Model: model, Memory: mem, Voice: f.Voice,
+			Models: []backend.ModelChoice{{ID: spec, Label: spec + " · Shalom's model ($ASK_SHALOM_MODEL)"}},
 		}
 	}
 	return fake.Wiring(false)

@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -36,7 +37,7 @@ type ConfigFile struct {
 }
 
 type Discoverer interface {
-	Known() []ConfigFile                 // the usual files on this machine
+	Known() []ConfigFile                  // the usual files on this machine
 	Read(path string) (ConfigFile, error) // a file the user picked
 }
 
@@ -78,8 +79,20 @@ type FileDiscoverer struct{}
 
 func (FileDiscoverer) Known() []ConfigFile {
 	home, _ := os.UserHomeDir()
+	paths := []string{filepath.Join(home, ".kevaso", "config.yaml"), filepath.Join(home, ".kube", "config")}
+	// $KVO_CONFIG and $KUBECONFIG name the files kvo and kubectl use instead (KUBECONFIG may list
+	// several).
+	if p := os.Getenv("KVO_CONFIG"); p != "" {
+		paths = append([]string{p}, paths...)
+	}
+	paths = append(paths, filepath.SplitList(os.Getenv("KUBECONFIG"))...)
 	var out []ConfigFile
-	for _, p := range []string{filepath.Join(home, ".kevaso", "config.yaml"), filepath.Join(home, ".kube", "config")} {
+	seen := map[string]bool{}
+	for _, p := range paths {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
 		if _, err := os.Stat(p); err != nil {
 			continue
 		}
@@ -92,27 +105,46 @@ func (FileDiscoverer) Known() []ConfigFile {
 	return out
 }
 
+// Read tells the two formats apart by their contexts: a kubeconfig lists them
+// (contexts: [{name: ...}], kind: Config); kvo's config (Kevaso core/internal/kvoconfig) maps
+// context name to its server and credentials (contexts: {name: {server: ...}}).
 func (FileDiscoverer) Read(path string) (ConfigFile, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return ConfigFile{}, err
 	}
 	var doc struct {
-		Kind     string `yaml:"kind"`
-		Clusters []any  `yaml:"clusters"`
-		Contexts []struct {
-			Name string `yaml:"name"`
-		} `yaml:"contexts"`
+		Kind     string    `yaml:"kind"`
+		Contexts yaml.Node `yaml:"contexts"`
 	}
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return ConfigFile{}, err
 	}
-	f := ConfigFile{Path: tildePath(path), Platform: "kevaso"}
-	if doc.Kind == "Config" || strings.Contains(path, ".kube") {
+	f := ConfigFile{Path: tildePath(path)}
+	switch doc.Contexts.Kind {
+	case yaml.MappingNode:
+		f.Platform = "kevaso"
+		for i := 0; i+1 < len(doc.Contexts.Content); i += 2 {
+			f.Contexts = append(f.Contexts, doc.Contexts.Content[i].Value)
+		}
+		sort.Strings(f.Contexts)
+	case yaml.SequenceNode:
 		f.Platform = "kubernetes"
-	}
-	for _, c := range doc.Contexts {
-		f.Contexts = append(f.Contexts, c.Name)
+		var list []struct {
+			Name string `yaml:"name"`
+		}
+		if err := doc.Contexts.Decode(&list); err != nil {
+			return ConfigFile{}, err
+		}
+		for _, c := range list {
+			f.Contexts = append(f.Contexts, c.Name)
+		}
+	default:
+		if doc.Kind == "Config" {
+			f.Platform = "kubernetes"
+			break
+		}
+		return ConfigFile{}, fmt.Errorf("%s: neither a kvo config nor a kubeconfig (no contexts)", path)
 	}
 	return f, nil
 }

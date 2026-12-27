@@ -41,6 +41,8 @@ type ShowPane func(targetName string, agent target.AgentRef, pane session.Pane)
 type Set struct {
 	refs   []target.Ref
 	OnShow ShowPane
+	// Open opens a target from its ref; nil is target.Open (the registered platforms).
+	Open target.Opener
 
 	mu      sync.Mutex
 	targets map[string]target.Target
@@ -83,7 +85,11 @@ func (s *Set) target(ctx context.Context, name string) (target.Target, error) {
 	}
 	for _, r := range s.refs {
 		if r.Name == name {
-			t, err := target.Open(ctx, r)
+			open := s.Open
+			if open == nil {
+				open = target.Open
+			}
+			t, err := open(ctx, r)
 			if err != nil {
 				return nil, err
 			}

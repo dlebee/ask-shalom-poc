@@ -21,8 +21,8 @@ import (
 	"github.com/dlebee/ask-shalom-poc/config"
 	askmcp "github.com/dlebee/ask-shalom-poc/mcp"
 	"github.com/dlebee/ask-shalom-poc/shalom"
-	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 	"github.com/dlebee/ask-shalom-poc/shalom/memory"
+	"github.com/dlebee/ask-shalom-poc/shalom/models"
 	"github.com/dlebee/ask-shalom-poc/shalom/ollama"
 	"github.com/dlebee/ask-shalom-poc/shalom/router"
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
@@ -343,27 +343,9 @@ func toolCmd(ctx context.Context, args []string) error {
 
 // --- models ---
 
-func newModel(spec string) (shalom.Model, func(), error) {
-	kind, arg, _ := strings.Cut(spec, ":")
-	switch kind {
-	case "", "ollama", "qwen":
-		return ollama.New(arg), func() {}, nil
-	case "claude", "cursor":
-		m, err := cli.New(cli.Kind(kind), arg)
-		if err != nil {
-			return nil, nil, err
-		}
-		return m, func() { m.Close() }, nil
-	}
-	return nil, nil, fmt.Errorf("unknown model %q: ollama[:tag], claude[:model], cursor[:model]", spec)
-}
+func newModel(spec string) (shalom.Model, func(), error) { return models.New(spec) }
 
-func defaultModel() string {
-	if m := os.Getenv("ASK_SHALOM_MODEL"); m != "" {
-		return m
-	}
-	return "ollama:" + ollama.DefaultModel
-}
+func defaultModel() string { return models.Default() }
 
 // --- chat ---
 

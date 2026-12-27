@@ -65,9 +65,11 @@ func (m *Model) Chat(_ context.Context, msgs []shalom.Message, _ []shalom.Tool) 
 	sess, _ := call.Arguments["session"].(string)
 	switch call.Name {
 	case "list_agents":
-		var agents []agentInfo
-		_ = json.Unmarshal([]byte(last.Content), &agents)
-		return m.route(user, agents), nil
+		var out struct {
+			Agents []agentInfo `json:"agents"` // shalom/tools' list_agents
+		}
+		_ = json.Unmarshal([]byte(last.Content), &out)
+		return m.route(user, out.Agents), nil
 	case "send_to_session":
 		var r struct{ Sent string }
 		_ = json.Unmarshal([]byte(last.Content), &r)
@@ -132,6 +134,17 @@ func (m *Model) route(user string, agents []agentInfo) shalom.Message {
 	for _, s := range target.Sessions {
 		if strings.Contains(l, strings.ToLower(s.Name)) {
 			sess = s.Name
+		}
+	}
+	if sess == "" && len(target.Sessions) > 0 {
+		// The router's tools take a named session: the one that needs you, else running, else the first.
+		sess = target.Sessions[0].Name
+		for _, want := range []string{"running", "needs-you"} {
+			for _, s := range target.Sessions {
+				if s.State == want {
+					sess = s.Name
+				}
+			}
 		}
 	}
 	args := map[string]any{"agent": target.Name}
