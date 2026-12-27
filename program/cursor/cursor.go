@@ -94,6 +94,9 @@ func (Program) State(screen []string) (v1.SessionState, string) {
 	switch {
 	case has("Press any key to log in") || has("Not logged in"):
 		return v1.SessionNeedsYou, LoginAsk + " the Cursor CLI is not signed in; the owner signs in inside the agent"
+	case has("Signing in") && has("cursor.com/login"):
+		// After a key on the screen above: the sign-in link (seen 2026-12-27, 2026.12.23-045d656).
+		return v1.SessionNeedsYou, LoginAsk + " the Cursor CLI is waiting for its sign-in link to be opened; the owner signs in inside the agent"
 	case has("Do you trust the contents of this directory"):
 		return v1.SessionNeedsYou, "trust this workspace?"
 	}
