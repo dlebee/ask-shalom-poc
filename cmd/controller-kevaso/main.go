@@ -72,9 +72,7 @@ func main() {
 
 func runController() error {
 	c, err := client.InCluster("")
-	if err == nil {
-		kevasoexec.LocalHeader = true
-	} else {
+	if err != nil {
 		if os.Getenv("KVO_CONFIG") == "" {
 			return err
 		}
