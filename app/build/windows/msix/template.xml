@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MsixPackagingToolTemplate
+    xmlns="http://schemas.microsoft.com/msix/packaging/msixpackagingtool/template/2022">
+    <Settings
+        AllowTelemetry="false"
+        ApplyACLsToPackageFiles="true"
+        GenerateCommandLineFile="true"
+        AllowPromptForPassword="false">
+    </Settings>
+    <Installer
+        Path="app"
+        Arguments=""
+        InstallLocation="C:\Program Files\Ask Shalom\Ask Shalom">
+    </Installer>
+    <PackageInformation
+        PackageName="Ask Shalom"
+        PackageDisplayName="Ask Shalom"
+        PublisherName="CN=Ask Shalom"
+        PublisherDisplayName="Ask Shalom"
+        Version="0.1.0.0"
+        PackageDescription="Talk to Shalom; it routes to your coding agents">
+        <Capabilities>
+            <Capability Name="runFullTrust" />
+            
+        </Capabilities>
+        <Applications>
+            <Application
+                Id="ai.askshalom.desktop"
+                Description="Talk to Shalom; it routes to your coding agents"
+                DisplayName="Ask Shalom"
+                ExecutableName="app"
+                EntryPoint="Windows.FullTrustApplication">
+                
+            </Application>
+        </Applications>
+        <Resources>
+            <Resource Language="en-us" />
+        </Resources>
+        <Dependencies>
+            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+        </Dependencies>
+        <Properties>
+            <Framework>false</Framework>
+            <DisplayName>Ask Shalom</DisplayName>
+            <PublisherDisplayName>Ask Shalom</PublisherDisplayName>
+            <Description>Talk to Shalom; it routes to your coding agents</Description>
+            <Logo>Assets\AppIcon.png</Logo>
+        </Properties>
+    </PackageInformation>
+    <SaveLocation PackagePath="app.msix" />
+    <PackageIntegrity>
+        <CertificatePath></CertificatePath>
+    </PackageIntegrity>
+</MsixPackagingToolTemplate>
