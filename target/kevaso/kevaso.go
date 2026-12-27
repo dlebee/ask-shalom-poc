@@ -228,37 +228,47 @@ func (t *Target) InstallDefinition(ctx context.Context) error {
 		case <-time.After(3 * time.Second):
 		}
 	}
-	bin, err := t.binaryFor(ctx, silo.Status.Host)
-	if err != nil {
-		return err
+	// Every build goes to the dist folder (the controller pushes them into agent silos); the one
+	// for this host's arch is also the controller's own binary.
+	arch := t.hostArch(ctx, silo.Status.Host)
+	dir := os.Getenv(BinDirEnv)
+	if dir == "" {
+		dir = filepath.Join("deploy", "kevaso", "bin")
 	}
-	changed, err := kevasoexec.Upload(ctx, t.c, v1.SystemNamespace, kevasodef.ControllerSilo, bin)
+	own := filepath.Join(dir, kevasodef.DistName(arch))
+	if _, err := os.Stat(own); err != nil {
+		return fmt.Errorf("no controller build for linux/%s at %s (run deploy/kevaso/build.sh, or set %s)", arch, own, BinDirEnv)
+	}
+	changed := false
+	for _, a := range []string{"amd64", "arm64"} {
+		p := filepath.Join(dir, kevasodef.DistName(a))
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		ch, err := kevasoexec.Upload(ctx, t.c, v1.SystemNamespace, kevasodef.ControllerSilo, p, kevasodef.DistDir, kevasodef.DistName(a))
+		if err != nil {
+			return fmt.Errorf("upload %s build: %w", a, err)
+		}
+		changed = changed || ch
+	}
+	ch, err := kevasoexec.Upload(ctx, t.c, v1.SystemNamespace, kevasodef.ControllerSilo, own, kevasodef.BinDir, kevasodef.BinName)
 	if err != nil {
 		return fmt.Errorf("upload controller: %w", err)
 	}
-	if changed {
-		// A new binary: end the running one; the daemon starts the new one.
+	if changed || ch {
+		// New builds: end the running controller; its daemon starts the new one.
 		_, _ = kevasoexec.Run(ctx, t.c, v1.SystemNamespace, kevasodef.ControllerSilo,
 			"sh", "-c", "pkill -f '^"+kevasodef.BinPath+" controller' || true")
 	}
 	return nil
 }
 
-func (t *Target) binaryFor(ctx context.Context, host string) (string, error) {
-	arch := "amd64"
+func (t *Target) hostArch(ctx context.Context, host string) string {
 	var h kv1.Host
 	if host != "" && t.c.Get(ctx, "Host", "", host, &h) == nil && h.Status.Arch != "" {
-		arch = h.Status.Arch
+		return h.Status.Arch
 	}
-	dir := os.Getenv(BinDirEnv)
-	if dir == "" {
-		dir = filepath.Join("deploy", "kevaso", "bin")
-	}
-	p := filepath.Join(dir, "controller-kevaso-linux-"+arch)
-	if _, err := os.Stat(p); err != nil {
-		return "", fmt.Errorf("no controller build for linux/%s at %s (run deploy/kevaso/build.sh, or set %s)", arch, p, BinDirEnv)
-	}
-	return p, nil
+	return "amd64"
 }
 
 // apply creates obj, or replaces it with this content if it exists (keeping its version).
@@ -291,10 +301,6 @@ func controllerObjects() []meta.Object {
 				{Verbs: []string{"get", "list", "watch"}, Resources: []string{kevasodef.Resource}},
 				{Verbs: []string{"update"}, Resources: []string{kevasodef.Resource + "/status"}},
 				{Verbs: []string{"get", "list", "watch", "create", "delete"}, Resources: []string{"silos"}},
-				// The binary goes in through files, is checked and moved through exec, and the
-				// session service is reached through exec (the relay).
-				{Verbs: []string{"create"}, Resources: []string{"silos/exec", "silos/files"}},
-				{Verbs: []string{"get"}, Resources: []string{"silos/files"}},
 			}},
 		&kv1.ClusterRoleBinding{TypeMeta: tm("ClusterRoleBinding"), ObjectMeta: meta.ObjectMeta{Name: kevasodef.ControllerRole},
 			RoleRef:  kv1.RoleRef{Kind: "ClusterRole", Name: kevasodef.ControllerRole},

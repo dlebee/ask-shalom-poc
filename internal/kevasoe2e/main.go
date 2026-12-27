@@ -75,7 +75,7 @@ func main() {
 		if got.Status.Phase == v1.PhaseReady {
 			break
 		}
-		if time.Since(t0) > 10*time.Minute {
+		if time.Since(t0) > 4*time.Minute {
 			log.Fatalf("not Ready after 10m: %+v", got.Status)
 		}
 		log.Printf("  %s %s", got.Status.Phase, got.Status.Message)

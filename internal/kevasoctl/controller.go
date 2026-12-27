@@ -6,10 +6,16 @@ package kevasoctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
+	"os"
 	"reflect"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"kevaso.com/core/api/client"
@@ -23,17 +29,24 @@ import (
 
 type Controller struct {
 	C *client.Client
-	// Binary is the local path of the binary uploaded into agent silos (the controller's own).
-	Binary string
+	// Dist maps Go arch to the local path of the build pushed into agent silos of that arch.
+	Dist map[string]string
+
+	sha map[string]string // Go arch -> sha256 of Dist's file
 
 	agents, silos *informer.Informer
-
-	mu       sync.Mutex
-	uploaded map[string]bool // silo UIDs that have the current binary
 }
 
 func (r *Controller) Run(ctx context.Context) {
-	r.uploaded = map[string]bool{}
+	r.sha = map[string]string{}
+	for arch, p := range r.Dist {
+		sum, err := kevasoexec.FileSHA(p)
+		if err != nil {
+			log.Printf("controller: build for %s: %v", arch, err)
+			continue
+		}
+		r.sha[arch] = sum
+	}
 	r.agents = informer.New(r.C, kevasodef.Resource)
 	r.silos = informer.New(r.C, "silos")
 	q := newQueue()
@@ -137,7 +150,7 @@ func (r *Controller) reconcile(ctx context.Context, key informer.Key) (result, e
 			Message: "silo " + key.Name + " exists and is not this agent's"})
 	}
 	if silo == nil {
-		silo = SiloFor(a, u.UID)
+		silo = SiloFor(a, u.UID, r.sha)
 		if err := r.C.Create(ctx, silo); err != nil && !client.IsAlreadyExists(err) {
 			_ = r.setStatus(ctx, u, a, v1.AgentStatus{Phase: v1.PhaseFailed, Message: "create silo: " + err.Error()})
 			return result{}, err
@@ -162,85 +175,86 @@ func (r *Controller) reconcile(ctx context.Context, key informer.Key) (result, e
 		return result{RequeueAfter: 10 * time.Second}, r.setStatus(ctx, u, a, st)
 	}
 
-	if err := r.ensureBinary(ctx, silo); err != nil {
-		st.Message = "upload session service: " + err.Error()
-		_ = r.setStatus(ctx, u, a, st)
-		return result{}, err
-	}
 	ds := daemon(silo, kevasodef.SessionDaemon)
 	if ds == nil || ds.State != "Running" {
 		st.Message = "session service " + orDash(stateOf(ds))
 		return result{RequeueAfter: 5 * time.Second}, r.setStatus(ctx, u, a, st)
 	}
-	st.Phase, st.Message = v1.PhaseReady, ""
-	if h, err := r.health(ctx, silo); err == nil {
-		now := time.Now().UTC().Truncate(time.Second)
-		if st.Login == nil || st.Login.State != h.Login {
-			st.Login = &v1.LoginStatus{State: h.Login, Checked: &now}
-		}
-		st.Sessions = h.Sessions
-	} else {
-		st.Phase, st.Message = v1.PhasePending, "session service not answering: "+err.Error()
-		return result{RequeueAfter: 5 * time.Second}, r.setStatus(ctx, u, a, st)
+	running, err := r.push(ctx, silo)
+	if err != nil {
+		st.Message = "push session service: " + err.Error()
+		_ = r.setStatus(ctx, u, a, st)
+		return result{}, err
 	}
+	if !running {
+		st.Message = "session service starting"
+		return result{RequeueAfter: 2 * time.Second}, r.setStatus(ctx, u, a, st)
+	}
+	// The session service listens on the agent's localhost only, so the controller doesn't ask
+	// it: Ready is "its daemon runs the binary". Login and sessions are left to the service
+	// (NOTES-kevaso.md).
+	st.Phase, st.Message = v1.PhaseReady, ""
 	// Ready: look again now and then for login and session changes.
 	return result{RequeueAfter: 30 * time.Second}, r.setStatus(ctx, u, a, st)
 }
 
-// ensureBinary uploads the controller's own binary into the silo once per silo UID (and again
-// after a controller restart if the silo's copy differs).
-func (r *Controller) ensureBinary(ctx context.Context, silo *kv1.Silo) error {
-	r.mu.Lock()
-	done := r.uploaded[silo.UID]
-	r.mu.Unlock()
-	if done {
-		return nil
-	}
-	changed, err := kevasoexec.Upload(ctx, r.C, silo.Namespace, silo.Name, r.Binary)
-	if err != nil {
-		return err
-	}
-	if changed {
-		log.Printf("silo %s/%s: session service binary uploaded", silo.Namespace, silo.Name)
-	}
-	r.mu.Lock()
-	r.uploaded[silo.UID] = true
-	r.mu.Unlock()
-	return nil
-}
+// HeaderBinary is sent by the running binary on the boot port with its own sha256; the one-shot
+// receiver sends none.
+const HeaderBinary = "Askshalom-Binary"
 
-type healthInfo struct {
-	Login    string
-	Sessions []v1.SessionBrief
-}
-
-// health asks the session service in the silo for its health and sessions, through the relay.
-func (r *Controller) health(ctx context.Context, silo *kv1.Silo) (healthInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+// push asks the silo's boot port what runs there. The binary answers with its sha256 (done); the
+// receiver answers without one, and gets the build for the machine it names. Returns whether the
+// binary runs.
+func (r *Controller) push(ctx context.Context, silo *kv1.Silo) (bool, error) {
+	if silo.Status.SiloIP == "" {
+		return false, fmt.Errorf("silo has no IP yet")
+	}
+	base := fmt.Sprintf("http://%s:%d", silo.Status.SiloIP, kevasodef.BootPort)
+	hc := &http.Client{Timeout: 60 * time.Second}
+	ctx5, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	sc := NewSessionHTTP(r.C, silo.Namespace, silo.Name)
-	defer sc.CloseIdleConnections()
-	var h struct {
-		Login string `json:"login"`
+	req, _ := http.NewRequestWithContext(ctx5, http.MethodGet, base+"/arch", nil)
+	resp, err := hc.Do(req)
+	if err != nil {
+		if errors.Is(err, syscall.ECONNREFUSED) {
+			return false, nil // nothing listens yet
+		}
+		return false, err
 	}
-	if err := GetJSON(ctx, sc, "/v1/health", &h); err != nil {
-		return healthInfo{}, err
+	machine, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
+	resp.Body.Close()
+	arch := kevasodef.GoArch(strings.TrimSpace(string(machine)))
+	if sum := resp.Header.Get(HeaderBinary); sum != "" {
+		if sum != r.sha[arch] {
+			log.Printf("silo %s/%s runs another build (%.12s); keeping it", silo.Namespace, silo.Name, sum)
+		}
+		return true, nil
 	}
-	var ss []struct {
-		Name  string `json:"name"`
-		State string `json:"state"`
+	path, ok := r.Dist[arch]
+	if !ok {
+		return false, fmt.Errorf("no build for %s", arch)
 	}
-	if err := GetJSON(ctx, sc, "/v1/sessions", &ss); err != nil {
-		return healthInfo{}, err
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
 	}
-	out := healthInfo{Login: h.Login}
-	for _, s := range ss {
-		out.Sessions = append(out.Sessions, v1.SessionBrief{Name: s.Name, State: v1.SessionState(s.State)})
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return false, err
 	}
-	if out.Login == "" {
-		out.Login = "unknown"
+	req, _ = http.NewRequestWithContext(ctx, http.MethodPut, base+"/bin", f)
+	req.ContentLength = fi.Size()
+	resp, err = hc.Do(req)
+	if err != nil {
+		return false, err
 	}
-	return out, nil
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return false, fmt.Errorf("receiver said %s", resp.Status)
+	}
+	log.Printf("silo %s/%s: session service binary (%s) pushed", silo.Namespace, silo.Name, arch)
+	return false, nil
 }
 
 func (r *Controller) deleteSilos(ctx context.Context, key informer.Key) error {

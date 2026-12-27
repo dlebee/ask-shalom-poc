@@ -25,7 +25,13 @@ import (
 // Run runs a command in a silo and returns its output. A non-zero exit is an error with stderr.
 func Run(ctx context.Context, c *client.Client, ns, silo string, cmd ...string) (string, error) {
 	var out, errb bytes.Buffer
-	code, err := c.Exec(ctx, ns, silo, cmd, nil, &out, &errb)
+	st, err := openExec(ctx, c, ns, silo, cmd)
+	if err != nil {
+		return "", err
+	}
+	_ = st.CloseStdin()
+	code, err := st.Wait(&out, &errb)
+	_ = st.Close()
 	if err != nil {
 		return out.String(), err
 	}
@@ -49,9 +55,9 @@ func FileSHA(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// BinarySHA is the sha256 of the binary in the silo, "" if there is none.
-func BinarySHA(ctx context.Context, c *client.Client, ns, silo string) string {
-	out, err := Run(ctx, c, ns, silo, "sh", "-c", "sha256sum "+kevasodef.BinPath+" 2>/dev/null || true")
+// RemoteSHA is the sha256 of a file in the silo, "" if there is none.
+func RemoteSHA(ctx context.Context, c *client.Client, ns, silo, path string) string {
+	out, err := Run(ctx, c, ns, silo, "sh", "-c", "sha256sum "+path+" 2>/dev/null || true")
 	if err != nil {
 		return ""
 	}
@@ -59,27 +65,27 @@ func BinarySHA(ctx context.Context, c *client.Client, ns, silo string) string {
 	return sum
 }
 
-// Upload puts the local binary at kevasodef.BinPath in the silo, unless the same one is there.
+// Upload puts the local file at dir/name in the silo (mode 0755), unless the same one is there.
 // It goes in under a new name and is renamed over the old one, so a running copy is never
 // overwritten in place. Returns whether it changed anything.
-func Upload(ctx context.Context, c *client.Client, ns, silo, local string) (bool, error) {
+func Upload(ctx context.Context, c *client.Client, ns, silo, local, dir, name string) (bool, error) {
 	want, err := FileSHA(local)
 	if err != nil {
 		return false, err
 	}
-	if BinarySHA(ctx, c, ns, silo) == want {
+	if RemoteSHA(ctx, c, ns, silo, dir+"/"+name) == want {
 		return false, nil
 	}
 	data, err := os.ReadFile(local)
 	if err != nil {
 		return false, err
 	}
-	if _, err := Run(ctx, c, ns, silo, "mkdir", "-p", kevasodef.BinDir); err != nil {
+	if _, err := Run(ctx, c, ns, silo, "mkdir", "-p", dir); err != nil {
 		return false, err
 	}
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	if err := tw.WriteHeader(&tar.Header{Name: "./" + kevasodef.BinName + ".new", Mode: 0o755, Size: int64(len(data)), ModTime: time.Now()}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: "./" + name + ".new", Mode: 0o755, Size: int64(len(data)), ModTime: time.Now()}); err != nil {
 		return false, err
 	}
 	if _, err := tw.Write(data); err != nil {
@@ -88,11 +94,14 @@ func Upload(ctx context.Context, c *client.Client, ns, silo, local string) (bool
 	if err := tw.Close(); err != nil {
 		return false, err
 	}
-	s, err := c.OpenFiles(ctx, ns, silo, client.FileWrite, kevasodef.BinDir)
+	s, err := openFiles(ctx, c, ns, silo, client.FileWrite, dir)
 	if err != nil {
 		return false, fmt.Errorf("upload: %w", err)
 	}
-	go s.SendStdin(&buf)
+	go func() {
+		_, _ = io.Copy(s, &buf)
+		_ = s.CloseStdin()
+	}()
 	var errb bytes.Buffer
 	code, err := s.Wait(io.Discard, &errb)
 	_ = s.Close()
@@ -102,7 +111,7 @@ func Upload(ctx context.Context, c *client.Client, ns, silo, local string) (bool
 	if code != 0 {
 		return false, fmt.Errorf("upload: exit %d: %s", code, strings.TrimSpace(errb.String()))
 	}
-	if _, err := Run(ctx, c, ns, silo, "mv", "-f", kevasodef.BinPath+".new", kevasodef.BinPath); err != nil {
+	if _, err := Run(ctx, c, ns, silo, "mv", "-f", dir+"/"+name+".new", dir+"/"+name); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -112,7 +121,7 @@ func Upload(ctx context.Context, c *client.Client, ns, silo, local string) (bool
 // relay in the silo. Each connection is one exec stream.
 func Dial(ctx context.Context, c *client.Client, ns, silo, addr string) (net.Conn, error) {
 	// The stream lives as long as the connection, not as long as the dial's context.
-	s, err := c.OpenExec(context.WithoutCancel(ctx), ns, silo, client.ExecRequest{Command: []string{kevasodef.BinPath, "relay", addr}})
+	s, err := openExec(context.WithoutCancel(ctx), c, ns, silo, []string{kevasodef.BinPath, "relay", addr})
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +142,7 @@ func Dial(ctx context.Context, c *client.Client, ns, silo, addr string) (net.Con
 }
 
 type execConn struct {
-	s    *client.Session
+	s    *Stream
 	r    *io.PipeReader
 	once sync.Once
 }

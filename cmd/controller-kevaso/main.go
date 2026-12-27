@@ -16,7 +16,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
 
 	"kevaso.com/core/api/client"
@@ -44,6 +48,7 @@ func main() {
 		if addr == "" {
 			addr = fmt.Sprintf("127.0.0.1:%d", session.Port)
 		}
+		go serveBoot()
 		log.Printf("session stub on %s", addr)
 		err = http.ListenAndServe(addr, kevasostub.Handler())
 	case "relay":
@@ -67,7 +72,9 @@ func main() {
 
 func runController() error {
 	c, err := client.InCluster("")
-	if err != nil {
+	if err == nil {
+		kevasoexec.LocalHeader = true
+	} else {
 		if os.Getenv("KVO_CONFIG") == "" {
 			return err
 		}
@@ -80,9 +87,46 @@ func runController() error {
 	if err != nil {
 		return err
 	}
+	// The builds InstallDefinition put next to the controller, one per arch; this binary for its own.
+	dist := map[string]string{runtime.GOARCH: self}
+	for _, arch := range []string{"amd64", "arm64"} {
+		p := filepath.Join(kevasodef.DistDir, kevasodef.DistName(arch))
+		if _, err := os.Stat(p); err == nil {
+			dist[arch] = p
+		}
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Printf("controller-kevaso: watching %s", kevasodef.Resource)
-	(&kevasoctl.Controller{C: c, Binary: self}).Run(ctx)
+	(&kevasoctl.Controller{C: c, Dist: dist}).Run(ctx)
 	return nil
+}
+
+// serveBoot answers on the boot port (open to the controller silo only) that this binary runs,
+// with its sha256, so the controller knows the push is done and the agent's binary is up.
+func serveBoot() {
+	self, err := os.Executable()
+	if err != nil {
+		log.Printf("boot port: %v", err)
+		return
+	}
+	sum, err := kevasoexec.FileSHA(self)
+	if err != nil {
+		log.Printf("boot port: %v", err)
+		return
+	}
+	machine := runtime.GOARCH
+	if out, err := exec.Command("uname", "-m").Output(); err == nil {
+		machine = strings.TrimSpace(string(out))
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(kevasoctl.HeaderBinary, sum)
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		_, _ = w.Write([]byte(machine))
+	})
+	err = http.ListenAndServe(fmt.Sprintf("0.0.0.0:%d", kevasodef.BootPort), h)
+	log.Printf("boot port: %v", err)
 }

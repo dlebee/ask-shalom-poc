@@ -26,7 +26,7 @@ const HostnameLabel = "kevaso.com/hostname"
 // SiloFor is the silo an Agent runs in: same name and namespace, labelled with the agent,
 // placement from spec.placement, the program's image and install steps, and the session service
 // as a daemon.
-func SiloFor(a v1.Agent, uid string) *kv1.Silo {
+func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 	image, install := "", []string(nil)
 	if p, ok := program.Get(a.Spec.Program.Kind); ok {
 		image, install = p.Image(a.Spec.Program), p.Install()
@@ -92,8 +92,13 @@ func SiloFor(a v1.Agent, uid string) *kv1.Silo {
 	}
 	sp.Daemons = []kv1.Daemon{{
 		Name: kevasodef.SessionDaemon,
-		Run:  "export " + env + "; " + kevasodef.WaitAndRun("session-stub"),
+		Run:  "export " + env + "\n" + kevasodef.BootAndRun(sha, "session-stub"),
 	}}
+	// The boot port, open to the controller silo only, for the push of the binary.
+	sp.Ports = []kv1.SiloPort{{Name: kevasodef.BootPortName, Port: kevasodef.BootPort}}
+	sp.Services = []kv1.SiloService{{Ports: []kv1.ServicePort{{
+		Port: kevasodef.BootPortName, AllowFrom: []string{v1.SystemNamespace + "/" + kevasodef.ControllerSilo},
+	}}}}
 	sp.Panes = &kv1.PaneConfig{Allow: []string{"status"}, MaxPanes: 16}
 	return s
 }
