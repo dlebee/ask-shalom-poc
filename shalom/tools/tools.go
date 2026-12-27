@@ -688,7 +688,11 @@ func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, err
 		return "", err
 	}
 	s.invalidate()
-	return fmt.Sprintf("Created agent %s/%s on %s (%s).", got.Metadata.Namespace, got.Metadata.Name, tgt, got.Status.Phase), nil
+	phase := string(got.Status.Phase)
+	if phase == "" {
+		phase = "starting" // the controller hasn't seen it yet
+	}
+	return fmt.Sprintf("Created agent %s/%s on %s (%s).", got.Metadata.Namespace, got.Metadata.Name, tgt, phase), nil
 }
 
 func (s *Set) deleteAgent(ctx context.Context, args map[string]any) (string, error) {

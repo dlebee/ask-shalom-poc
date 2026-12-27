@@ -49,12 +49,15 @@ kubectl --context "$KUBE_CONTEXT" get ns "$KUBE_NS" >/dev/null 2>&1 || kubectl -
 # Shalom, one request at a time: the chat with local Qwen, or Claude Code with ask-shalom as its
 # only MCP server.
 mcp_json=$data/mcp.json
+mkdir -p "$data/claude-cwd"
 printf '{"mcpServers":{"ask-shalom":{"type":"stdio","command":"%s","args":["mcp","--log","%s"],"env":{"ASK_SHALOM_CONFIG":"%s"}}}}\n' \
   "$S" "$data/mcp.log" "$ASK_SHALOM_CONFIG" > "$mcp_json"
 shalom() {
   if [ "$mode" = mcp ]; then
-    claude -p "$1" --model haiku --mcp-config "$mcp_json" --strict-mcp-config \
-      --allowedTools mcp__ask-shalom --output-format text
+    # From an empty folder with Claude Code's own tools off: only Ask Shalom's tools exist, so a
+    # request like "delete the agent builder" can't be read as a code change.
+    (cd "$data/claude-cwd" && claude -p "$1" --model haiku --tools "" --mcp-config "$mcp_json" \
+      --strict-mcp-config --allowedTools mcp__ask-shalom --no-session-persistence --output-format text)
   else
     "$S" chat --once "$1" --timing --no-memory
   fi

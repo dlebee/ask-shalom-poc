@@ -88,3 +88,40 @@ desktop app ────────────┘    (same tools)             
   check always said `unknown`. The sidecar still uses `run-shell` (tmux 3.5a in the images).
 - `tools.Set.Open` (an Opener; nil = `target.Open`), `shalom/models` (model from a spec string, used
   by the CLI and the app), `AgentRow.Message` (why an agent isn't Ready).
+
+## Decisions for the owner
+
+Real design choices the integration ran into; nothing below is in code beyond what the POC needed
+to run.
+
+1. **Program image per platform.** `Program.Image(spec)` returns one container image. Kubernetes
+   uses it; Kevaso can't (no registry the hosts can pull from), so its controller boots an
+   ubuntu-24.04 VM and runs `Install()` at first boot (fetches the CLI every time an agent is
+   made). Options: (a) push the agent images to a registry and use openshell-container on Kevaso,
+   (b) build a Kevaso VMImage with the program baked in, (c) give `Image` a platform argument.
+2. **Who may read `/v1/status`.** On Kubernetes the status listener is on the pod IP, so anything
+   in the cluster can read every agent's login state and session names/states (no screen text).
+   Options: a NetworkPolicy allowing only namespace `ask-shalom`, a token, or accept it. On Kevaso
+   only the controller silo can reach it (`allowFrom`).
+3. **Which user runs the program in a Kevaso VM.** Today root (`HOME=/root`): the login sits in
+   `/root/.claude`. A dedicated `agent` user (as in the images) needs a `user:` on the daemon and
+   the install steps run for that user.
+4. **Agent role**: a real field (`spec.description`) or the annotation `askshalom.ai/role` as the
+   official place (NOTES-shalom.md #1). Routing quality depends on it.
+5. **`SessionBrief.Title`** (and `Ask`): would let `ListAgents` alone feed Shalom's prompt instead
+   of one `List` per agent (NOTES-shalom.md #2). The status listener could carry them too.
+6. **Cursor and remote control**: keep `cursor-agent` without phone control, add a `grok` program
+   for the Grok Build CLI, or the Cursor worker (NOTES-programs.md).
+7. **Namespaces**: should `CreateAgent` create a missing namespace? Today it must exist on both
+   targets (`demo.sh` creates the kind one).
+8. **kvo login contexts**: `target/kevaso` only reads certificate contexts (or `$KVO_TOKEN`). A
+   public `api/kvoconfig` in Kevaso would let Ask Shalom use `kvo login` contexts.
+9. **Docker on Kevaso hosts**: the `DOCKER-USER` rules above are a host patch. Kevaso's host
+   firewall should add them when Docker is present (a Kevaso change, not Ask Shalom's).
+10. **Model choice in the desktop app**: real mode offers only `$ASK_SHALOM_MODEL` (default local
+    Qwen); the picker doesn't switch models yet. Which models the app should list (Qwen, the
+    signed-in Claude CLI, the Cursor CLI) is a product call.
+11. **Spec changes after creation** don't reach the workload on Kevaso (delete and create); on
+    Kubernetes the pod template is updated. Same behaviour on both, or not?
+12. **Status refresh**: controllers poll each Ready agent every 10 s. Fine for a few agents; for
+    many, the session service could push (Kevaso panes already do) instead.
