@@ -1,0 +1,174 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Tmux runs tmux against one server socket. On Kevaso (and in local mode) the service owns that
+// server; on Kubernetes the agent container keeps it (`keeper`) and the sidecar reaches it through
+// the socket on a shared emptyDir (E006), so sessions always run in the agent container.
+type Tmux struct {
+	Socket string
+}
+
+// KeeperSession keeps the server alive with no agent sessions and is never listed.
+const KeeperSession = "_ask-shalom"
+
+// Options set on every server: keep dead panes to read their exit status, keep long history.
+var serverOptions = [][]string{
+	{"set-option", "-g", "remain-on-exit", "on"},
+	{"set-option", "-g", "history-limit", "50000"},
+	{"set-option", "-g", "default-terminal", "tmux-256color"},
+}
+
+func (t Tmux) run(ctx context.Context, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "tmux", append([]string{"-S", t.Socket}, args...)...)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return out.String(), fmt.Errorf("tmux %s: %v: %s", args[0], err, strings.TrimSpace(errb.String()))
+	}
+	return out.String(), nil
+}
+
+// Running says whether the server answers.
+func (t Tmux) Running(ctx context.Context) bool {
+	_, err := t.run(ctx, "has-session", "-t", "="+KeeperSession)
+	return err == nil
+}
+
+// EnsureServer starts the server (with its keeper session) if it isn't running.
+func (t Tmux) EnsureServer(ctx context.Context) error {
+	if t.Running(ctx) {
+		return nil
+	}
+	if _, err := t.run(ctx, "-f", "/dev/null", "new-session", "-d", "-s", KeeperSession, "-x", "80", "-y", "24", "sleep infinity"); err != nil {
+		return err
+	}
+	for _, o := range serverOptions {
+		if _, err := t.run(ctx, o...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type tmuxSession struct {
+	Name       string
+	Created    time.Time
+	Title      string
+	Dead       bool
+	DeadStatus int
+}
+
+const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}"
+
+// List returns the sessions this service started (marked @ask_shalom).
+func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
+	out, err := t.run(ctx, "list-sessions", "-F", listFormat)
+	if err != nil {
+		if strings.Contains(err.Error(), "no server running") || strings.Contains(err.Error(), "No such file") {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var res []tmuxSession
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 6 || f[2] != "1" {
+			continue
+		}
+		created, _ := strconv.ParseInt(f[1], 10, 64)
+		st, _ := strconv.Atoi(f[5])
+		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st})
+	}
+	return res, nil
+}
+
+// New starts a session running command (a shell string), in dir, with env.
+func (t Tmux) New(ctx context.Context, name, dir, title, command string, env map[string]string) error {
+	args := []string{"new-session", "-d", "-s", name, "-x", "200", "-y", "50", "-c", dir}
+	for k, v := range env {
+		args = append(args, "-e", k+"="+v)
+	}
+	args = append(args, command, ";", "set-option", "-t", "="+name, "remain-on-exit", "on",
+		";", "set-option", "-t", "="+name, "@ask_shalom", "1",
+		";", "set-option", "-t", "="+name, "@ask_shalom_title", title)
+	_, err := t.run(ctx, args...)
+	return err
+}
+
+// SendText types text literally, then presses Enter on its own, so TUIs don't take the Enter as part
+// of a paste.
+func (t Tmux) SendText(ctx context.Context, name, text string) error {
+	if _, err := t.run(ctx, "send-keys", "-t", "="+name+":", "-l", text); err != nil {
+		return err
+	}
+	time.Sleep(150 * time.Millisecond)
+	_, err := t.run(ctx, "send-keys", "-t", "="+name+":", "Enter")
+	return err
+}
+
+// SendKeys sends tmux key names (e.g. "Enter", "Escape", "y").
+func (t Tmux) SendKeys(ctx context.Context, name string, keys ...string) error {
+	_, err := t.run(ctx, append([]string{"send-keys", "-t", "=" + name + ":"}, keys...)...)
+	return err
+}
+
+// Capture returns the visible screen plus up to history lines above it, trailing blanks removed.
+func (t Tmux) Capture(ctx context.Context, name string, history int) ([]string, error) {
+	out, err := t.run(ctx, "capture-pane", "-p", "-J", "-t", "="+name+":", "-S", strconv.Itoa(-history))
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " ")
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines, nil
+}
+
+func (t Tmux) Kill(ctx context.Context, name string) error {
+	_, err := t.run(ctx, "kill-session", "-t", "="+name)
+	return err
+}
+
+// Shell runs a command where the tmux server runs (the agent container, even from the sidecar) and
+// returns its exit code.
+func (t Tmux) Shell(ctx context.Context, argv []string) (int, string, error) {
+	out, err := t.run(ctx, "run-shell", "-t", "="+KeeperSession, Quote(argv)+` 2>&1; echo "ask-shalom-rc=$?"`)
+	if err != nil {
+		return -1, out, err
+	}
+	out = strings.TrimSpace(out)
+	i := strings.LastIndex(out, "ask-shalom-rc=")
+	if i < 0 {
+		return -1, out, fmt.Errorf("run-shell: no exit code in %q", out)
+	}
+	rc, _ := strconv.Atoi(strings.TrimSpace(out[i+len("ask-shalom-rc="):]))
+	return rc, strings.TrimSpace(out[:i]), nil
+}
+
+// Quote makes a POSIX shell command line from argv.
+func Quote(argv []string) string {
+	q := make([]string, len(argv))
+	for i, a := range argv {
+		if a != "" && strings.Trim(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:,@%+") == "" {
+			q[i] = a
+			continue
+		}
+		q[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
+	return strings.Join(q, " ")
+}
