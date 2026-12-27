@@ -8,19 +8,21 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/ask-shalom-session ./cmd/session-se
 
 FROM debian:trixie-slim AS cli
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      tmux ca-certificates curl git ripgrep less procps locales-all \
+      tmux ca-certificates curl git ripgrep less procps \
     && rm -rf /var/lib/apt/lists/*
-RUN useradd --create-home --uid 1000 --shell /bin/bash agent
+RUN useradd --create-home --uid 1000 --shell /bin/bash agent \
+    && install -d -o agent -g agent /opt/cursor-agent
 # The official installer (always the latest release). The version folder is moved to /opt so a
 # persistent disk mounted on $HOME doesn't hide it.
+# Install and move in one layer, so the image holds one copy.
 USER agent
-RUN curl -fsSL https://cursor.com/install | bash
+RUN curl -fsSL https://cursor.com/install | bash \
+    && dir="$(dirname "$(readlink -f /home/agent/.local/bin/cursor-agent)")" \
+    && cp -a "$dir"/. /opt/cursor-agent/ \
+    && rm -rf /home/agent/.local/share/cursor-agent /home/agent/.local/bin /home/agent/.cache
 USER root
-RUN dir="$(dirname "$(readlink -f /home/agent/.local/bin/cursor-agent)")" \
-    && cp -a "$dir" /opt/cursor-agent \
-    && ln -s /opt/cursor-agent/cursor-agent /usr/local/bin/cursor-agent \
+RUN ln -s /opt/cursor-agent/cursor-agent /usr/local/bin/cursor-agent \
     && ln -s /opt/cursor-agent/cursor-agent /usr/local/bin/agent \
-    && rm -rf /home/agent/.local/share/cursor-agent /home/agent/.local/bin/agent /home/agent/.local/bin/cursor-agent \
     && cursor-agent --version > /etc/ask-shalom-program-version
 
 FROM cli

@@ -108,7 +108,8 @@ func (Program) State(screen []string) (v1.SessionState, string) {
 	}
 	switch {
 	case has("Select login method") || has("Please run /login") || has("Invalid API key") ||
-		has("OAuth token has expired") || has("Not logged in"):
+		has("OAuth token has expired") || has("Not logged in") ||
+		has("Browser didn't open? Use the URL below to sign in") || has("Paste code here if prompted"):
 		return v1.SessionNeedsYou, LoginAsk + " Claude Code is not signed in; the owner signs in inside the agent"
 	case has("Choose the text style"):
 		return v1.SessionNeedsYou, "first run: pick a terminal theme (approve takes the default)"

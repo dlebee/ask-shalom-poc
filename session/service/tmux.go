@@ -81,7 +81,7 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 		return nil, err
 	}
 	var res []tmuxSession
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
 		f := strings.Split(line, "\t")
 		if len(f) < 6 || f[2] != "1" {
 			continue
@@ -99,9 +99,9 @@ func (t Tmux) New(ctx context.Context, name, dir, title, command string, env map
 	for k, v := range env {
 		args = append(args, "-e", k+"="+v)
 	}
-	args = append(args, command, ";", "set-option", "-t", "="+name, "remain-on-exit", "on",
-		";", "set-option", "-t", "="+name, "@ask_shalom", "1",
-		";", "set-option", "-t", "="+name, "@ask_shalom_title", title)
+	// remain-on-exit is set server-wide (serverOptions), so a finished program's pane stays readable.
+	args = append(args, command, ";", "set-option", "-t", "="+name+":", "@ask_shalom", "1",
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_title", title)
 	_, err := t.run(ctx, args...)
 	return err
 }

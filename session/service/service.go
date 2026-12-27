@@ -188,6 +188,9 @@ func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
 			out.State = string(v1.SessionDone)
 		} else {
 			out.State, out.Ask = string(v1.SessionFailed), fmt.Sprintf("the program exited with status %d", t.DeadStatus)
+			if l := lastWords(ctx, s.cfg.Tmux, t.Name); l != "" {
+				out.Ask += ": " + l
+			}
 		}
 		return out
 	}
@@ -367,6 +370,21 @@ func (s *Service) Run(ctx context.Context) {
 		case <-tick.C:
 		}
 	}
+}
+
+// lastWords is the last line the program printed before its pane died.
+func lastWords(ctx context.Context, tm Tmux, name string) string {
+	lines, err := tm.Capture(ctx, name, 50)
+	if err != nil {
+		return ""
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if l != "" && !strings.HasPrefix(l, "Pane is dead") {
+			return firstLine(l)
+		}
+	}
+	return ""
 }
 
 func firstLine(s string) string {

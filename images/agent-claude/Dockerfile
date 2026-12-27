@@ -4,24 +4,25 @@
 #   docker build -f images/agent-claude/Dockerfile -t ask-shalom/agent-claude:poc .
 FROM golang:1.27.5-trixie AS build
 WORKDIR /src
-COPY go.mod go.sum* ./
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/ask-shalom-session ./cmd/session-service
 
 FROM debian:trixie-slim AS cli
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      tmux ca-certificates curl git ripgrep less procps locales-all \
+      tmux ca-certificates curl git ripgrep less procps \
     && rm -rf /var/lib/apt/lists/*
-RUN useradd --create-home --uid 1000 --shell /bin/bash agent
+RUN useradd --create-home --uid 1000 --shell /bin/bash agent \
+    && install -d -o agent -g agent /opt/claude
 # The official installer, latest channel. Binaries are moved out of $HOME: the agent's home is its
 # persistent disk (login, sessions) and is mounted over at run time.
 ARG CLAUDE_CHANNEL=latest
+# Install and move in one layer, so the image holds one copy.
 USER agent
-RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "$CLAUDE_CHANNEL"
+RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "$CLAUDE_CHANNEL" \
+    && mv "$(readlink -f /home/agent/.local/bin/claude)" /opt/claude/claude \
+    && rm -rf /home/agent/.local/share/claude /home/agent/.local/bin/claude /home/agent/.cache
 USER root
-RUN install -m 0755 "$(readlink -f /home/agent/.local/bin/claude)" /usr/local/bin/claude \
-    && rm -rf /home/agent/.local/share/claude /home/agent/.local/bin/claude \
-    && claude --version > /etc/ask-shalom-program-version
+RUN ln -s /opt/claude/claude /usr/local/bin/claude && claude --version > /etc/ask-shalom-program-version
 
 FROM cli
 COPY --from=build /out/ask-shalom-session /usr/local/bin/ask-shalom-session
