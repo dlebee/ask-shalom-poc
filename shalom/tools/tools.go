@@ -1,0 +1,646 @@
+// Package tools is the one set of tools Ask Shalom offers: the MCP server serves them to any MCP
+// client, and Shalom's router calls the same functions in process. Each tool works on every target
+// the client knows, through target.Target only.
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/target"
+)
+
+// RoleAnnotation, when set on an Agent, says what it's for; Shalom shows it to its model so it can
+// pick an agent from what you ask. Proposed in NOTES-shalom.md.
+const RoleAnnotation = "askshalom.ai/role"
+
+// Tool is one tool: its description for models and MCP, and its handler.
+type Tool struct {
+	shalom.Tool
+	// Terminal tools are actions whose result is the whole answer (sent, started, answered): the
+	// router may relay their result without asking the model again.
+	Terminal bool
+	Call     func(ctx context.Context, args map[string]any) (string, error)
+}
+
+// ShowPane is called by show_pane; a UI sets it to bring a pane forward. Nil: show_pane just
+// returns the pane.
+type ShowPane func(targetName string, agent target.AgentRef, pane session.Pane)
+
+// Set is the tools over a list of targets.
+type Set struct {
+	refs   []target.Ref
+	OnShow ShowPane
+
+	mu      sync.Mutex
+	targets map[string]target.Target
+	clients map[string]target.SessionClient // "target/ns/name"
+	index   []entry
+	indexAt time.Time
+	// IndexTTL is how long the agent list is reused before asking the targets again.
+	IndexTTL time.Duration
+}
+
+type entry struct {
+	Target string   `json:"target"`
+	Agent  v1.Agent `json:"-"`
+}
+
+func New(refs []target.Ref) *Set {
+	return &Set{refs: refs, targets: map[string]target.Target{}, clients: map[string]target.SessionClient{}, IndexTTL: 5 * time.Second}
+}
+
+// Close closes cached session clients.
+func (s *Set) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var errs []error
+	for k, c := range s.clients {
+		errs = append(errs, c.Close())
+		delete(s.clients, k)
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Set) target(ctx context.Context, name string) (target.Target, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.targets[name]; ok {
+		return t, nil
+	}
+	for _, r := range s.refs {
+		if r.Name == name {
+			t, err := target.Open(ctx, r)
+			if err != nil {
+				return nil, err
+			}
+			s.targets[name] = t
+			return t, nil
+		}
+	}
+	return nil, fmt.Errorf("no target named %q (known: %s)", name, strings.Join(s.targetNames(), ", "))
+}
+
+func (s *Set) targetNames() []string {
+	out := make([]string, 0, len(s.refs))
+	for _, r := range s.refs {
+		out = append(out, r.Name)
+	}
+	return out
+}
+
+// agents lists every agent on every target, in parallel; cached for IndexTTL.
+func (s *Set) agents(ctx context.Context, fresh bool) ([]entry, []string) {
+	s.mu.Lock()
+	if !fresh && s.index != nil && time.Since(s.indexAt) < s.IndexTTL {
+		idx := s.index
+		s.mu.Unlock()
+		return idx, nil
+	}
+	s.mu.Unlock()
+	type res struct {
+		name string
+		as   []v1.Agent
+		err  error
+	}
+	ch := make(chan res, len(s.refs))
+	for _, r := range s.refs {
+		go func() {
+			t, err := s.target(ctx, r.Name)
+			if err != nil {
+				ch <- res{r.Name, nil, err}
+				return
+			}
+			as, err := t.ListAgents(ctx, "")
+			ch <- res{r.Name, as, err}
+		}()
+	}
+	var idx []entry
+	var problems []string
+	for range s.refs {
+		r := <-ch
+		if r.err != nil {
+			problems = append(problems, fmt.Sprintf("target %s: %v", r.name, r.err))
+			continue
+		}
+		for _, a := range r.as {
+			idx = append(idx, entry{Target: r.name, Agent: a})
+		}
+	}
+	sort.Slice(idx, func(i, j int) bool {
+		a, b := idx[i], idx[j]
+		if a.Agent.Metadata.Name != b.Agent.Metadata.Name {
+			return a.Agent.Metadata.Name < b.Agent.Metadata.Name
+		}
+		return a.Target+a.Agent.Metadata.Namespace < b.Target+b.Agent.Metadata.Namespace
+	})
+	s.mu.Lock()
+	s.index, s.indexAt = idx, time.Now()
+	s.mu.Unlock()
+	return idx, problems
+}
+
+func (s *Set) invalidate() {
+	s.mu.Lock()
+	s.index = nil
+	s.mu.Unlock()
+}
+
+// resolve finds one agent from "name", "namespace/name" or "target/namespace/name", plus an
+// optional target argument.
+func (s *Set) resolve(ctx context.Context, spec, tgt string) (entry, error) {
+	if spec == "" {
+		return entry{}, errors.New("agent is required")
+	}
+	parts := strings.Split(spec, "/")
+	var ns, name string
+	switch len(parts) {
+	case 1:
+		name = parts[0]
+	case 2:
+		ns, name = parts[0], parts[1]
+	case 3:
+		tgt, ns, name = parts[0], parts[1], parts[2]
+	default:
+		return entry{}, fmt.Errorf("bad agent %q: use name, namespace/name or target/namespace/name", spec)
+	}
+	for _, fresh := range []bool{false, true} {
+		idx, problems := s.agents(ctx, fresh)
+		var hits []entry
+		for _, e := range idx {
+			m := e.Agent.Metadata
+			if strings.EqualFold(m.Name, name) && (ns == "" || m.Namespace == ns) && (tgt == "" || e.Target == tgt) {
+				hits = append(hits, e)
+			}
+		}
+		if len(hits) == 1 {
+			return hits[0], nil
+		}
+		if len(hits) > 1 {
+			var c []string
+			for _, h := range hits {
+				c = append(c, h.Target+"/"+h.Agent.Metadata.Namespace+"/"+h.Agent.Metadata.Name)
+			}
+			return entry{}, fmt.Errorf("agent %q is ambiguous: %s. Say which one", spec, strings.Join(c, ", "))
+		}
+		if fresh {
+			msg := fmt.Sprintf("no agent %q", spec)
+			if len(problems) > 0 {
+				msg += " (" + strings.Join(problems, "; ") + ")"
+			}
+			return entry{}, errors.New(msg)
+		}
+	}
+	panic("unreachable")
+}
+
+func (s *Set) sessions(ctx context.Context, e entry) (target.SessionClient, error) {
+	m := e.Agent.Metadata
+	key := e.Target + "/" + m.Namespace + "/" + m.Name
+	s.mu.Lock()
+	if c, ok := s.clients[key]; ok {
+		s.mu.Unlock()
+		return c, nil
+	}
+	s.mu.Unlock()
+	t, err := s.target(ctx, e.Target)
+	if err != nil {
+		return nil, err
+	}
+	c, err := t.Sessions(ctx, target.AgentRef{Namespace: m.Namespace, Name: m.Name})
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if old, ok := s.clients[key]; ok {
+		c.Close()
+		return old, nil
+	}
+	s.clients[key] = c
+	return c, nil
+}
+
+// dropClient forgets a session client after an error, so the next call reconnects.
+func (s *Set) dropClient(e entry) {
+	m := e.Agent.Metadata
+	key := e.Target + "/" + m.Namespace + "/" + m.Name
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.clients[key]; ok {
+		c.Close()
+		delete(s.clients, key)
+	}
+}
+
+func agentName(e entry) string {
+	return e.Agent.Metadata.Name
+}
+
+// withSession resolves the agent and runs f with its session client.
+func (s *Set) withSession(ctx context.Context, args map[string]any, f func(e entry, c target.SessionClient) (string, error)) (string, error) {
+	e, err := s.resolve(ctx, str(args, "agent"), str(args, "target"))
+	if err != nil {
+		return "", err
+	}
+	c, err := s.sessions(ctx, e)
+	if err != nil {
+		return "", err
+	}
+	out, err := f(e, c)
+	if err != nil && ctx.Err() == nil && !isUserError(err) {
+		s.dropClient(e)
+	}
+	return out, err
+}
+
+func isUserError(err error) bool {
+	m := err.Error()
+	return strings.Contains(m, "no session") || strings.Contains(m, "not waiting") || strings.Contains(m, "already exists")
+}
+
+// Tools returns the tool list, in a stable order.
+func (s *Set) Tools() []Tool {
+	agentP := prop("string", "The agent: its name, or namespace/name, or target/namespace/name when a name is on several targets.")
+	sessionP := prop("string", "The session name inside the agent. Use the one the user names; if none, the agent's only or main session.")
+	targetP := prop("string", "Optional target name, when the user names one.")
+	return []Tool{
+		{Tool: shalom.Tool{Name: "list_targets", Description: "List the targets (platforms) this client knows and whether each answers.", Parameters: obj(nil)},
+			Call: s.listTargets},
+		{Tool: shalom.Tool{Name: "list_agents", Description: "List the agents on every target: name, what each is for, its program and its sessions with their states. Use it to find which agent fits a request.",
+			Parameters: obj(map[string]any{"target": targetP, "namespace": prop("string", "Optional namespace.")})},
+			Call: s.listAgents},
+		{Tool: shalom.Tool{Name: "list_sessions", Description: "List one agent's sessions and their states (running, idle, needs-you, done, failed).",
+			Parameters: obj(map[string]any{"agent": agentP, "target": targetP}, "agent")},
+			Call: s.listSessions},
+		{Tool: shalom.Tool{Name: "session_status", Description: "Status of one session: its state, its title, and what it asks if it needs you.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
+			Call: s.sessionStatus},
+		{Tool: shalom.Tool{Name: "read_output", Description: "Read the recent screen text of one session, to see what the agent said or did.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "lines": prop("integer", "How many recent lines; default 30."), "target": targetP}, "agent", "session")},
+			Call: s.readOutput},
+		{Tool: shalom.Tool{Name: "read_panes", Description: "Read the status panes (one line per session) of one agent, or of every agent when agent is empty. Use it for 'what is going on' questions.",
+			Parameters: obj(map[string]any{"agent": prop("string", "Optional agent; empty for all agents."), "target": targetP})},
+			Call: s.readPanes},
+		{Tool: shalom.Tool{Name: "show_pane", Description: "Bring one session's pane forward on the user's screen.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
+			Terminal: true, Call: s.showPane},
+		{Tool: shalom.Tool{Name: "send_to_session", Description: "Send the user's words to one session of one agent, as typed input. Pass the user's request through as they said it; do not do the work yourself.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "text": prop("string", "The words to send, as the user said them."), "target": targetP}, "agent", "session", "text")},
+			Terminal: true, Call: s.sendToSession},
+		{Tool: shalom.Tool{Name: "start_session", Description: "Start a new session in an agent, optionally with a first prompt.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "Name for the new session; optional."), "prompt": prop("string", "Optional first words for the session."), "target": targetP}, "agent")},
+			Terminal: true, Call: s.startSession},
+		{Tool: shalom.Tool{Name: "answer", Description: "Answer a session that needs you (state needs-you): approve or decline what it asks. Only when the user clearly says yes or no.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "approve": prop("boolean", "true to approve, false to decline."), "target": targetP}, "agent", "session", "approve")},
+			Terminal: true, Call: s.answer},
+		{Tool: shalom.Tool{Name: "create_agent", Description: "Create a new agent on a target. Only when the user asks for a new agent.",
+			Parameters: obj(map[string]any{
+				"name": prop("string", "Agent name."), "namespace": prop("string", "Namespace; default 'default'."),
+				"program": map[string]any{"type": "string", "description": "The agent program.", "enum": []any{"claude", "cursor"}},
+				"model":   prop("string", "Optional model for the program."), "role": prop("string", "Optional: what the agent is for."),
+				"target": prop("string", "Target name; required when there is more than one target."),
+			}, "name", "program")},
+			Terminal: true, Call: s.createAgent},
+		{Tool: shalom.Tool{Name: "delete_agent", Description: "Delete an agent and its workload. Only when the user asks for it by name.",
+			Parameters: obj(map[string]any{"agent": agentP, "target": targetP}, "agent")},
+			Terminal: true, Call: s.deleteAgent},
+	}
+}
+
+// Lookup returns a tool by name.
+func (s *Set) Lookup(name string) (Tool, bool) {
+	for _, t := range s.Tools() {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return Tool{}, false
+}
+
+// --- handlers ---
+
+func (s *Set) listTargets(ctx context.Context, _ map[string]any) (string, error) {
+	type row struct {
+		target.Ref
+		Health *target.Health `json:"health,omitempty"`
+		Error  string         `json:"error,omitempty"`
+	}
+	rows := make([]row, len(s.refs))
+	var wg sync.WaitGroup
+	for i, r := range s.refs {
+		rows[i].Ref = r
+		wg.Go(func() {
+			t, err := s.target(ctx, r.Name)
+			if err == nil {
+				var h target.Health
+				h, err = t.Health(ctx)
+				rows[i].Health = &h
+			}
+			if err != nil {
+				rows[i].Error = err.Error()
+			}
+		})
+	}
+	wg.Wait()
+	return js(rows)
+}
+
+type AgentRow struct {
+	Name      string            `json:"name"`
+	Namespace string            `json:"namespace"`
+	Target    string            `json:"target"`
+	Role      string            `json:"role,omitempty"`
+	Program   string            `json:"program"`
+	Phase     v1.Phase          `json:"phase,omitempty"`
+	Sessions  []v1.SessionBrief `json:"sessions,omitempty"`
+}
+
+func row(e entry) AgentRow {
+	a := e.Agent
+	return AgentRow{Name: a.Metadata.Name, Namespace: a.Metadata.Namespace, Target: e.Target, Role: a.Metadata.Annotations[RoleAnnotation],
+		Program: a.Spec.Program.Kind, Phase: a.Status.Phase, Sessions: a.Status.Sessions}
+}
+
+func (s *Set) listAgents(ctx context.Context, args map[string]any) (string, error) {
+	idx, problems := s.agents(ctx, true)
+	tgt, ns := str(args, "target"), str(args, "namespace")
+	rows := []AgentRow{}
+	for _, e := range idx {
+		if (tgt == "" || e.Target == tgt) && (ns == "" || e.Agent.Metadata.Namespace == ns) {
+			rows = append(rows, row(e))
+		}
+	}
+	out := map[string]any{"agents": rows}
+	if len(problems) > 0 {
+		out["unreachable"] = problems
+	}
+	return js(out)
+}
+
+// AgentRows is the agent list for prompts and UIs (cached index).
+func (s *Set) AgentRows(ctx context.Context) []AgentRow {
+	idx, _ := s.agents(ctx, false)
+	out := make([]AgentRow, 0, len(idx))
+	for _, e := range idx {
+		out = append(out, row(e))
+	}
+	return out
+}
+
+func (s *Set) listSessions(ctx context.Context, args map[string]any) (string, error) {
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		ss, err := c.List(ctx)
+		if err != nil {
+			return "", err
+		}
+		return js(map[string]any{"agent": agentName(e), "sessions": ss})
+	})
+}
+
+func (s *Set) sessionStatus(ctx context.Context, args map[string]any) (string, error) {
+	name := str(args, "session")
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		ss, err := c.List(ctx)
+		if err != nil {
+			return "", err
+		}
+		for _, x := range ss {
+			if x.Name == name {
+				return js(map[string]any{"agent": agentName(e), "session": x})
+			}
+		}
+		return "", fmt.Errorf("agent %s has no session %q", agentName(e), name)
+	})
+}
+
+func (s *Set) readOutput(ctx context.Context, args map[string]any) (string, error) {
+	n := num(args, "lines", 30)
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		o, err := c.Output(ctx, str(args, "session"), n)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s/%s, last %d lines:\n%s", agentName(e), str(args, "session"), len(o.Lines), strings.Join(o.Lines, "\n")), nil
+	})
+}
+
+func (s *Set) readPanes(ctx context.Context, args map[string]any) (string, error) {
+	type paneRow struct {
+		Agent  string `json:"agent"`
+		Target string `json:"target"`
+		session.Pane
+	}
+	var es []entry
+	if str(args, "agent") != "" {
+		e, err := s.resolve(ctx, str(args, "agent"), str(args, "target"))
+		if err != nil {
+			return "", err
+		}
+		es = []entry{e}
+	} else {
+		idx, _ := s.agents(ctx, false)
+		for _, e := range idx {
+			if t := str(args, "target"); t == "" || e.Target == t {
+				es = append(es, e)
+			}
+		}
+	}
+	rows := make([][]paneRow, len(es))
+	errs := make([]string, len(es))
+	var wg sync.WaitGroup
+	for i, e := range es {
+		wg.Go(func() {
+			c, err := s.sessions(ctx, e)
+			if err == nil {
+				var ps []session.Pane
+				ps, err = c.Panes(ctx)
+				for _, p := range ps {
+					rows[i] = append(rows[i], paneRow{Agent: agentName(e), Target: e.Target, Pane: p})
+				}
+			}
+			if err != nil {
+				errs[i] = agentName(e) + ": " + err.Error()
+				s.dropClient(e)
+			}
+		})
+	}
+	wg.Wait()
+	out := []paneRow{}
+	var problems []string
+	for i := range es {
+		out = append(out, rows[i]...)
+		if errs[i] != "" {
+			problems = append(problems, errs[i])
+		}
+	}
+	res := map[string]any{"panes": out}
+	if len(problems) > 0 {
+		res["errors"] = problems
+	}
+	return js(res)
+}
+
+func (s *Set) showPane(ctx context.Context, args map[string]any) (string, error) {
+	name := str(args, "session")
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		ps, err := c.Panes(ctx)
+		if err != nil {
+			return "", err
+		}
+		for _, p := range ps {
+			if p.Name == name {
+				m := e.Agent.Metadata
+				if s.OnShow != nil {
+					s.OnShow(e.Target, target.AgentRef{Namespace: m.Namespace, Name: m.Name}, p)
+				}
+				return fmt.Sprintf("Showing %s/%s: %s. %s", agentName(e), p.Name, p.State, p.Message), nil
+			}
+		}
+		return "", fmt.Errorf("agent %s has no session %q", agentName(e), name)
+	})
+}
+
+func (s *Set) sendToSession(ctx context.Context, args map[string]any) (string, error) {
+	text := str(args, "text")
+	if text == "" {
+		return "", errors.New("text is required")
+	}
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		if err := c.Send(ctx, str(args, "session"), text); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Sent to %s/%s.", agentName(e), str(args, "session")), nil
+	})
+}
+
+func (s *Set) startSession(ctx context.Context, args map[string]any) (string, error) {
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		x, err := c.Start(ctx, session.StartRequest{Name: str(args, "session"), Prompt: str(args, "prompt")})
+		if err != nil {
+			return "", err
+		}
+		s.invalidate()
+		return fmt.Sprintf("Started session %s in %s (%s).", x.Name, agentName(e), x.State), nil
+	})
+}
+
+func (s *Set) answer(ctx context.Context, args map[string]any) (string, error) {
+	approve, ok := args["approve"].(bool)
+	if !ok {
+		return "", errors.New("approve must be true or false")
+	}
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		if err := c.Answer(ctx, str(args, "session"), approve); err != nil {
+			return "", err
+		}
+		word := "Approved"
+		if !approve {
+			word = "Declined"
+		}
+		return fmt.Sprintf("%s for %s/%s.", word, agentName(e), str(args, "session")), nil
+	})
+}
+
+func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, error) {
+	tgt := str(args, "target")
+	if tgt == "" {
+		if len(s.refs) != 1 {
+			return "", fmt.Errorf("which target? known: %s", strings.Join(s.targetNames(), ", "))
+		}
+		tgt = s.refs[0].Name
+	}
+	t, err := s.target(ctx, tgt)
+	if err != nil {
+		return "", err
+	}
+	a := v1.Agent{APIVersion: v1.APIVersion, Kind: v1.Kind,
+		Metadata: v1.ObjectMeta{Name: str(args, "name"), Namespace: str(args, "namespace")},
+		Spec:     v1.AgentSpec{Program: v1.ProgramSpec{Kind: str(args, "program")}}}
+	if r := str(args, "role"); r != "" {
+		a.Metadata.Annotations = map[string]string{RoleAnnotation: r}
+	}
+	if m := str(args, "model"); m != "" {
+		switch a.Spec.Program.Kind {
+		case "claude":
+			a.Spec.Program.Claude = &v1.ClaudeOptions{Model: m}
+		case "cursor":
+			a.Spec.Program.Cursor = &v1.CursorOptions{Model: m}
+		}
+	}
+	got, err := t.CreateAgent(ctx, a)
+	if err != nil {
+		return "", err
+	}
+	s.invalidate()
+	return fmt.Sprintf("Created agent %s/%s on %s (%s).", got.Metadata.Namespace, got.Metadata.Name, tgt, got.Status.Phase), nil
+}
+
+func (s *Set) deleteAgent(ctx context.Context, args map[string]any) (string, error) {
+	e, err := s.resolve(ctx, str(args, "agent"), str(args, "target"))
+	if err != nil {
+		return "", err
+	}
+	t, err := s.target(ctx, e.Target)
+	if err != nil {
+		return "", err
+	}
+	m := e.Agent.Metadata
+	s.dropClient(e)
+	if err := t.DeleteAgent(ctx, target.AgentRef{Namespace: m.Namespace, Name: m.Name}); err != nil {
+		return "", err
+	}
+	s.invalidate()
+	return fmt.Sprintf("Deleted agent %s/%s on %s.", m.Namespace, m.Name, e.Target), nil
+}
+
+// --- helpers ---
+
+func prop(typ, desc string) map[string]any { return map[string]any{"type": typ, "description": desc} }
+
+func obj(props map[string]any, required ...string) map[string]any {
+	if props == nil {
+		props = map[string]any{}
+	}
+	o := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		r := make([]any, len(required))
+		for i, x := range required {
+			r[i] = x
+		}
+		o["required"] = r
+	}
+	return o
+}
+
+func str(args map[string]any, k string) string {
+	v, _ := args[k].(string)
+	return strings.TrimSpace(v)
+}
+
+func num(args map[string]any, k string, def int) int {
+	switch v := args[k].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	}
+	return def
+}
+
+func js(v any) (string, error) {
+	b, err := json.Marshal(v)
+	return string(b), err
+}
