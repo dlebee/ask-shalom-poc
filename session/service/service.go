@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
@@ -305,7 +306,7 @@ func (s *Service) Health(ctx context.Context) session.Health {
 	s.mu.Unlock()
 	if stale && h.OK {
 		state := "unknown"
-		if rc, _, err := s.cfg.Tmux.Shell(ctx, s.cfg.Program.LoginCheck()); err == nil {
+		if rc, err := s.loginCheck(ctx); err == nil {
 			state = map[bool]string{true: "valid", false: "missing"}[rc == 0]
 		}
 		s.mu.Lock()
@@ -324,6 +325,26 @@ func (s *Service) Health(ctx context.Context) session.Health {
 		}
 	}
 	return h
+}
+
+// loginCheck runs the program's login check where the program runs: right here when this service
+// owns the tmux server (Kevaso, local), else in the agent container through tmux (sidecar). tmux
+// 3.4 (Ubuntu 24.04) doesn't print run-shell output to the client, so only the sidecar uses it.
+func (s *Service) loginCheck(ctx context.Context) (int, error) {
+	argv := s.cfg.Program.LoginCheck()
+	if !s.cfg.OwnServer {
+		rc, _, err := s.cfg.Tmux.Shell(ctx, argv)
+		return rc, err
+	}
+	err := exec.CommandContext(ctx, argv[0], argv[1:]...).Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, nil
+	case errors.As(err, &ee):
+		return ee.ExitCode(), nil
+	}
+	return -1, err
 }
 
 // Panes is one pane per session, as last published.
