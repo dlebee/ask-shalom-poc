@@ -11,9 +11,9 @@ const Port = 7717
 
 // HTTP routes, all JSON.
 const (
-	RouteSessions = "/v1/sessions"               // GET list, POST start {name, prompt}
-	RouteSession  = "/v1/sessions/{name}"        // GET one, DELETE stop
-	RouteSend     = "/v1/sessions/{name}/send"   // POST {text}
+	RouteSessions = "/v1/sessions"              // GET list, POST start {name, prompt}
+	RouteSession  = "/v1/sessions/{name}"       // GET one, DELETE stop
+	RouteSend     = "/v1/sessions/{name}/send"  // POST {text}
 	RouteOutput   = "/v1/sessions/{name}/output" // GET ?lines=N: recent screen text
 	RouteAnswer   = "/v1/sessions/{name}/answer" // POST {approve bool}: a needs-you prompt
 	RoutePanes    = "/v1/panes"                  // GET: current panes (one per session)
