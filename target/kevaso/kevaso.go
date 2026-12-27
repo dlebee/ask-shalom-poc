@@ -256,9 +256,9 @@ func (t *Target) InstallDefinition(ctx context.Context) error {
 		return fmt.Errorf("upload controller: %w", err)
 	}
 	if changed || ch {
-		// New builds: end the running controller; its daemon starts the new one.
+		// New builds: the running controller re-executes itself on SIGHUP.
 		_, _ = kevasoexec.Run(ctx, t.c, v1.SystemNamespace, kevasodef.ControllerSilo,
-			"sh", "-c", "pkill -f '^"+kevasodef.BinPath+" controller' || true")
+			"sh", "-c", "pkill -HUP -f '^"+kevasodef.BinPath+" controller' || true")
 	}
 	return nil
 }

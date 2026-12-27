@@ -95,6 +95,16 @@ func runController() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// SIGHUP: a new build was put in place (InstallDefinition); run it now, in this process,
+	// rather than wait for the daemon's restart.
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		<-hup
+		log.Printf("controller-kevaso: SIGHUP: running %s again", kevasodef.BinPath)
+		err := syscall.Exec(kevasodef.BinPath, os.Args, os.Environ())
+		log.Printf("controller-kevaso: re-exec: %v", err)
+	}()
 	log.Printf("controller-kevaso: watching %s", kevasodef.Resource)
 	(&kevasoctl.Controller{C: c, Dist: dist}).Run(ctx)
 	return nil

@@ -80,6 +80,10 @@ func (r *Controller) Run(ctx context.Context) {
 					return
 				}
 				res, err := r.reconcile(ctx, k)
+				if client.IsConflict(err) {
+					// A status write from a cache behind the latest version: look again soon.
+					res, err = result{RequeueAfter: 300 * time.Millisecond}, nil
+				}
 				retry := q.done(ctx, k, res, err)
 				if err != nil {
 					log.Printf("agent %s/%s: %v (again in %s)", k.Namespace, k.Name, err, retry)
@@ -216,8 +220,8 @@ func (r *Controller) push(ctx context.Context, silo *kv1.Silo) (bool, error) {
 	req, _ := http.NewRequestWithContext(ctx5, http.MethodGet, base+"/arch", nil)
 	resp, err := hc.Do(req)
 	if err != nil {
-		if errors.Is(err, syscall.ECONNREFUSED) {
-			return false, nil // nothing listens yet
+		if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) {
+			return false, nil // nothing listens yet, or the receiver just handed over to the binary
 		}
 		return false, err
 	}
