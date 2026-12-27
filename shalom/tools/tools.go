@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -46,6 +47,9 @@ type Set struct {
 	clients map[string]target.SessionClient // "target/ns/name"
 	index   []entry
 	indexAt time.Time
+	// titles: session titles per agent key, for prompts; refreshed with the index.
+	titles   map[string]map[string]string
+	titlesAt time.Time
 	// IndexTTL is how long the agent list is reused before asking the targets again.
 	IndexTTL time.Duration
 }
@@ -151,7 +155,7 @@ func (s *Set) agents(ctx context.Context, fresh bool) ([]entry, []string) {
 
 func (s *Set) invalidate() {
 	s.mu.Lock()
-	s.index = nil
+	s.index, s.titles = nil, nil
 	s.mu.Unlock()
 }
 
@@ -191,6 +195,27 @@ func (s *Set) resolve(ctx context.Context, spec, tgt string) (entry, error) {
 				c = append(c, h.Target+"/"+h.Agent.Metadata.Namespace+"/"+h.Agent.Metadata.Name)
 			}
 			return entry{}, fmt.Errorf("agent %q is ambiguous: %s. Say which one", spec, strings.Join(c, ", "))
+		}
+		// Models sometimes mix the parts up ("builder/team/prod"): match an agent whose name is one
+		// of the parts and whose target and namespace, if named, are among the others.
+		if len(parts) > 1 {
+			for _, e := range idx {
+				m := e.Agent.Metadata
+				if slices.ContainsFunc(parts, func(p string) bool { return strings.EqualFold(p, m.Name) }) {
+					ok := true
+					for _, p := range parts {
+						if !strings.EqualFold(p, m.Name) && p != m.Namespace && p != e.Target {
+							ok = false
+						}
+					}
+					if ok {
+						hits = append(hits, e)
+					}
+				}
+			}
+			if len(hits) == 1 {
+				return hits[0], nil
+			}
 		}
 		if fresh {
 			msg := fmt.Sprintf("no agent %q", spec)
@@ -356,6 +381,8 @@ func (s *Set) listTargets(ctx context.Context, _ map[string]any) (string, error)
 }
 
 type AgentRow struct {
+	// ID is what to pass as "agent": the plain name when it is unique, else target/namespace/name.
+	ID        string            `json:"id"`
 	Name      string            `json:"name"`
 	Namespace string            `json:"namespace"`
 	Target    string            `json:"target"`
@@ -363,6 +390,25 @@ type AgentRow struct {
 	Program   string            `json:"program"`
 	Phase     v1.Phase          `json:"phase,omitempty"`
 	Sessions  []v1.SessionBrief `json:"sessions,omitempty"`
+	// Titles of the sessions, by name, when the session service gave them (prompts only).
+	Titles map[string]string `json:"titles,omitempty"`
+}
+
+func rows(idx []entry) []AgentRow {
+	count := map[string]int{}
+	for _, e := range idx {
+		count[strings.ToLower(e.Agent.Metadata.Name)]++
+	}
+	out := make([]AgentRow, 0, len(idx))
+	for _, e := range idx {
+		r := row(e)
+		r.ID = r.Name
+		if count[strings.ToLower(r.Name)] > 1 {
+			r.ID = r.Target + "/" + r.Namespace + "/" + r.Name
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 func row(e entry) AgentRow {
@@ -374,27 +420,67 @@ func row(e entry) AgentRow {
 func (s *Set) listAgents(ctx context.Context, args map[string]any) (string, error) {
 	idx, problems := s.agents(ctx, true)
 	tgt, ns := str(args, "target"), str(args, "namespace")
-	rows := []AgentRow{}
-	for _, e := range idx {
-		if (tgt == "" || e.Target == tgt) && (ns == "" || e.Agent.Metadata.Namespace == ns) {
-			rows = append(rows, row(e))
+	list := []AgentRow{}
+	for _, r := range rows(idx) {
+		if (tgt == "" || r.Target == tgt) && (ns == "" || r.Namespace == ns) {
+			list = append(list, r)
 		}
 	}
-	out := map[string]any{"agents": rows}
+	out := map[string]any{"agents": list}
 	if len(problems) > 0 {
 		out["unreachable"] = problems
 	}
 	return js(out)
 }
 
-// AgentRows is the agent list for prompts and UIs (cached index).
+// AgentRows is the agent list for prompts and UIs, from the cached index, with session titles read
+// from each agent's session service in parallel (skipped for an agent that does not answer).
 func (s *Set) AgentRows(ctx context.Context) []AgentRow {
 	idx, _ := s.agents(ctx, false)
-	out := make([]AgentRow, 0, len(idx))
-	for _, e := range idx {
-		out = append(out, row(e))
+	out := rows(idx)
+	s.mu.Lock()
+	cached, at := s.titles, s.titlesAt
+	s.mu.Unlock()
+	if cached == nil || time.Since(at) > s.IndexTTL {
+		cached = map[string]map[string]string{}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for _, e := range idx {
+			wg.Go(func() {
+				c, err := s.sessions(ctx, e)
+				if err != nil {
+					return
+				}
+				ss, err := c.List(ctx)
+				if err != nil {
+					s.dropClient(e)
+					return
+				}
+				t := map[string]string{}
+				for _, x := range ss {
+					if x.Title != "" {
+						t[x.Name] = x.Title
+					}
+				}
+				mu.Lock()
+				cached[key(e)] = t
+				mu.Unlock()
+			})
+		}
+		wg.Wait()
+		s.mu.Lock()
+		s.titles, s.titlesAt = cached, time.Now()
+		s.mu.Unlock()
+	}
+	for i := range out {
+		out[i].Titles = cached[out[i].Target+"/"+out[i].Namespace+"/"+out[i].Name]
 	}
 	return out
+}
+
+func key(e entry) string {
+	m := e.Agent.Metadata
+	return e.Target + "/" + m.Namespace + "/" + m.Name
 }
 
 func (s *Set) listSessions(ctx context.Context, args map[string]any) (string, error) {

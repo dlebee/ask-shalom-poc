@@ -63,7 +63,7 @@ type Reply struct {
 func (r *Router) system(ctx context.Context) string {
 	var b strings.Builder
 	b.WriteString(systemPrompt)
-	b.WriteString("\nAgents now (name, target, program, role, sessions):\n")
+	b.WriteString("\nAgents now. Pass the agent id exactly as shown.\n")
 	rows := r.Tools.AgentRows(ctx)
 	if len(rows) == 0 {
 		b.WriteString("(none found; call list_agents)\n")
@@ -71,9 +71,13 @@ func (r *Router) system(ctx context.Context) string {
 	for _, a := range rows {
 		var ss []string
 		for _, s := range a.Sessions {
-			ss = append(ss, s.Name+"="+string(s.State))
+			x := s.Name + " (" + string(s.State)
+			if t := a.Titles[s.Name]; t != "" {
+				x += ", \"" + t + "\""
+			}
+			ss = append(ss, x+")")
 		}
-		fmt.Fprintf(&b, "- %s (target %s, ns %s, %s): %s Sessions: %s\n", a.Name, a.Target, a.Namespace, a.Program, a.Role, strings.Join(ss, ", "))
+		fmt.Fprintf(&b, "- agent id %q: %s Program %s. Sessions: %s\n", a.ID, a.Role, a.Program, strings.Join(ss, "; "))
 	}
 	return b.String()
 }

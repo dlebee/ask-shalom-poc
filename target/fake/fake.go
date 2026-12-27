@@ -57,6 +57,13 @@ func Open(_ context.Context, ref target.Ref) (target.Target, error) {
 	return t, nil
 }
 
+// Forget drops the instance for name, so the next Open starts from the seed (or its file) again.
+func Forget(name string) {
+	mu.Lock()
+	defer mu.Unlock()
+	delete(instances, name)
+}
+
 // Latency, if set, is added to every call, to see how the client behaves with a slow platform.
 var Latency time.Duration
 

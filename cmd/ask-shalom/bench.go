@@ -15,6 +15,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/shalom/router"
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
 	"github.com/dlebee/ask-shalom-poc/target"
+	"github.com/dlebee/ask-shalom-poc/target/fake"
 )
 
 type sessionPane = session.Pane
@@ -80,16 +81,15 @@ func benchCmd(ctx context.Context, args []string) error {
 	fmt.Printf("bench: model %s, %d cases x %d runs, fake target (fresh per case)\n", model.Name(), len(benchCases), *runs)
 	// Warm-up, not scored.
 	{
-		set := tools.New([]target.Ref{{Name: "bench-warm", Platform: "fake"}})
+		set := tools.New([]target.Ref{{Name: "bench", Platform: "fake"}})
 		t0 := time.Now()
 		_, err := router.New(model, set, memory.InMemory()).Ask(ctx, "List my agents.")
 		fmt.Printf("warm-up: %s err=%v\n", ms(time.Since(t0)), err)
 	}
-	n := 0
 	for run := 1; run <= *runs; run++ {
 		for i, c := range benchCases {
-			n++
-			set := tools.New([]target.Ref{{Name: fmt.Sprintf("bench-%d", n), Platform: "fake"}})
+			fake.Forget("bench")
+			set := tools.New([]target.Ref{{Name: "bench", Platform: "fake"}})
 			r := router.New(model, set, memory.InMemory())
 			r.DirectRelay = *direct
 			rep, err := r.Ask(ctx, c.Text)
@@ -134,10 +134,21 @@ func benchCmd(ctx context.Context, args []string) error {
 }
 
 func score(c benchCase, rep router.Reply) (bool, string) {
+	// The first step that acts, or the first call of an expected tool; lookups before it are fine.
 	var first *router.Step
 	for i := range rep.Steps {
-		if rep.Steps[i].Tool != "" {
-			first = &rep.Steps[i]
+		st := &rep.Steps[i]
+		if st.Tool == "" {
+			continue
+		}
+		if first == nil {
+			first = st
+		}
+		if slices.Contains(c.Tools, st.Tool) {
+			first = st
+			break
+		}
+		if !lookup[st.Tool] {
 			break
 		}
 	}
@@ -178,6 +189,8 @@ func score(c benchCase, rep router.Reply) (bool, string) {
 	}
 	return true, "ok"
 }
+
+var lookup = map[string]bool{"list_targets": true, "list_agents": true, "list_sessions": true, "session_status": true, "read_output": true, "read_panes": true}
 
 func pct(ds []time.Duration, p int) time.Duration {
 	if len(ds) == 0 {
