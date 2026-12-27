@@ -1,0 +1,63 @@
+// Package session is the contract of the session service that runs inside every agent: a Kevaso
+// silo daemon, or the Ask Shalom sidecar on Kubernetes. It listens on localhost in the agent only;
+// clients reach it through the target (Kevaso exec/relay, kubectl port-forward). Sessions are tmux
+// sessions of the agent's program, so they survive every client going away.
+package session
+
+import "time"
+
+// Default port on localhost inside the agent.
+const Port = 7717
+
+// HTTP routes, all JSON.
+const (
+	RouteSessions = "/v1/sessions"              // GET list, POST start {name, prompt}
+	RouteSession  = "/v1/sessions/{name}"       // GET one, DELETE stop
+	RouteSend     = "/v1/sessions/{name}/send"  // POST {text}
+	RouteOutput   = "/v1/sessions/{name}/output" // GET ?lines=N: recent screen text
+	RouteAnswer   = "/v1/sessions/{name}/answer" // POST {approve bool}: a needs-you prompt
+	RoutePanes    = "/v1/panes"                  // GET: current panes (one per session)
+	RouteHealth   = "/v1/health"                 // GET: service + program login state
+)
+
+type Session struct {
+	Name    string    `json:"name"`
+	State   string    `json:"state"` // api/v1 SessionState values
+	Title   string    `json:"title,omitempty"`
+	Started time.Time `json:"started"`
+	// Ask is set when State is needs-you: what the program is asking.
+	Ask string `json:"ask,omitempty"`
+}
+
+type StartRequest struct {
+	Name   string `json:"name"`
+	Prompt string `json:"prompt,omitempty"`
+}
+
+type SendRequest struct {
+	Text string `json:"text"`
+}
+
+type AnswerRequest struct {
+	Approve bool `json:"approve"`
+}
+
+type Output struct {
+	Lines []string `json:"lines"`
+}
+
+// Pane follows Kevaso's status pane shape, so Kevaso silos push it natively and the sidecar serves
+// the same thing on Kubernetes.
+type Pane struct {
+	Name     string `json:"name"` // the session name
+	State    string `json:"state"`
+	Title    string `json:"title"`
+	Message  string `json:"message,omitempty"`
+	Progress *int   `json:"progress,omitempty"`
+}
+
+type Health struct {
+	OK      bool   `json:"ok"`
+	Program string `json:"program"`
+	Login   string `json:"login"` // valid, missing, expired, unknown
+}

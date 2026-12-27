@@ -1,0 +1,85 @@
+// Package target is the one interface between Ask Shalom and a platform. Nothing outside a
+// target's implementation may assume Kevaso or Kubernetes. Kevaso is the first implementation.
+package target
+
+import (
+	"context"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/session"
+)
+
+// Ref is how a client points at a target: a config file and a context in it, as kubectl and kvo do.
+// That is all a client stores; everything else is read live from the target.
+type Ref struct {
+	Name     string `json:"name"`
+	Platform string `json:"platform"` // "kevaso", "kubernetes"
+	Config   string `json:"config"`   // path to the kvo config or kubeconfig
+	Context  string `json:"context"`
+}
+
+type Health struct {
+	Reachable           bool   `json:"reachable"`
+	DefinitionInstalled bool   `json:"definitionInstalled"`
+	ControllerState     string `json:"controllerState"` // missing, healthy, degraded
+	Message             string `json:"message,omitempty"`
+	Version             string `json:"version,omitempty"`
+}
+
+type Host struct {
+	Name   string            `json:"name"`
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+type AgentRef struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
+
+type Target interface {
+	Ref() Ref
+	Health(ctx context.Context) (Health, error)
+
+	// InstallDefinition installs the Agent definition (cluster-wide) and the controller in
+	// v1.SystemNamespace. Idempotent.
+	InstallDefinition(ctx context.Context) error
+	Hosts(ctx context.Context) ([]Host, error)
+
+	ListAgents(ctx context.Context, namespace string) ([]v1.Agent, error) // "" = all namespaces
+	GetAgent(ctx context.Context, ref AgentRef) (v1.Agent, error)
+	CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) // refuses v1.SystemNamespace
+	DeleteAgent(ctx context.Context, ref AgentRef) error           // and its workload
+
+	// Sessions reaches the agent's session service through the platform.
+	Sessions(ctx context.Context, ref AgentRef) (SessionClient, error)
+}
+
+// SessionClient is the session service of one agent, reached through its target.
+type SessionClient interface {
+	List(ctx context.Context) ([]session.Session, error)
+	Start(ctx context.Context, req session.StartRequest) (session.Session, error)
+	Send(ctx context.Context, name, text string) error
+	Output(ctx context.Context, name string, lines int) (session.Output, error)
+	Answer(ctx context.Context, name string, approve bool) error
+	Panes(ctx context.Context) ([]session.Pane, error)
+	Close() error
+}
+
+// Opener builds a Target from a Ref; each platform registers one.
+type Opener func(ctx context.Context, ref Ref) (Target, error)
+
+var openers = map[string]Opener{}
+
+func Register(platform string, o Opener) { openers[platform] = o }
+
+func Open(ctx context.Context, ref Ref) (Target, error) {
+	o, ok := openers[ref.Platform]
+	if !ok {
+		return nil, &UnknownPlatformError{Platform: ref.Platform}
+	}
+	return o(ctx, ref)
+}
+
+type UnknownPlatformError struct{ Platform string }
+
+func (e *UnknownPlatformError) Error() string { return "unknown target platform: " + e.Platform }

@@ -1,0 +1,51 @@
+// Package program is the interface for agent programs (Claude Code, Cursor CLI for Grok Build, …).
+// A program knows how to run inside an agent; it never knows which platform the agent is on.
+package program
+
+import (
+	"strings"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+)
+
+type Program interface {
+	Kind() string // the ProgramSpec.Kind value it handles
+
+	// Validate checks this program's options in the spec.
+	Validate(spec v1.ProgramSpec) error
+
+	// Image is the container/VM image the agent runs; Install is how the image gets the program,
+	// for images built from a base.
+	Image(spec v1.ProgramSpec) string
+	Install() []string
+
+	// SessionCommand is the command run in a new tmux session; prompt may be empty.
+	SessionCommand(spec v1.ProgramSpec, name, prompt string) []string
+
+	// State reads a session's recent screen and says what it's doing, and what it asks if it needs you.
+	State(screen []string) (state v1.SessionState, ask string)
+
+	// Answer is the keys that approve or decline the program's current prompt.
+	Answer(approve bool) string
+
+	// LoginCheck is a command that exits 0 when the program's login is valid. It never refreshes
+	// or touches the token.
+	LoginCheck() []string
+}
+
+var programs = map[string]Program{}
+
+func Register(p Program) { programs[strings.ToLower(p.Kind())] = p }
+
+func Get(kind string) (Program, bool) {
+	p, ok := programs[strings.ToLower(kind)]
+	return p, ok
+}
+
+func Kinds() []string {
+	out := make([]string, 0, len(programs))
+	for k := range programs {
+		out = append(out, k)
+	}
+	return out
+}

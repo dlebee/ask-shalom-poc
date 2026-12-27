@@ -1,0 +1,129 @@
+// Package v1 holds the Agent resource, the same on every platform: a Kevaso KindDefinition and a
+// Kubernetes CRD, both generated from these types, group askshalom.ai, version v1.
+package v1
+
+import "time"
+
+const (
+	Group      = "askshalom.ai"
+	Version    = "v1"
+	APIVersion = Group + "/" + Version
+	Kind       = "Agent"
+	Plural     = "agents"
+
+	// SystemNamespace holds what Ask Shalom installs on a target (its controller). Never agents.
+	SystemNamespace = "ask-shalom"
+
+	// LabelAgent is set on every workload an Agent owns, so any client finds it on the target alone.
+	LabelAgent = "askshalom.ai/agent"
+)
+
+type Agent struct {
+	APIVersion string      `json:"apiVersion"`
+	Kind       string      `json:"kind"`
+	Metadata   ObjectMeta  `json:"metadata"`
+	Spec       AgentSpec   `json:"spec"`
+	Status     AgentStatus `json:"status,omitempty"`
+}
+
+type ObjectMeta struct {
+	Name        string            `json:"name"`
+	Namespace   string            `json:"namespace,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	Annotations map[string]string `json:"annotations,omitempty"`
+	// ResourceVersion is the target's, passed back on updates; opaque.
+	ResourceVersion string `json:"resourceVersion,omitempty"`
+}
+
+// AgentSpec: what every agent has in common, plus one program section.
+type AgentSpec struct {
+	Program ProgramSpec `json:"program"`
+	// Placement is optional on every platform: by host name or by labels. Empty: the target places it.
+	Placement *Placement `json:"placement,omitempty"`
+	// Workspace is the agent's persistent disk (sessions, repos, the program's login). Optional size.
+	Workspace *Workspace `json:"workspace,omitempty"`
+	// Secrets the agent may use, by reference only. How they're delivered is the target's business
+	// (Kevaso proxy/broker/file, Kubernetes sidecar proxy or mounted Secret).
+	Secrets []SecretRef `json:"secrets,omitempty"`
+	// RemoteControl asks the program to make its sessions continuable from other devices
+	// (Claude Code Remote Control, Cursor /remote) where it can.
+	RemoteControl bool `json:"remoteControl,omitempty"`
+}
+
+// ProgramSpec names one program and carries only that program's options.
+type ProgramSpec struct {
+	// Kind is open on purpose: "claude", "cursor" today; new programs add a value, not a schema change.
+	Kind   string         `json:"kind"`
+	Claude *ClaudeOptions `json:"claude,omitempty"`
+	Cursor *CursorOptions `json:"cursor,omitempty"`
+	// Options for programs this version doesn't know yet; kept as-is.
+	Other map[string]any `json:"other,omitempty"`
+}
+
+type ClaudeOptions struct {
+	Model          string `json:"model,omitempty"`          // e.g. claude-sonnet-5-5
+	PermissionMode string `json:"permissionMode,omitempty"` // default, acceptEdits, plan, ...
+}
+
+type CursorOptions struct {
+	Model string `json:"model,omitempty"` // e.g. grok-4.7-high
+}
+
+type Placement struct {
+	Host     string            `json:"host,omitempty"`
+	Selector map[string]string `json:"selector,omitempty"`
+}
+
+type Workspace struct {
+	Size string `json:"size,omitempty"` // e.g. 20Gi
+}
+
+type SecretRef struct {
+	Name string `json:"name"`
+	Key  string `json:"key,omitempty"`
+	// Use says what it's for, so the target can pick the safest delivery: "api-key:<host>", "git", "env:<NAME>".
+	Use string `json:"use,omitempty"`
+}
+
+type AgentStatus struct {
+	Phase    Phase          `json:"phase,omitempty"`
+	Message  string         `json:"message,omitempty"`
+	Workload *WorkloadRef   `json:"workload,omitempty"`
+	Host     string         `json:"host,omitempty"`
+	Login    *LoginStatus   `json:"login,omitempty"`
+	Sessions []SessionBrief `json:"sessions,omitempty"`
+	Updated  *time.Time     `json:"updated,omitempty"`
+}
+
+type Phase string
+
+const (
+	PhasePending Phase = "Pending"
+	PhaseReady   Phase = "Ready"
+	PhaseFailed  Phase = "Failed"
+)
+
+type WorkloadRef struct {
+	Kind string `json:"kind"` // Silo, SiloSet, StatefulSet
+	Name string `json:"name"`
+}
+
+type LoginStatus struct {
+	State   string     `json:"state"` // valid, missing, expired, unknown
+	Checked *time.Time `json:"checked,omitempty"`
+}
+
+type SessionBrief struct {
+	Name  string       `json:"name"`
+	State SessionState `json:"state"`
+}
+
+type SessionState string
+
+const (
+	SessionRunning  SessionState = "running"
+	SessionIdle     SessionState = "idle"
+	SessionNeedsYou SessionState = "needs-you"
+	SessionDone     SessionState = "done"
+	SessionFailed   SessionState = "failed"
+)
