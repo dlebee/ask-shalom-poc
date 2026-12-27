@@ -5,16 +5,6 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	k8s.io/api v0.37.4
-	k8s.io/apiextensions-apiserver v0.37.4
-	k8s.io/apimachinery v0.37.4
-	k8s.io/client-go v0.37.4
-	k8s.io/utils v0.0.0-20260626114624-be93311217bd
-	sigs.k8s.io/controller-runtime v0.25.3
-	sigs.k8s.io/yaml v1.6.0
-)
-
-require (
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
@@ -57,7 +47,6 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.27.1 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
-	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
@@ -77,3 +66,17 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
 )
+
+require (
+	go.yaml.in/yaml/v3 v3.0.6
+	k8s.io/api v0.37.4
+	k8s.io/apiextensions-apiserver v0.37.4
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
+	k8s.io/utils v0.0.0-20260626114624-be93311217bd
+	kevaso.com/core/api v0.0.0
+	sigs.k8s.io/controller-runtime v0.25.3
+	sigs.k8s.io/yaml v1.6.0
+)
+
+replace kevaso.com/core/api => /Users/gluwadl/ai-sandbox-project/kevaso/core/api

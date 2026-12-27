@@ -1,0 +1,79 @@
+package kevaso
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	kv1 "kevaso.com/core/api/v1"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/internal/kevasoctl"
+	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/target"
+)
+
+// Sessions reaches the agent's session service: HTTP over an exec relay into its silo, the
+// connection kept for the next call.
+func (t *Target) Sessions(ctx context.Context, ref target.AgentRef) (target.SessionClient, error) {
+	silo, err := t.agentSilo(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	return &sessions{hc: kevasoctl.NewSessionHTTP(t.c, silo.Namespace, silo.Name)}, nil
+}
+
+// agentSilo finds the agent's silo by its label (the silo is normally named after the agent).
+func (t *Target) agentSilo(ctx context.Context, ref target.AgentRef) (*kv1.Silo, error) {
+	var s kv1.Silo
+	if err := t.c.Get(ctx, "Silo", ref.Namespace, ref.Name, &s); err == nil && s.Labels[v1.LabelAgent] == ref.Name {
+		if s.Status.Phase != "Running" {
+			return nil, fmt.Errorf("agent %s/%s: silo is %s", ref.Namespace, ref.Name, dash(s.Status.Phase))
+		}
+		return &s, nil
+	}
+	return nil, fmt.Errorf("agent %s/%s has no silo yet", ref.Namespace, ref.Name)
+}
+
+type sessions struct{ hc *http.Client }
+
+func p(route, name string) string { return strings.Replace(route, "{name}", url.PathEscape(name), 1) }
+
+func (s *sessions) List(ctx context.Context) ([]session.Session, error) {
+	var out []session.Session
+	return out, kevasoctl.GetJSON(ctx, s.hc, session.RouteSessions, &out)
+}
+
+func (s *sessions) Start(ctx context.Context, req session.StartRequest) (session.Session, error) {
+	var out session.Session
+	return out, kevasoctl.DoJSON(ctx, s.hc, http.MethodPost, session.RouteSessions, req, &out)
+}
+
+func (s *sessions) Send(ctx context.Context, name, text string) error {
+	return kevasoctl.DoJSON(ctx, s.hc, http.MethodPost, p(session.RouteSend, name), session.SendRequest{Text: text}, nil)
+}
+
+func (s *sessions) Output(ctx context.Context, name string, lines int) (session.Output, error) {
+	var out session.Output
+	path := p(session.RouteOutput, name)
+	if lines > 0 {
+		path += fmt.Sprintf("?lines=%d", lines)
+	}
+	return out, kevasoctl.GetJSON(ctx, s.hc, path, &out)
+}
+
+func (s *sessions) Answer(ctx context.Context, name string, approve bool) error {
+	return kevasoctl.DoJSON(ctx, s.hc, http.MethodPost, p(session.RouteAnswer, name), session.AnswerRequest{Approve: approve}, nil)
+}
+
+func (s *sessions) Panes(ctx context.Context) ([]session.Pane, error) {
+	var out []session.Pane
+	return out, kevasoctl.GetJSON(ctx, s.hc, session.RoutePanes, &out)
+}
+
+func (s *sessions) Close() error {
+	s.hc.CloseIdleConnections()
+	return nil
+}
