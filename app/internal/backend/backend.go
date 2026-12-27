@@ -1,0 +1,500 @@
+// Package backend is the Go side of the desktop app: the one service the UI calls. It talks only
+// to the repo's interfaces (target, shalom), wired by a Wiring that is either fake or real.
+package backend
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/target"
+)
+
+// Events the UI listens to.
+const (
+	EventAgents     = "agents"     // []AgentView, on every refresh
+	EventChat       = "chat"       // ChatEntry, when Shalom says something on its own
+	EventFocus      = "focus"      // PaneRef, the live pane changed session
+	EventTranscript = "transcript" // Transcript
+	EventVoice      = "voice"      // VoiceState
+)
+
+func init() {
+	application.RegisterEvent[[]AgentView](EventAgents)
+	application.RegisterEvent[ChatEntry](EventChat)
+	application.RegisterEvent[PaneRef](EventFocus)
+	application.RegisterEvent[Transcript](EventTranscript)
+	application.RegisterEvent[VoiceState](EventVoice)
+}
+
+type Backend struct {
+	w  Wiring
+	st *store
+	fl *fleet
+
+	mu     sync.Mutex
+	chat   []ChatEntry
+	seq    int
+	focus  *PaneRef
+	last   map[string]string // agent/session -> state, for "it's done" notices
+	voice  voiceRun
+	emit   func(name string, data any)
+	cancel context.CancelFunc
+}
+
+func New(w Wiring, settingsPath string) (*Backend, error) {
+	st, err := openStore(settingsPath)
+	if err != nil {
+		return nil, err
+	}
+	return &Backend{w: w, st: st, fl: newFleet(w.Open), last: map[string]string{}, emit: func(string, any) {}}, nil
+}
+
+func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	if app := application.Get(); app != nil {
+		b.emit = func(name string, data any) { app.Event.Emit(name, data) }
+	}
+	ctx, b.cancel = context.WithCancel(ctx)
+	go b.watch(ctx)
+	return nil
+}
+
+func (b *Backend) ServiceShutdown() error {
+	if b.cancel != nil {
+		b.cancel()
+	}
+	return nil
+}
+
+// ---- app state ----
+
+type AppInfo struct {
+	Mode       string `json:"mode"` // fake, demo, real
+	ModelName  string `json:"modelName"`
+	FirstRun   bool   `json:"firstRun"`
+	Settings   Settings   `json:"settings"`
+	VoiceState VoiceState `json:"voiceState"`
+}
+
+func (b *Backend) Info() AppInfo {
+	s := b.st.get()
+	b.mu.Lock()
+	vs := b.voiceState()
+	b.mu.Unlock()
+	return AppInfo{Mode: b.w.Mode, ModelName: b.modelLabel(s.Voice.Model), FirstRun: len(s.Targets) == 0, Settings: s, VoiceState: vs}
+}
+
+func (b *Backend) modelLabel(id string) string {
+	for _, m := range b.w.Models {
+		if m.ID == id {
+			return m.Label
+		}
+	}
+	return b.w.Model.Name()
+}
+
+func (b *Backend) SetTheme(theme string) (Settings, error) {
+	switch theme {
+	case "system", "light", "dark":
+	default:
+		return b.st.get(), fmt.Errorf("unknown theme %q", theme)
+	}
+	return b.st.update(func(s *Settings) { s.Theme = theme })
+}
+
+func (b *Backend) SetVoice(v VoiceSettings) (Settings, error) {
+	return b.st.update(func(s *Settings) { s.Voice = v })
+}
+
+func (b *Backend) Models() []ModelChoice { return b.w.Models }
+
+func (b *Backend) Programs() []ProgramChoice { return b.w.Programs() }
+
+// ---- targets ----
+
+type TargetView struct {
+	Ref     target.Ref    `json:"ref"`
+	Health  target.Health `json:"health"`
+	Checked string        `json:"checked"`
+	Agents  int           `json:"agents"`
+	Error   string        `json:"error,omitempty"`
+}
+
+func (b *Backend) Targets() []TargetView {
+	refs := b.st.get().Targets
+	out := make([]TargetView, len(refs))
+	var wg sync.WaitGroup
+	for i, ref := range refs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = b.targetView(ref)
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+func (b *Backend) targetView(ref target.Ref) TargetView {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	v := TargetView{Ref: ref, Checked: time.Now().Format(time.RFC3339)}
+	t, err := b.fl.get(ctx, ref)
+	if err != nil {
+		v.Error = err.Error()
+		return v
+	}
+	h, err := t.Health(ctx)
+	if err != nil {
+		v.Error = err.Error()
+	}
+	v.Health = h
+	if h.DefinitionInstalled {
+		if list, err := t.ListAgents(ctx, ""); err == nil {
+			v.Agents = len(list)
+		}
+	}
+	return v
+}
+
+func (b *Backend) ConfigFiles() []ConfigFile { return b.w.Discover.Known() }
+
+// PickConfigFile opens a file dialog and reads the contexts of the file chosen.
+func (b *Backend) PickConfigFile() (ConfigFile, error) {
+	app := application.Get()
+	if app == nil {
+		return ConfigFile{}, errors.New("no window")
+	}
+	path, err := app.Dialog.OpenFile().SetTitle("Choose a kvo config or kubeconfig").ShowHiddenFiles(true).CanChooseFiles(true).PromptForSingleSelection()
+	if err != nil || path == "" {
+		return ConfigFile{}, err
+	}
+	return b.w.Discover.Read(path)
+}
+
+func (b *Backend) AddTarget(file ConfigFile, context string) (Settings, error) {
+	name := context
+	return b.st.update(func(s *Settings) {
+		for _, r := range s.Targets {
+			if r.Config == file.Path && r.Context == context {
+				return
+			}
+			if r.Name == name {
+				name = context + "-" + file.Platform
+			}
+		}
+		s.Targets = append(s.Targets, target.Ref{Name: name, Platform: file.Platform, Config: file.Path, Context: context})
+	})
+}
+
+func (b *Backend) RemoveTarget(name string) (Settings, error) {
+	b.fl.forget(name)
+	return b.st.update(func(s *Settings) {
+		out := s.Targets[:0]
+		for _, r := range s.Targets {
+			if r.Name != name {
+				out = append(out, r)
+			}
+		}
+		s.Targets = out
+	})
+}
+
+func (b *Backend) InstallDefinition(name string) (TargetView, error) {
+	ref, ok := b.ref(name)
+	if !ok {
+		return TargetView{}, fmt.Errorf("no target %q", name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	t, err := b.fl.get(ctx, ref)
+	if err != nil {
+		return TargetView{}, err
+	}
+	if err := t.InstallDefinition(ctx); err != nil {
+		return b.targetView(ref), err
+	}
+	return b.targetView(ref), nil
+}
+
+func (b *Backend) Hosts(name string) ([]target.Host, error) {
+	ref, ok := b.ref(name)
+	if !ok {
+		return nil, fmt.Errorf("no target %q", name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	t, err := b.fl.get(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	return t.Hosts(ctx)
+}
+
+func (b *Backend) ref(name string) (target.Ref, bool) {
+	for _, r := range b.st.get().Targets {
+		if r.Name == name {
+			return r, true
+		}
+	}
+	return target.Ref{}, false
+}
+
+// ---- agents ----
+
+type CreateAgentRequest struct {
+	Target    string `json:"target"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Program   string `json:"program"`
+	Host      string `json:"host,omitempty"`  // by name
+	Label     string `json:"label,omitempty"` // key=value
+}
+
+func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
+	req.Name, req.Namespace = strings.TrimSpace(req.Name), strings.TrimSpace(req.Namespace)
+	if req.Name == "" || req.Namespace == "" || req.Program == "" {
+		return AgentView{}, errors.New("name, namespace and program are required")
+	}
+	if req.Namespace == v1.SystemNamespace {
+		return AgentView{}, fmt.Errorf("%s is Ask Shalom's own namespace; pick another", v1.SystemNamespace)
+	}
+	ref, ok := b.ref(req.Target)
+	if !ok {
+		return AgentView{}, fmt.Errorf("no target %q", req.Target)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	t, err := b.fl.get(ctx, ref)
+	if err != nil {
+		return AgentView{}, err
+	}
+	a := v1.Agent{
+		APIVersion: v1.APIVersion, Kind: v1.Kind,
+		Metadata:   v1.ObjectMeta{Name: req.Name, Namespace: req.Namespace},
+		Spec:       v1.AgentSpec{Program: v1.ProgramSpec{Kind: req.Program}},
+	}
+	switch {
+	case req.Host != "":
+		a.Spec.Placement = &v1.Placement{Host: req.Host}
+	case req.Label != "":
+		k, v, _ := strings.Cut(req.Label, "=")
+		a.Spec.Placement = &v1.Placement{Selector: map[string]string{k: v}}
+	}
+	if _, err := t.CreateAgent(ctx, a); err != nil {
+		return AgentView{}, err
+	}
+	go b.refresh(context.Background())
+	for _, v := range b.fl.agentsOn(ctx, ref) {
+		if v.Name == req.Name && v.Namespace == req.Namespace {
+			return v, nil
+		}
+	}
+	return AgentView{Target: ref.Name, Namespace: req.Namespace, Name: req.Name, Program: req.Program, ProgramLabel: ProgramLabel(req.Program)}, nil
+}
+
+func (b *Backend) Agents() []AgentView {
+	return b.fl.agents(context.Background(), b.st.get().Targets)
+}
+
+func (b *Backend) StartSession(p PaneRef, prompt string) (PaneRef, error) {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return p, err
+	}
+	defer sc.Close()
+	s, err := sc.Start(context.Background(), sessionStart(p.Session, prompt))
+	if err != nil {
+		return p, err
+	}
+	p.Session = s.Name
+	b.setFocus(p)
+	go b.refresh(context.Background())
+	return p, nil
+}
+
+// ---- chat ----
+
+func (b *Backend) Chat() []ChatEntry {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]ChatEntry(nil), b.chat...)
+}
+
+// Send is a message to Shalom. It returns your entry and Shalom's answer.
+func (b *Backend) Send(text string) ([]ChatEntry, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, nil
+	}
+	me := b.entry("you", text, nil, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	reply, err := b.runTurn(ctx, text)
+	if err != nil {
+		reply = b.entry("shalom", "Something went wrong: "+err.Error(), nil, nil)
+	}
+	go b.refresh(context.Background())
+	return []ChatEntry{me, reply}, nil
+}
+
+// SendDirect skips Shalom: your words go straight to one session (the agent view in the sidebar).
+func (b *Backend) SendDirect(p PaneRef, text string) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	b.setFocus(p)
+	err = sc.Send(context.Background(), p.Session, text)
+	go b.refresh(context.Background())
+	return err
+}
+
+// Answer approves or declines what a session asks, from the buttons in the chat.
+func (b *Backend) Answer(entryID string, approve bool) (ChatEntry, error) {
+	b.mu.Lock()
+	var ask *AskView
+	for i := range b.chat {
+		if b.chat[i].ID == entryID && b.chat[i].Ask != nil {
+			ask = b.chat[i].Ask
+		}
+	}
+	b.mu.Unlock()
+	if ask == nil {
+		return ChatEntry{}, fmt.Errorf("nothing to answer in %s", entryID)
+	}
+	p := PaneRef{Target: ask.Target, Namespace: ask.Namespace, Agent: ask.Agent, Session: ask.Session}
+	sc, err := b.sessions(p)
+	if err != nil {
+		return ChatEntry{}, err
+	}
+	defer sc.Close()
+	if err := sc.Answer(context.Background(), p.Session, approve); err != nil {
+		return ChatEntry{}, err
+	}
+	b.mu.Lock()
+	ask.Answered = map[bool]string{true: "approved", false: "declined"}[approve]
+	b.mu.Unlock()
+	word := map[bool]string{true: "Approved", false: "Told it not yet"}[approve]
+	r := ask.Route
+	r.Dir = "to"
+	go b.refresh(context.Background())
+	return b.entry("shalom", word+".", &r, nil), nil
+}
+
+// ---- live pane ----
+
+func (b *Backend) Focus() *PaneRef {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.focus
+}
+
+func (b *Backend) SetFocus(p PaneRef) { b.setFocus(p) }
+
+func (b *Backend) setFocus(p PaneRef) {
+	b.mu.Lock()
+	b.focus = &p
+	b.mu.Unlock()
+	b.emit(EventFocus, p)
+}
+
+type PaneOutput struct {
+	PaneRef
+	Lines []string `json:"lines"`
+	State string   `json:"state"`
+	Error string   `json:"error,omitempty"`
+}
+
+func (b *Backend) Output(p PaneRef, lines int) PaneOutput {
+	out := PaneOutput{PaneRef: p}
+	sc, err := b.sessions(p)
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	defer sc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	o, err := sc.Output(ctx, p.Session, lines)
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	out.Lines = o.Lines
+	if ss, err := sc.List(ctx); err == nil {
+		for _, s := range ss {
+			if s.Name == p.Session {
+				out.State = s.State
+			}
+		}
+	}
+	return out
+}
+
+func (b *Backend) sessions(p PaneRef) (target.SessionClient, error) {
+	ref, ok := b.ref(p.Target)
+	if !ok {
+		return nil, fmt.Errorf("no target %q", p.Target)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	t, err := b.fl.get(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	return t.Sessions(ctx, target.AgentRef{Namespace: p.Namespace, Name: p.Agent})
+}
+
+// ---- watching ----
+
+// watch refreshes agents every few seconds, and has Shalom say so when a session finishes or
+// starts needing you.
+func (b *Backend) watch(ctx context.Context) {
+	tk := time.NewTicker(2 * time.Second)
+	defer tk.Stop()
+	for {
+		b.refresh(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tk.C:
+		}
+	}
+}
+
+func (b *Backend) refresh(ctx context.Context) {
+	agents := b.fl.agents(ctx, b.st.get().Targets)
+	b.emit(EventAgents, agents)
+	for _, a := range agents {
+		for _, s := range a.Sessions {
+			key := a.Target + "/" + a.Namespace + "/" + a.Name + "/" + s.Name
+			b.mu.Lock()
+			prev, seen := b.last[key]
+			b.last[key] = s.State
+			b.mu.Unlock()
+			if !seen || prev == s.State {
+				continue
+			}
+			r := &Route{Dir: "from", Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: s.Name}
+			switch s.State {
+			case "done", "idle":
+				if prev == "running" {
+					b.emit(EventChat, b.entry("shalom", a.Name+" finished "+s.Name+".", r, nil))
+				}
+			case "needs-you":
+				ask := &AskView{Route: *r, Question: s.Ask}
+				b.emit(EventChat, b.entry("shalom", a.Name+" needs you: "+s.Ask, r, ask))
+			case "failed":
+				b.emit(EventChat, b.entry("shalom", s.Name+" on "+a.Name+" failed.", r, nil))
+			}
+		}
+	}
+}

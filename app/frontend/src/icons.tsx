@@ -1,0 +1,49 @@
+// The Ask Shalom mark (from the brand kit) and the few line icons the app uses.
+
+export function Logo({ size = 28, label = 'Ask Shalom' }: { size?: number; label?: string }) {
+  return (
+    <svg role="img" aria-label={label} viewBox="0 0 256 256" width={size} height={size}>
+      <path d="M72 24h112a48 48 0 0 1 48 48v80a48 48 0 0 1-48 48H108l-46 36 8-36a48 48 0 0 1-46-48V72a48 48 0 0 1 48-48z" fill="var(--bubble)" />
+      <g fill="none" stroke="#E0A93B" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M84 68v52q0 40 44 40q44 0 44-40V68" />
+        <path d="M128 80v80" />
+      </g>
+    </svg>
+  )
+}
+
+export function Brand() {
+  return (
+    <div class="brand">
+      <Logo />
+      <span class="ask">ask</span>
+      <span class="shalom">shalom</span>
+    </div>
+  )
+}
+
+export function SlidersIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
+      <circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" />
+    </svg>
+  )
+}
+
+export function MicIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  )
+}
+
+export function PhoneIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
+    </svg>
+  )
+}

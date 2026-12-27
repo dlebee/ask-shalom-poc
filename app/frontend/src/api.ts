@@ -1,0 +1,17 @@
+// The one door to Go: generated Wails bindings plus typed event subscriptions.
+import { Events } from '@wailsio/runtime'
+import { Backend } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/backend'
+import * as Ev from '../bindings/events'
+
+export { Backend }
+export type {
+  AgentView, AppInfo, AskView, ChatEntry, ConfigFile, CreateAgentRequest, ModelChoice, PaneOutput,
+  PaneRef, ProgramChoice, Route, SessionView, Settings, TargetView, Transcript, VoiceSettings, VoiceState,
+} from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/backend'
+export type { Health, Host, Ref } from '../bindings/github.com/dlebee/ask-shalom-poc/target'
+
+export function on<T>(name: string, cb: (data: T) => void): () => void {
+  return Events.On(name as never, (e: { data: unknown }) => cb(e.data as T))
+}
+
+export const EV = Ev

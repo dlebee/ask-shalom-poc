@@ -1,0 +1,126 @@
+package backend
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/dlebee/ask-shalom-poc/program"
+	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/target"
+)
+
+// Wiring is the one switch between fake and real data. The UI only ever talks to Backend, and
+// Backend only to these interfaces, so swapping a fake for a real implementation changes nothing
+// above this line.
+type Wiring struct {
+	Mode     string // fake, demo, real
+	Open     target.Opener
+	Discover Discoverer
+	Model    shalom.Model
+	Memory   shalom.Memory
+	Voice    shalom.Voice
+	Programs func() []ProgramChoice
+	Models   []ModelChoice
+}
+
+// ConfigFile is a kvo config or kubeconfig and the contexts in it.
+type ConfigFile struct {
+	Path     string   `json:"path"`
+	Platform string   `json:"platform"`
+	Contexts []string `json:"contexts"`
+	Error    string   `json:"error,omitempty"`
+}
+
+type Discoverer interface {
+	Known() []ConfigFile                 // the usual files on this machine
+	Read(path string) (ConfigFile, error) // a file the user picked
+}
+
+type ProgramChoice struct {
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	Available bool   `json:"available"`
+}
+
+type ModelChoice struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// ProgramLabel is how a program kind is shown.
+func ProgramLabel(kind string) string {
+	switch strings.ToLower(kind) {
+	case "claude":
+		return "Claude Code"
+	case "cursor":
+		return "Grok Build"
+	}
+	return kind
+}
+
+// RegisteredPrograms lists what the program registry knows (filled by program/* packages).
+func RegisteredPrograms() []ProgramChoice {
+	kinds := program.Kinds()
+	sort.Strings(kinds)
+	out := make([]ProgramChoice, 0, len(kinds))
+	for _, k := range kinds {
+		out = append(out, ProgramChoice{Kind: k, Label: ProgramLabel(k), Available: true})
+	}
+	return out
+}
+
+// FileDiscoverer reads real config files: kubeconfigs and kvo configs both list contexts by name.
+type FileDiscoverer struct{}
+
+func (FileDiscoverer) Known() []ConfigFile {
+	home, _ := os.UserHomeDir()
+	var out []ConfigFile
+	for _, p := range []string{filepath.Join(home, ".kevaso", "config.yaml"), filepath.Join(home, ".kube", "config")} {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		f, err := FileDiscoverer{}.Read(p)
+		if err != nil {
+			f = ConfigFile{Path: p, Error: err.Error()}
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func (FileDiscoverer) Read(path string) (ConfigFile, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ConfigFile{}, err
+	}
+	var doc struct {
+		Kind     string `yaml:"kind"`
+		Clusters []any  `yaml:"clusters"`
+		Contexts []struct {
+			Name string `yaml:"name"`
+		} `yaml:"contexts"`
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		return ConfigFile{}, err
+	}
+	f := ConfigFile{Path: tildePath(path), Platform: "kevaso"}
+	if doc.Kind == "Config" || strings.Contains(path, ".kube") {
+		f.Platform = "kubernetes"
+	}
+	for _, c := range doc.Contexts {
+		f.Contexts = append(f.Contexts, c.Name)
+	}
+	return f, nil
+}
+
+func tildePath(p string) string {
+	home, _ := os.UserHomeDir()
+	if home != "" && strings.HasPrefix(p, home+string(os.PathSeparator)) {
+		return "~" + p[len(home):]
+	}
+	return p
+}

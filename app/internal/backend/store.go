@@ -1,0 +1,78 @@
+package backend
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/dlebee/ask-shalom-poc/target"
+)
+
+// Settings is everything the app keeps on this machine: which target contexts you picked, the
+// theme, and how you talk to Shalom. Credentials stay in the kvo config / kubeconfig.
+type Settings struct {
+	Targets []target.Ref  `json:"targets"`
+	Theme   string        `json:"theme"` // system, light, dark
+	Voice   VoiceSettings `json:"voice"`
+}
+
+type VoiceSettings struct {
+	Engine     string `json:"engine"` // local-parts, combined, mcp-app
+	Model      string `json:"model"`
+	WakePhrase string `json:"wakePhrase"`
+	PushToTalk bool   `json:"pushToTalk"`
+	LiveCall   bool   `json:"liveCall"`
+}
+
+func defaultSettings() Settings {
+	return Settings{
+		Theme: "system",
+		Voice: VoiceSettings{Engine: "local-parts", WakePhrase: "hey-shalom", PushToTalk: true, LiveCall: true},
+	}
+}
+
+type store struct {
+	mu   sync.Mutex
+	path string
+	s    Settings
+}
+
+func openStore(path string) (*store, error) {
+	st := &store{path: path, s: defaultSettings()}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &st.s); err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+func (st *store) get() Settings {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	s := st.s
+	s.Targets = append([]target.Ref(nil), st.s.Targets...)
+	return s
+}
+
+func (st *store) update(f func(*Settings)) (Settings, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	f(&st.s)
+	if err := os.MkdirAll(filepath.Dir(st.path), 0o700); err != nil {
+		return st.s, err
+	}
+	b, _ := json.MarshalIndent(st.s, "", "  ")
+	tmp := st.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return st.s, err
+	}
+	return st.s, os.Rename(tmp, st.path)
+}
