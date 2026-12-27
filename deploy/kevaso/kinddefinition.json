@@ -1,0 +1,238 @@
+{
+  "apiVersion": "kevaso/v1",
+  "kind": "KindDefinition",
+  "metadata": {
+    "name": "agents.askshalom.ai"
+  },
+  "spec": {
+    "group": "askshalom.ai",
+    "version": "v1",
+    "names": {
+      "kind": "Agent",
+      "plural": "agents",
+      "singular": "agent",
+      "shortNames": [
+        "ag"
+      ]
+    },
+    "scope": "Namespaced",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "spec": {
+          "type": "object",
+          "properties": {
+            "placement": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "selector": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "program": {
+              "type": "object",
+              "properties": {
+                "claude": {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "string"
+                    },
+                    "permissionMode": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "cursor": {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "The agent program. Open on purpose: known values are claude and cursor; a new program adds a value, not a schema change.",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                },
+                "other": {
+                  "type": "object",
+                  "description": "Options for programs this version doesn't know yet; kept as they are.",
+                  "x-kevaso-preserve-unknown": true
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "x-kevaso-validations": [
+                {
+                  "rule": "!has(self.claude) || self.kind == 'claude'",
+                  "message": "claude options need program kind claude"
+                },
+                {
+                  "rule": "!has(self.cursor) || self.kind == 'cursor'",
+                  "message": "cursor options need program kind cursor"
+                }
+              ]
+            },
+            "remoteControl": {
+              "type": "boolean"
+            },
+            "secrets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 253
+                  },
+                  "use": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              },
+              "maxItems": 32,
+              "x-kevaso-validations": [
+                {
+                  "rule": "self.all(a, self.filter(b, b.name == a.name \u0026\u0026 (has(b.key) ? b.key : '') == (has(a.key) ? a.key : '')).size() == 1)",
+                  "message": "a secret and key may be listed once"
+                }
+              ]
+            },
+            "workspace": {
+              "type": "object",
+              "properties": {
+                "size": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(Mi|Gi|Ti)$"
+                }
+              }
+            }
+          },
+          "required": [
+            "program"
+          ]
+        },
+        "status": {
+          "type": "object",
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "login": {
+              "type": "object",
+              "properties": {
+                "checked": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "phase": {
+              "type": "string",
+              "enum": [
+                "Pending",
+                "Ready",
+                "Failed"
+              ]
+            },
+            "sessions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "idle",
+                      "needs-you",
+                      "done",
+                      "failed"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "state"
+                ]
+              }
+            },
+            "updated": {
+              "type": "string"
+            },
+            "workload": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "spec"
+      ]
+    },
+    "subresources": {
+      "status": {}
+    },
+    "printerColumns": [
+      {
+        "name": "Program",
+        "jsonPath": ".spec.program.kind"
+      },
+      {
+        "name": "Phase",
+        "jsonPath": ".status.phase"
+      },
+      {
+        "name": "Host",
+        "jsonPath": ".status.host"
+      },
+      {
+        "name": "Workload",
+        "jsonPath": ".status.workload.name"
+      }
+    ]
+  }
+}

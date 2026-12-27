@@ -1,0 +1,320 @@
+// Package kevasoctl is the Agent controller on Kevaso: for each Agent it keeps one silo (labelled
+// askshalom.ai/agent=NAME), puts the session service binary in it, writes the Agent's status, and
+// deletes the silo when the Agent goes (Kevaso does not cascade owner references, E013).
+package kevasoctl
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"reflect"
+	"sync"
+	"time"
+
+	"kevaso.com/core/api/client"
+	"kevaso.com/core/api/informer"
+	kv1 "kevaso.com/core/api/v1"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/internal/kevasodef"
+	"github.com/dlebee/ask-shalom-poc/internal/kevasoexec"
+)
+
+type Controller struct {
+	C *client.Client
+	// Binary is the local path of the binary uploaded into agent silos (the controller's own).
+	Binary string
+
+	agents, silos *informer.Informer
+
+	mu       sync.Mutex
+	uploaded map[string]bool // silo UIDs that have the current binary
+}
+
+func (r *Controller) Run(ctx context.Context) {
+	r.uploaded = map[string]bool{}
+	r.agents = informer.New(r.C, kevasodef.Resource)
+	r.silos = informer.New(r.C, "silos")
+	q := newQueue()
+	r.agents.AddHandler(q.add)
+	r.silos.AddHandler(func(k informer.Key) {
+		// A silo's changes wake its agent. A silo that is gone maps by its own name (silo name =
+		// agent name), so its agent, if any, makes a new one.
+		if o, ok := r.silos.Get(k.Namespace, k.Name); ok {
+			if name := o.GetObjectMeta().Labels[v1.LabelAgent]; name != "" {
+				q.add(informer.Key{Namespace: k.Namespace, Name: name})
+			}
+			return
+		}
+		q.add(k)
+	})
+	go r.agents.Run(ctx)
+	go r.silos.Run(ctx)
+	if !r.agents.WaitSynced(ctx) || !r.silos.WaitSynced(ctx) {
+		return
+	}
+	log.Printf("controller: caches synced: %d agents, %d silos", len(r.agents.List()), len(r.silos.List()))
+	go r.sweep(ctx)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				k, ok := q.next()
+				if !ok {
+					return
+				}
+				res, err := r.reconcile(ctx, k)
+				retry := q.done(ctx, k, res, err)
+				if err != nil {
+					log.Printf("agent %s/%s: %v (again in %s)", k.Namespace, k.Name, err, retry)
+				}
+			}
+		}()
+	}
+	<-ctx.Done()
+	q.stop()
+	wg.Wait()
+}
+
+// sweep deletes silos labelled with an agent that no longer exists, now and then: a delete the
+// controller missed while it was down (the informer only tells it about keys it has seen).
+func (r *Controller) sweep(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if !r.agents.Synced() || !r.silos.Synced() {
+			continue
+		}
+		for _, o := range r.silos.List() {
+			m := o.GetObjectMeta()
+			name := m.Labels[v1.LabelAgent]
+			if name == "" {
+				continue
+			}
+			if _, ok := r.agents.Get(m.Namespace, name); !ok {
+				log.Printf("sweep: silo %s/%s has no agent %s: deleting", m.Namespace, m.Name, name)
+				_ = client.IgnoreNotFound(r.C.Delete(ctx, "Silo", m.Namespace, m.Name, client.SameObject(o)))
+			}
+		}
+	}
+}
+
+func (r *Controller) reconcile(ctx context.Context, key informer.Key) (result, error) {
+	obj, ok := r.agents.Get(key.Namespace, key.Name)
+	if !ok {
+		return result{}, r.deleteSilos(ctx, key)
+	}
+	u, ok := obj.(*kv1.Unstructured)
+	if !ok {
+		return result{}, fmt.Errorf("agent decoded as %T", obj)
+	}
+	if u.DeletionTimestamp != nil {
+		return result{}, r.deleteSilos(ctx, key)
+	}
+	a, err := kevasodef.ToAgent(u)
+	if err != nil {
+		return result{}, err
+	}
+	if key.Namespace == v1.SystemNamespace {
+		return result{}, r.setStatus(ctx, u, a, v1.AgentStatus{Phase: v1.PhaseFailed,
+			Message: "agents may not live in namespace " + v1.SystemNamespace})
+	}
+
+	var silo *kv1.Silo
+	if o, ok := r.silos.Get(key.Namespace, key.Name); ok {
+		silo, _ = o.(*kv1.Silo)
+	}
+	if silo != nil && silo.Labels[v1.LabelAgent] != key.Name {
+		return result{}, r.setStatus(ctx, u, a, v1.AgentStatus{Phase: v1.PhaseFailed,
+			Message: "silo " + key.Name + " exists and is not this agent's"})
+	}
+	if silo == nil {
+		silo = SiloFor(a, u.UID)
+		if err := r.C.Create(ctx, silo); err != nil && !client.IsAlreadyExists(err) {
+			_ = r.setStatus(ctx, u, a, v1.AgentStatus{Phase: v1.PhaseFailed, Message: "create silo: " + err.Error()})
+			return result{}, err
+		}
+		log.Printf("agent %s/%s: silo created", key.Namespace, key.Name)
+	}
+
+	st := v1.AgentStatus{
+		Phase:    v1.PhasePending,
+		Workload: &v1.WorkloadRef{Kind: "Silo", Name: silo.Name},
+		Host:     silo.Status.Host,
+		Login:    a.Status.Login,
+		Sessions: a.Status.Sessions,
+	}
+	switch silo.Status.Phase {
+	case "Running":
+	case "Failed":
+		st.Phase, st.Message = v1.PhaseFailed, "silo failed: "+condMessage(silo)
+		return result{RequeueAfter: 30 * time.Second}, r.setStatus(ctx, u, a, st)
+	default:
+		st.Message = "silo " + orDash(silo.Status.Phase)
+		return result{RequeueAfter: 10 * time.Second}, r.setStatus(ctx, u, a, st)
+	}
+
+	if err := r.ensureBinary(ctx, silo); err != nil {
+		st.Message = "upload session service: " + err.Error()
+		_ = r.setStatus(ctx, u, a, st)
+		return result{}, err
+	}
+	ds := daemon(silo, kevasodef.SessionDaemon)
+	if ds == nil || ds.State != "Running" {
+		st.Message = "session service " + orDash(stateOf(ds))
+		return result{RequeueAfter: 5 * time.Second}, r.setStatus(ctx, u, a, st)
+	}
+	st.Phase, st.Message = v1.PhaseReady, ""
+	if h, err := r.health(ctx, silo); err == nil {
+		now := time.Now().UTC().Truncate(time.Second)
+		if st.Login == nil || st.Login.State != h.Login {
+			st.Login = &v1.LoginStatus{State: h.Login, Checked: &now}
+		}
+		st.Sessions = h.Sessions
+	} else {
+		st.Phase, st.Message = v1.PhasePending, "session service not answering: "+err.Error()
+		return result{RequeueAfter: 5 * time.Second}, r.setStatus(ctx, u, a, st)
+	}
+	// Ready: look again now and then for login and session changes.
+	return result{RequeueAfter: 30 * time.Second}, r.setStatus(ctx, u, a, st)
+}
+
+// ensureBinary uploads the controller's own binary into the silo once per silo UID (and again
+// after a controller restart if the silo's copy differs).
+func (r *Controller) ensureBinary(ctx context.Context, silo *kv1.Silo) error {
+	r.mu.Lock()
+	done := r.uploaded[silo.UID]
+	r.mu.Unlock()
+	if done {
+		return nil
+	}
+	changed, err := kevasoexec.Upload(ctx, r.C, silo.Namespace, silo.Name, r.Binary)
+	if err != nil {
+		return err
+	}
+	if changed {
+		log.Printf("silo %s/%s: session service binary uploaded", silo.Namespace, silo.Name)
+	}
+	r.mu.Lock()
+	r.uploaded[silo.UID] = true
+	r.mu.Unlock()
+	return nil
+}
+
+type healthInfo struct {
+	Login    string
+	Sessions []v1.SessionBrief
+}
+
+// health asks the session service in the silo for its health and sessions, through the relay.
+func (r *Controller) health(ctx context.Context, silo *kv1.Silo) (healthInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	sc := NewSessionHTTP(r.C, silo.Namespace, silo.Name)
+	defer sc.CloseIdleConnections()
+	var h struct {
+		Login string `json:"login"`
+	}
+	if err := GetJSON(ctx, sc, "/v1/health", &h); err != nil {
+		return healthInfo{}, err
+	}
+	var ss []struct {
+		Name  string `json:"name"`
+		State string `json:"state"`
+	}
+	if err := GetJSON(ctx, sc, "/v1/sessions", &ss); err != nil {
+		return healthInfo{}, err
+	}
+	out := healthInfo{Login: h.Login}
+	for _, s := range ss {
+		out.Sessions = append(out.Sessions, v1.SessionBrief{Name: s.Name, State: v1.SessionState(s.State)})
+	}
+	if out.Login == "" {
+		out.Login = "unknown"
+	}
+	return out, nil
+}
+
+func (r *Controller) deleteSilos(ctx context.Context, key informer.Key) error {
+	for _, o := range r.silos.List() {
+		m := o.GetObjectMeta()
+		if m.Namespace == key.Namespace && m.Labels[v1.LabelAgent] == key.Name {
+			log.Printf("agent %s/%s gone: deleting silo %s", key.Namespace, key.Name, m.Name)
+			if err := client.IgnoreNotFound(r.C.Delete(ctx, "Silo", m.Namespace, m.Name, client.SameObject(o))); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// setStatus writes status if it changed (Updated aside).
+func (r *Controller) setStatus(ctx context.Context, u *kv1.Unstructured, a v1.Agent, st v1.AgentStatus) error {
+	old := a.Status
+	old.Updated, st.Updated = nil, nil
+	if reflect.DeepEqual(normal(old), normal(st)) {
+		return nil
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	st.Updated = &now
+	cp := *u
+	cp.Fields = map[string]any{}
+	for k, v := range u.Fields {
+		cp.Fields[k] = v
+	}
+	if err := kevasodef.SetStatus(&cp, st); err != nil {
+		return err
+	}
+	return r.C.UpdateStatus(ctx, &cp)
+}
+
+// normal is a status through JSON, so nil and empty compare equal.
+func normal(st v1.AgentStatus) map[string]any {
+	b, _ := json.Marshal(st)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	if l, ok := m["login"].(map[string]any); ok {
+		delete(l, "checked")
+	}
+	return m
+}
+
+func daemon(s *kv1.Silo, name string) *kv1.DaemonStatus {
+	for i := range s.Status.Daemons {
+		if s.Status.Daemons[i].Name == name {
+			return &s.Status.Daemons[i]
+		}
+	}
+	return nil
+}
+
+func stateOf(d *kv1.DaemonStatus) string {
+	if d == nil {
+		return ""
+	}
+	return d.State
+}
+
+func condMessage(s *kv1.Silo) string {
+	for _, c := range s.Status.Conditions {
+		if c.Message != "" {
+			return c.Message
+		}
+	}
+	return "no reason given"
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
