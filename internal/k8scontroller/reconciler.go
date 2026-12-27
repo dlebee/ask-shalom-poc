@@ -47,33 +47,42 @@ func agentOfPod(_ context.Context, o client.Object) []reconcile.Request {
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	err := r.reconcile(ctx, req)
+	if apierrors.IsConflict(err) {
+		// Read an older copy than the server has; the newer one is already on its way.
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
+	return ctrl.Result{}, err
+}
+
+func (r *Reconciler) reconcile(ctx context.Context, req ctrl.Request) error {
 	agent := &k8sapi.Agent{}
 	if err := r.Get(ctx, req.NamespacedName, agent); err != nil {
 		// Gone: the garbage collector removes what it owned.
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		return client.IgnoreNotFound(err)
 	}
 	if agent.DeletionTimestamp != nil {
-		return ctrl.Result{}, nil
+		return nil
 	}
 
 	if agent.Namespace == v1.SystemNamespace {
-		return ctrl.Result{}, r.setStatus(ctx, agent, v1.PhaseFailed, "agents may not run in the "+v1.SystemNamespace+" namespace", "")
+		return r.setStatus(ctx, agent, v1.PhaseFailed, "agents may not run in the "+v1.SystemNamespace+" namespace", "")
 	}
 
 	sts, err := r.applyWorkload(ctx, agent)
+	if apierrors.IsConflict(err) {
+		return err
+	}
 	if err != nil {
-		if apierrors.IsConflict(err) {
-			return ctrl.Result{RequeueAfter: time.Second}, nil
-		}
 		log.FromContext(ctx).Error(err, "applying workload")
-		return ctrl.Result{}, r.setStatus(ctx, agent, v1.PhaseFailed, err.Error(), "")
+		return r.setStatus(ctx, agent, v1.PhaseFailed, err.Error(), "")
 	}
 
 	phase, message, host, err := r.observe(ctx, sts)
 	if err != nil {
-		return ctrl.Result{}, err
+		return err
 	}
-	return ctrl.Result{}, r.setStatus(ctx, agent, phase, message, host)
+	return r.setStatus(ctx, agent, phase, message, host)
 }
 
 // applyWorkload creates the Agent's StatefulSet, or brings an existing one's pod template in line.
