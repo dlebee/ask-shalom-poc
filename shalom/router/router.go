@@ -23,7 +23,8 @@ Rules:
 - A session in state needs-you: answer only when the user clearly says yes/approve or no/decline.
 - New agent or delete agent: only when the user asks for it by name.
 - If no agent clearly fits, or two fit equally, ask one short question instead of guessing.
-- Replies are short and spoken aloud: one or two plain sentences. When relaying an agent's words, keep them.
+- Replies are short and spoken aloud: one or two plain sentences. When relaying an agent's words, keep them; when a session needs you, say exactly what it asks.
+- The live agent list comes in a note right before the user's latest words; trust it over older turns.
 `
 
 type Router struct {
@@ -60,9 +61,10 @@ type Reply struct {
 	Prep time.Duration `json:"prep"`
 }
 
-func (r *Router) system(ctx context.Context) string {
+// agentsNote is the live agent list. It goes after the conversation, right before the new user
+// turn, so the system prompt and past turns stay a stable prefix the model server can cache.
+func (r *Router) agentsNote(ctx context.Context) string {
 	var b strings.Builder
-	b.WriteString(systemPrompt)
 	b.WriteString("\nAgents now. Pass the agent id exactly as shown.\n")
 	rows := r.Tools.AgentRows(ctx)
 	if len(rows) == 0 {
@@ -93,7 +95,7 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 		schema[i] = t.Tool
 		byName[t.Name] = t
 	}
-	msgs := []shalom.Message{{Role: "system", Content: r.system(ctx)}}
+	msgs := []shalom.Message{{Role: "system", Content: systemPrompt}}
 	if r.Memory != nil {
 		past, err := r.Memory.Recent(ctx)
 		if err != nil {
@@ -102,7 +104,7 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 		msgs = append(msgs, past...)
 	}
 	user := shalom.Message{Role: "user", Content: text}
-	msgs = append(msgs, user)
+	msgs = append(msgs, shalom.Message{Role: "system", Content: r.agentsNote(ctx)}, user)
 	rep.Prep = time.Since(start)
 
 	for step := 0; step < r.MaxSteps && rep.Text == ""; step++ {
