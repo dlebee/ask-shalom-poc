@@ -1,0 +1,170 @@
+package k8scontroller
+
+import (
+	"fmt"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/internal/k8sapi"
+	"github.com/dlebee/ask-shalom-poc/program"
+	"github.com/dlebee/ask-shalom-poc/session"
+)
+
+// Images says what runs in an agent's pod besides the program.
+type Images struct {
+	// Placeholder runs as the agent container when no program is registered for the agent's kind.
+	Placeholder string
+	// Sidecar is the Ask Shalom sidecar: the session service on localhost:7717 and the secrets.
+	Sidecar        string
+	SidecarCommand []string
+}
+
+const (
+	agentContainer   = "agent"
+	sidecarContainer = "ask-shalom"
+
+	workspaceVolume = "workspace"
+	workspacePath   = "/workspace"
+	defaultSize     = "10Gi"
+
+	// The tmux socket lives on a volume both containers mount: sessions run in the agent container,
+	// the sidecar drives them through the socket (experiment E006).
+	tmuxVolume = "tmux"
+	tmuxPath   = "/run/tmux"
+
+	// Secrets are mounted on the sidecar only, never on the agent (experiment E022).
+	secretsPath = "/run/secrets/askshalom"
+)
+
+// statefulSet is the workload of one Agent: 1 replica, its workspace PVC from a claim template, the
+// agent container and the sidecar. It is the whole desired state; reconcile applies it.
+func statefulSet(a *k8sapi.Agent, img Images) (*appsv1.StatefulSet, error) {
+	size, err := resource.ParseQuantity(workspaceSize(a))
+	if err != nil {
+		return nil, fmt.Errorf("spec.workspace.size: %w", err)
+	}
+	agent, err := agentContainerFor(a, img)
+	if err != nil {
+		return nil, err
+	}
+	labels := map[string]string{v1.LabelAgent: a.Name}
+
+	return &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: a.Name, Namespace: a.Namespace, Labels: labels},
+		Spec: appsv1.StatefulSetSpec{
+			Replicas: ptr.To[int32](1),
+			Selector: &metav1.LabelSelector{MatchLabels: labels},
+			// The workspace goes with the Agent: deleting the Agent deletes the StatefulSet (owner
+			// reference), and this deletes its PVC.
+			PersistentVolumeClaimRetentionPolicy: &appsv1.StatefulSetPersistentVolumeClaimRetentionPolicy{
+				WhenDeleted: appsv1.DeletePersistentVolumeClaimRetentionPolicyType,
+				WhenScaled:  appsv1.RetainPersistentVolumeClaimRetentionPolicyType,
+			},
+			VolumeClaimTemplates: []corev1.PersistentVolumeClaim{{
+				ObjectMeta: metav1.ObjectMeta{Name: workspaceVolume, Labels: labels},
+				Spec: corev1.PersistentVolumeClaimSpec{
+					AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+					Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: size}},
+				},
+			}},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				Spec: corev1.PodSpec{
+					// Separate process namespaces keep the sidecar's secrets out of the agent's /proc.
+					ShareProcessNamespace: ptr.To(false),
+					// The agent gets no Kubernetes API token.
+					AutomountServiceAccountToken: ptr.To(false),
+					NodeSelector:                 nodeSelector(a.Spec.Placement),
+					Containers:                   []corev1.Container{agent, sidecarContainerFor(a, img)},
+					Volumes:                      append(secretVolumes(a), corev1.Volume{Name: tmuxVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}),
+				},
+			},
+		},
+	}, nil
+}
+
+// agentContainerFor runs the agent's program. Its image comes from the program registry; a kind
+// no program is registered for gets the placeholder, so the pod still comes up.
+func agentContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) {
+	c := corev1.Container{
+		Name:            agentContainer,
+		ImagePullPolicy: corev1.PullIfNotPresent,
+		WorkingDir:      workspacePath,
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: workspaceVolume, MountPath: workspacePath},
+			{Name: tmuxVolume, MountPath: tmuxPath},
+		},
+	}
+	if p, ok := program.Get(a.Spec.Program.Kind); ok {
+		if err := p.Validate(a.Spec.Program); err != nil {
+			return c, fmt.Errorf("spec.program: %w", err)
+		}
+		c.Image = p.Image(a.Spec.Program)
+		return c, nil
+	}
+	c.Image = img.Placeholder
+	c.Command = []string{"sh", "-c", "trap 'exit 0' TERM; while :; do sleep 3600 & wait; done"}
+	return c, nil
+}
+
+func sidecarContainerFor(a *k8sapi.Agent, img Images) corev1.Container {
+	mounts := []corev1.VolumeMount{{Name: tmuxVolume, MountPath: tmuxPath}}
+	for _, s := range a.Spec.Secrets {
+		mounts = append(mounts, corev1.VolumeMount{Name: secretVolumeName(s), MountPath: secretsPath + "/" + s.Name, ReadOnly: true})
+	}
+	return corev1.Container{
+		Name:            sidecarContainer,
+		Image:           img.Sidecar,
+		Command:         img.SidecarCommand,
+		ImagePullPolicy: corev1.PullIfNotPresent,
+		Env: []corev1.EnvVar{
+			{Name: "ASKSHALOM_AGENT", Value: a.Name},
+			{Name: "ASKSHALOM_PROGRAM", Value: a.Spec.Program.Kind},
+			{Name: "ASKSHALOM_LISTEN", Value: fmt.Sprintf("127.0.0.1:%d", session.Port)},
+			{Name: "ASKSHALOM_TMUX_DIR", Value: tmuxPath},
+		},
+		VolumeMounts: mounts,
+	}
+}
+
+func secretVolumes(a *k8sapi.Agent) []corev1.Volume {
+	var vols []corev1.Volume
+	for _, s := range a.Spec.Secrets {
+		src := &corev1.SecretVolumeSource{SecretName: s.Name}
+		if s.Key != "" {
+			src.Items = []corev1.KeyToPath{{Key: s.Key, Path: s.Key}}
+		}
+		vols = append(vols, corev1.Volume{Name: secretVolumeName(s), VolumeSource: corev1.VolumeSource{Secret: src}})
+	}
+	return vols
+}
+
+func secretVolumeName(s v1.SecretRef) string { return "secret-" + s.Name }
+
+// nodeSelector places the pod. A host becomes a kubernetes.io/hostname selector rather than
+// spec.nodeName: nodeName skips the scheduler, and with it the volume binding of the workspace.
+func nodeSelector(p *v1.Placement) map[string]string {
+	if p == nil || (p.Host == "" && len(p.Selector) == 0) {
+		return nil
+	}
+	sel := map[string]string{}
+	for k, v := range p.Selector {
+		sel[k] = v
+	}
+	if p.Host != "" {
+		sel[corev1.LabelHostname] = p.Host
+	}
+	return sel
+}
+
+func workspaceSize(a *k8sapi.Agent) string {
+	if a.Spec.Workspace != nil && a.Spec.Workspace.Size != "" {
+		return a.Spec.Workspace.Size
+	}
+	return defaultSize
+}

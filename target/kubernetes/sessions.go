@@ -1,0 +1,167 @@
+package kubernetes
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/httpstream"
+	clientset "k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/portforward"
+	"k8s.io/client-go/transport/spdy"
+
+	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/target"
+)
+
+// Sessions opens a port-forward to the agent pod's sidecar, on a free local port, and keeps it open
+// until Close: every call after that is one local HTTP round trip through the open tunnel.
+func (t *Target) Sessions(ctx context.Context, ref target.AgentRef) (target.SessionClient, error) {
+	// The controller names the StatefulSet after the Agent, so its one pod is <name>-0.
+	pod := &corev1.Pod{}
+	if err := t.client.Get(ctx, types.NamespacedName{Namespace: ref.Namespace, Name: ref.Name + "-0"}, pod); err != nil {
+		return nil, fmt.Errorf("agent pod: %w", err)
+	}
+	if pod.Status.Phase != corev1.PodRunning {
+		return nil, fmt.Errorf("agent pod is %s", pod.Status.Phase)
+	}
+
+	dialer, err := t.podDialer(pod)
+	if err != nil {
+		return nil, err
+	}
+	stop, ready := make(chan struct{}), make(chan struct{})
+	fw, err := portforward.NewOnAddresses(dialer, []string{"127.0.0.1"}, []string{fmt.Sprintf("0:%d", session.Port)}, stop, ready, io.Discard, io.Discard)
+	if err != nil {
+		return nil, err
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- fw.ForwardPorts() }()
+
+	select {
+	case <-ready:
+	case err := <-failed:
+		return nil, fmt.Errorf("port-forward: %w", err)
+	case <-ctx.Done():
+		close(stop)
+		return nil, ctx.Err()
+	}
+	ports, err := fw.GetPorts()
+	if err != nil {
+		close(stop)
+		return nil, err
+	}
+	return &sessions{
+		base: fmt.Sprintf("http://127.0.0.1:%d", ports[0].Local),
+		http: &http.Client{Timeout: 30 * time.Second},
+		stop: stop,
+	}, nil
+}
+
+// podDialer dials the pod's portforward subresource over WebSocket, falling back to SPDY for API
+// servers that don't take it, as kubectl does.
+func (t *Target) podDialer(pod *corev1.Pod) (httpstream.Dialer, error) {
+	cs, err := clientset.NewForConfig(t.config)
+	if err != nil {
+		return nil, err
+	}
+	u := cs.CoreV1().RESTClient().Post().Resource("pods").Namespace(pod.Namespace).Name(pod.Name).SubResource("portforward").URL()
+
+	transport, upgrader, err := spdy.RoundTripperFor(t.config)
+	if err != nil {
+		return nil, err
+	}
+	spdyDialer := spdy.NewDialer(upgrader, &http.Client{Transport: transport}, http.MethodPost, u)
+	wsDialer, err := portforward.NewSPDYOverWebsocketDialer(u, t.config)
+	if err != nil {
+		return nil, err
+	}
+	return portforward.NewFallbackDialer(wsDialer, spdyDialer, func(err error) bool {
+		return httpstream.IsUpgradeFailure(err) || httpstream.IsHTTPSProxyError(err)
+	}), nil
+}
+
+// sessions is target.SessionClient over the session service's HTTP routes.
+type sessions struct {
+	base string
+	http *http.Client
+	stop chan struct{}
+}
+
+func (s *sessions) List(ctx context.Context) ([]session.Session, error) {
+	var out []session.Session
+	return out, s.do(ctx, http.MethodGet, session.RouteSessions, nil, &out)
+}
+
+func (s *sessions) Start(ctx context.Context, req session.StartRequest) (session.Session, error) {
+	var out session.Session
+	return out, s.do(ctx, http.MethodPost, session.RouteSessions, req, &out)
+}
+
+func (s *sessions) Send(ctx context.Context, name, text string) error {
+	return s.do(ctx, http.MethodPost, route(session.RouteSend, name), session.SendRequest{Text: text}, nil)
+}
+
+func (s *sessions) Output(ctx context.Context, name string, lines int) (session.Output, error) {
+	var out session.Output
+	path := route(session.RouteOutput, name) + "?lines=" + strconv.Itoa(lines)
+	return out, s.do(ctx, http.MethodGet, path, nil, &out)
+}
+
+func (s *sessions) Answer(ctx context.Context, name string, approve bool) error {
+	return s.do(ctx, http.MethodPost, route(session.RouteAnswer, name), session.AnswerRequest{Approve: approve}, nil)
+}
+
+func (s *sessions) Panes(ctx context.Context) ([]session.Pane, error) {
+	var out []session.Pane
+	return out, s.do(ctx, http.MethodGet, session.RoutePanes, nil, &out)
+}
+
+func (s *sessions) Close() error {
+	close(s.stop)
+	return nil
+}
+
+func route(pattern, name string) string {
+	return strings.Replace(pattern, "{name}", url.PathEscape(name), 1)
+}
+
+func (s *sessions) do(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, s.base+path, body)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(msg)))
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}

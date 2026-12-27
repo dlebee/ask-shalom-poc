@@ -1,0 +1,11 @@
+# kubectl create namespace demo && kubectl apply -f agent-example.yaml
+apiVersion: askshalom.ai/v1
+kind: Agent
+metadata:
+  name: hello
+  namespace: demo
+spec:
+  program:
+    kind: claude
+    claude: {model: claude-sonnet-5-6, permissionMode: acceptEdits}
+  workspace: {size: 1Gi}
