@@ -1,59 +1,52 @@
-# Welcome to Your New Wails3 Project!
+# Ask Shalom desktop (POC)
 
-Congratulations on generating your Wails3 application! This README will guide you through the next steps to get your project up and running.
+Wails v3 + Go + Preact. Talk to Shalom; it routes to your agents on your targets. Versions and how
+they were checked: [VERSIONS.md](VERSIONS.md). Screens: [screenshots/](screenshots/).
 
-## Getting Started
+## Run
 
-1. Navigate to your project directory in the terminal.
+```bash
+wails3 dev
+```
 
-2. To run your application in development mode, use the following command:
+```bash
+wails3 build && ./bin/ask-shalom
+```
 
-   ```
-   wails3 dev
-   ```
+## Fake or real data: one switch
 
-   This will start your application and enable hot-reloading for both frontend and backend changes.
+`ASKSHALOM_DATA` picks the wiring in `main.go`:
 
-3. To build your application for production, use:
+- `fake` (default): fake targets with nothing on them, sample config files, fake Shalom model and voice.
+- `demo`: the same, with agents and sessions already running.
+- `real`: `target.Open` (the platforms registered by `target/kevaso`, `target/kubernetes` once they land)
+  and the real config files in `~/.kevaso` and `~/.kube`. Shalom's model and voice stay stubs until
+  the `shalom` package ships them.
 
-   ```
-   wails3 build
-   ```
+Settings live in `~/Library/Application Support/Ask Shalom/settings[-fake|-demo].json`
+(`ASKSHALOM_SETTINGS` overrides). They hold only target refs, theme and voice choices.
 
-   This will create a production-ready executable in the `build` directory.
+## Layout
 
-## Exploring Wails3 Features
+```
+main.go                   wiring switch, window
+internal/backend/         the one service the UI calls; talks only to target and shalom interfaces
+  backend.go              targets, agents, chat, live pane, refresh loop and "it's done" notices
+  assistant.go            Shalom's tool loop over shalom.Model, with the MCP tool names
+  fleet.go                open targets, agents and sessions read live
+  voice.go                push to talk and live call over shalom.Voice
+  wiring.go, store.go     the switch's types, real config discovery, settings file
+internal/fake/            fake target platform, keyword-routing model, memory, stub voice
+frontend/src/             Preact screens: Empty, Settings (Targets, Voice), CreateAgent, Main, Talk
+```
 
-Now that you have your project set up, it's time to explore the features that Wails3 offers:
+When the shalom package ships its router, `assistant.go` becomes a call into it; when real
+targets register, run with `ASKSHALOM_DATA=real` (and blank-import them in `main.go`).
 
-1. **Check out the examples**: The best way to learn is by example. Visit the `examples` directory in the `v3/examples` directory to see various sample applications.
+## Screenshots
 
-2. **Run an example**: To run any of the examples, navigate to the example's directory and use:
-
-   ```
-   go run .
-   ```
-
-   Note: Some examples may be under development during the alpha phase.
-
-3. **Explore the documentation**: Visit the [Wails3 documentation](https://v3.wails.io/) for in-depth guides and API references.
-
-4. **Join the community**: Have questions or want to share your progress? Join the [Wails Discord](https://discord.gg/JDdSxwjhGf) or visit the [Wails discussions on GitHub](https://github.com/wailsapp/wails/discussions).
-
-## Project Structure
-
-Take a moment to familiarize yourself with your project structure:
-
-- `frontend/`: Contains your frontend code (HTML, CSS, JavaScript/TypeScript)
-- `main.go`: The entry point of your Go backend
-- `app.go`: Define your application structure and methods here
-- `wails.json`: Configuration file for your Wails project
-
-## Next Steps
-
-1. Modify the frontend in the `frontend/` directory to create your desired UI.
-2. Add backend functionality in `main.go`.
-3. Use `wails3 dev` to see your changes in real-time.
-4. When ready, build your application with `wails3 build`.
-
-Happy coding with Wails3! If you encounter any issues or have questions, don't hesitate to consult the documentation or reach out to the Wails community.
+`screenshots/` holds every screen in light and dark, taken from the server-mode build
+(`go build -tags server,production`: the same Go backend and frontend served over HTTP) with
+headless Chrome at 1440×900, because this Mac's terminal has no Screen Recording permission for
+capturing the native window. Start routes for screenshots: `ASKSHALOM_START='?theme=dark#/main'`
+(`#/settings/targets`, `#/settings/voice`, `#/create`, `#/talk`, `#/call`).
