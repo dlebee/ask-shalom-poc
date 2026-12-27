@@ -20,13 +20,6 @@ import (
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
-// RemoteController is optional for a program.Program: how to turn on its remote control (Claude
-// Code Remote Control, a /remote command). It returns the session command to run instead, and/or
-// keys to type once the session is up; an error says the program can't.
-type RemoteController interface {
-	RemoteControl(spec v1.ProgramSpec, name string, cmd []string) (newCmd []string, keys string, err error)
-}
-
 // LoginAsk starts a needs-you ask that means the program must be signed in again.
 const LoginAsk = "sign in:"
 
@@ -118,20 +111,14 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 	cmd := s.cfg.Program.SessionCommand(spec, req.Name, req.Prompt)
 	var keys, remote string
 	if s.cfg.Spec.RemoteControl {
-		rc, ok := s.cfg.Program.(RemoteController)
-		switch {
-		case !ok:
-			remote = "remote control: not supported by " + s.cfg.Program.Kind()
-		default:
-			newCmd, k, err := rc.RemoteControl(spec, req.Name, cmd)
-			if err != nil {
-				remote = "remote control: " + err.Error()
-			} else {
-				if newCmd != nil {
-					cmd = newCmd
-				}
-				keys, remote = k, "remote control on"
+		newCmd, k, err := s.cfg.Program.RemoteControl(spec, req.Name, cmd)
+		if err != nil {
+			remote = "remote control: " + err.Error()
+		} else {
+			if newCmd != nil {
+				cmd = newCmd
 			}
+			keys, remote = k, "remote control on"
 		}
 		log.Printf("session %s: %s", req.Name, remote)
 	}

@@ -4,6 +4,7 @@
 package standin
 
 import (
+	"errors"
 	"strings"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
@@ -33,6 +34,10 @@ func (Program) Install() []string             { return nil }
 func (Program) LoginCheck() []string          { return []string{"true"} }
 func (Program) SessionCommand(_ v1.ProgramSpec, name, prompt string) []string {
 	return []string{"bash", "-c", script, name, prompt}
+}
+
+func (Program) RemoteControl(v1.ProgramSpec, string, []string) ([]string, string, error) {
+	return nil, "", errors.New("not supported by the stand-in")
 }
 
 func (Program) Answer(approve bool) string {

@@ -398,6 +398,7 @@ type AgentRow struct {
 	Role      string            `json:"role,omitempty"`
 	Program   string            `json:"program"`
 	Phase     v1.Phase          `json:"phase,omitempty"`
+	Message   string            `json:"message,omitempty"` // why it isn't Ready, when it isn't
 	Sessions  []v1.SessionBrief `json:"sessions,omitempty"`
 	// Titles of the sessions, by name, when the session service gave them (prompts only).
 	Titles map[string]string `json:"titles,omitempty"`
@@ -423,7 +424,7 @@ func rows(idx []entry) []AgentRow {
 func row(e entry) AgentRow {
 	a := e.Agent
 	return AgentRow{Name: a.Metadata.Name, Namespace: a.Metadata.Namespace, Target: e.Target, Role: a.Metadata.Annotations[RoleAnnotation],
-		Program: a.Spec.Program.Kind, Phase: a.Status.Phase, Sessions: a.Status.Sessions}
+		Program: a.Spec.Program.Kind, Phase: a.Status.Phase, Message: a.Status.Message, Sessions: a.Status.Sessions}
 }
 
 func (s *Set) listAgents(ctx context.Context, args map[string]any) (string, error) {

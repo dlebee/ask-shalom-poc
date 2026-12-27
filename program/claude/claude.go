@@ -70,8 +70,7 @@ func (Program) SessionCommand(spec v1.ProgramSpec, name, prompt string) []string
 }
 
 // RemoteControl turns on Remote Control for the session: `claude --remote-control[=name]` starts an
-// interactive session that claude.ai/code and the Claude app can continue. Optional interface, see
-// session/service.RemoteController.
+// interactive session that claude.ai/code and the Claude app can continue (program.Program).
 func (Program) RemoteControl(spec v1.ProgramSpec, name string, cmd []string) ([]string, string, error) {
 	out := []string{cmd[0], "--remote-control=" + name}
 	return append(out, cmd[1:]...), "", nil

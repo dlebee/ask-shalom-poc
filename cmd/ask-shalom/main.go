@@ -36,7 +36,7 @@ const usage = `ask-shalom: talk to coding agents on your targets.
   ask-shalom targets add NAME --platform P [--config FILE] [--context CTX]
   ask-shalom targets list | install NAME | remove NAME
   ask-shalom agents list [--target T]
-  ask-shalom agents sessions AGENT
+  ask-shalom agents sessions AGENT | wait AGENT
   ask-shalom agents create NAME --program claude|cursor [--namespace NS] [--model M] [--role TEXT] [--target T]
   ask-shalom agents delete AGENT
   ask-shalom tool NAME [JSON_ARGS]          call one tool directly
@@ -273,6 +273,46 @@ func agentsCmd(ctx context.Context, args []string) error {
 			fmt.Fprintln(os.Stderr, "unreachable:", u)
 		}
 		return nil
+	case "wait":
+		// Wait until an agent is Ready (or Failed), printing each change of phase.
+		if len(pos) != 1 {
+			return errors.New("agents wait AGENT [--target T]")
+		}
+		start, last := time.Now(), ""
+		for {
+			out, err := call(ctx, set, "list_agents", map[string]any{"target": *tgt})
+			if err != nil {
+				return err
+			}
+			var res struct {
+				Agents []tools.AgentRow `json:"agents"`
+			}
+			json.Unmarshal([]byte(out), &res)
+			for _, a := range res.Agents {
+				if a.Name != pos[0] && a.Namespace+"/"+a.Name != pos[0] {
+					continue
+				}
+				now := string(a.Phase)
+				if a.Message != "" {
+					now += ": " + a.Message
+				}
+				if now != last {
+					fmt.Printf("  %6.1fs %s %s\n", time.Since(start).Seconds(), pos[0], now)
+					last = now
+				}
+				switch a.Phase {
+				case "Ready":
+					return nil
+				case "Failed":
+					return fmt.Errorf("%s failed: %s", pos[0], a.Message)
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(2 * time.Second):
+			}
+		}
 	case "sessions":
 		if len(pos) != 1 {
 			return errors.New("agents sessions AGENT")

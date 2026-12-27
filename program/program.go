@@ -31,6 +31,12 @@ type Program interface {
 	// LoginCheck is a command that exits 0 when the program's login is valid. It never refreshes
 	// or touches the token.
 	LoginCheck() []string
+
+	// RemoteControl turns on the program's remote control (Claude Code Remote Control, a /remote
+	// command) for a session when spec.remoteControl is set: the command to run instead of cmd
+	// (nil: keep cmd) and/or keys to type once the session is up. An error says it can't; the
+	// session still starts, and its pane says why.
+	RemoteControl(spec v1.ProgramSpec, name string, cmd []string) (newCmd []string, keys string, err error)
 }
 
 var programs = map[string]Program{}
