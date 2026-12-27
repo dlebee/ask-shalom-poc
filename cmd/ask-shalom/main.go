@@ -471,4 +471,3 @@ func mcpCmd(ctx context.Context, args []string) error {
 	}
 	return askmcp.ServeStdio(ctx, s)
 }
-
