@@ -7,6 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/dlebee/ask-shalom-poc v0.0.0
 	github.com/wailsapp/wails/v3 v3.2.0
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
@@ -16,7 +17,6 @@ require (
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
 replace github.com/dlebee/ask-shalom-poc => ../

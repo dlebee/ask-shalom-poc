@@ -1,104 +1,108 @@
-import { useState } from 'preact/hooks'
-import heroImg from './assets/hero.png'
-import preactLogo from './assets/preact.svg'
-import viteLogo from './assets/vite.svg'
-import './app.css'
+import { useEffect, useState } from 'preact/hooks'
+import { Backend, EV, on } from './api'
+import type { AgentView, AppInfo, Settings, VoiceState } from './api'
+import { Empty } from './screens/Empty'
+import { SettingsScreen } from './screens/Settings'
+import { MainScreen } from './screens/Main'
+import { CreateAgent } from './screens/CreateAgent'
+import { Talk } from './screens/Talk'
+
+export type Route = 'empty' | 'targets' | 'voice' | 'main'
+
+// A start route can come from the URL (ASKSHALOM_START), e.g. "?theme=dark#/settings/voice".
+function routeFromHash(): { route?: Route; create?: boolean; talk?: 'ptt' | 'call' } {
+  const h = location.hash.replace(/^#\/?/, '')
+  switch (h) {
+    case 'settings/targets': return { route: 'targets' }
+    case 'settings/voice': return { route: 'voice' }
+    case 'main': return { route: 'main' }
+    case 'create': return { route: 'main', create: true }
+    case 'talk': return { route: 'main', talk: 'ptt' }
+    case 'call': return { route: 'main', talk: 'call' }
+  }
+  return {}
+}
+
+function useTheme(pref: string | undefined) {
+  const forced = new URLSearchParams(location.search).get('theme')
+  const [systemDark, setSystemDark] = useState(matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)')
+    const f = () => setSystemDark(mq.matches)
+    mq.addEventListener('change', f)
+    return () => mq.removeEventListener('change', f)
+  }, [])
+  const p = forced || pref || 'system'
+  const theme = p === 'system' ? (systemDark ? 'dark' : 'light') : p
+  useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
+  return theme
+}
 
 export function App() {
-  const [count, setCount] = useState(0)
+  const [info, setInfo] = useState<AppInfo | null>(null)
+  const [route, setRoute] = useState<Route>('empty')
+  const [createOpen, setCreateOpen] = useState(false)
+  const [agents, setAgents] = useState<AgentView[]>([])
+  const [voice, setVoice] = useState<VoiceState>({ mode: '', phase: '' })
+  useTheme(info?.settings.theme)
+
+  useEffect(() => {
+    Backend.Info().then((i) => {
+      setInfo(i)
+      const start = routeFromHash()
+      setRoute(start.route ?? (i.firstRun ? 'empty' : 'main'))
+      if (start.create) setCreateOpen(true)
+      if (start.talk) setTimeout(() => Backend.StartListening(start.talk!), 600)
+    })
+    Backend.Agents().then((a) => setAgents(a ?? []))
+    const offs = [
+      on<AgentView[]>(EV.Agents, (a) => setAgents(a ?? [])),
+      on<VoiceState>(EV.Voice, setVoice),
+    ]
+    return () => offs.forEach((f) => f())
+  }, [])
+
+  if (!info) return <div class="window" />
+
+  const updateSettings = (s: Settings) => setInfo({ ...info, settings: s, firstRun: s.targets?.length ? false : true })
+  const refreshInfo = () => Backend.Info().then(setInfo)
+
+  const done = () => {
+    Backend.Agents().then((a) => {
+      setAgents(a ?? [])
+      if (!info.settings.targets?.length) return setRoute('empty')
+      setRoute('main')
+      if (!a?.length) setCreateOpen(true)
+    })
+  }
 
   return (
-    <>
-      <section id="center">
-        <div class="hero">
-          <img src={heroImg} class="base" width="170" height="179" alt="" />
-          <img src={preactLogo} class="framework" alt="Preact logo" />
-          <img src={viteLogo} class="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/app.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          class="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div class="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg class="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img class="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://preactjs.com/" target="_blank">
-                <img class="button-icon" src={preactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg class="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg class="button-icon" role="presentation" aria-hidden="true">
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg class="button-icon" role="presentation" aria-hidden="true">
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg class="button-icon" role="presentation" aria-hidden="true">
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg class="button-icon" role="presentation" aria-hidden="true">
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div class="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    <div class="window">
+      {route === 'empty' && <Empty mode={info.mode} onSetup={() => setRoute('targets')} />}
+      {(route === 'targets' || route === 'voice') && (
+        <SettingsScreen
+          page={route}
+          info={info}
+          onPage={setRoute}
+          onSettings={(s) => { updateSettings(s); refreshInfo() }}
+          onDone={done}
+        />
+      )}
+      {route === 'main' && (
+        <MainScreen
+          info={info}
+          agents={agents}
+          onSettings={() => setRoute('targets')}
+          onNewAgent={() => setCreateOpen(true)}
+        />
+      )}
+      {createOpen && (
+        <CreateAgent
+          onClose={() => setCreateOpen(false)}
+          onCreated={() => { setCreateOpen(false); Backend.Agents().then((a) => setAgents(a ?? [])) }}
+        />
+      )}
+      {voice.mode && <Talk voice={voice} info={info} agents={agents} />}
+    </div>
   )
 }

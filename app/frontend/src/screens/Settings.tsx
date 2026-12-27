@@ -1,0 +1,265 @@
+import { useEffect, useState } from 'preact/hooks'
+import { Backend } from '../api'
+import type { AppInfo, ConfigFile, ModelChoice, Settings, TargetView, VoiceSettings } from '../api'
+import type { Route } from '../app'
+import { Brand } from '../icons'
+import { ModeBadge, ago, errText } from './common'
+
+type Props = {
+  page: 'targets' | 'voice'
+  info: AppInfo
+  onPage: (r: Route) => void
+  onSettings: (s: Settings) => void
+  onDone: () => void
+}
+
+export function SettingsScreen({ page, info, onPage, onSettings, onDone }: Props) {
+  const theme = info.settings.theme || 'system'
+  return (
+    <>
+      <header class="topbar">
+        <div class="topbar-left">
+          <Brand />
+          <span class="divider" />
+          <span class="topbar-title">Settings</span>
+          <nav class="tabs" aria-label="Settings">
+            <button class="tab" aria-current={page === 'targets' ? 'page' : undefined} onClick={() => onPage('targets')}>Targets</button>
+            <button class="tab" aria-current={page === 'voice' ? 'page' : undefined} onClick={() => onPage('voice')}>Voice</button>
+          </nav>
+          <ModeBadge mode={info.mode} />
+        </div>
+        <div class="topbar-left">
+          <div class="seg" role="group" aria-label="Theme">
+            {['system', 'light', 'dark'].map((t) => (
+              <button aria-pressed={theme === t} onClick={() => Backend.SetTheme(t).then(onSettings)}>
+                {t[0].toUpperCase() + t.slice(1)}
+              </button>
+            ))}
+          </div>
+          <button class="btn btn-primary" onClick={onDone}>Done</button>
+        </div>
+      </header>
+      {page === 'targets' ? <Targets onSettings={onSettings} /> : <Voice info={info} onSettings={onSettings} />}
+    </>
+  )
+}
+
+const platformLabel = (p: string) => (p === 'kubernetes' ? 'Kubernetes' : p === 'kevaso' ? 'Kevaso' : p)
+
+function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
+  const [targets, setTargets] = useState<TargetView[] | null>(null)
+  const [files, setFiles] = useState<ConfigFile[]>([])
+  const [installing, setInstalling] = useState<string>('')
+  const [error, setError] = useState('')
+  const [now, setNow] = useState(Date.now())
+
+  const load = () => Backend.Targets().then((t) => setTargets(t ?? []))
+  useEffect(() => {
+    load()
+    Backend.ConfigFiles().then((f) => setFiles(f ?? []))
+    const t = setInterval(() => { setNow(Date.now()) }, 5000)
+    const r = setInterval(load, 20000)
+    return () => { clearInterval(t); clearInterval(r) }
+  }, [])
+
+  const added = (f: ConfigFile, ctx: string) => targets?.some((t) => t.ref.config === f.path && t.ref.context === ctx)
+
+  const add = async (f: ConfigFile, ctx: string) => {
+    setError('')
+    try {
+      onSettings(await Backend.AddTarget(f, ctx))
+      await load()
+    } catch (e) { setError(errText(e)) }
+  }
+  const remove = async (name: string) => {
+    onSettings(await Backend.RemoveTarget(name))
+    await load()
+  }
+  const install = async (name: string) => {
+    setInstalling(name)
+    setError('')
+    try {
+      await Backend.InstallDefinition(name)
+    } catch (e) { setError(errText(e)) }
+    setInstalling('')
+    load()
+  }
+  const pick = async () => {
+    setError('')
+    try {
+      const f = await Backend.PickConfigFile()
+      if (f?.path) setFiles((fs) => [...fs.filter((x) => x.path !== f.path), f])
+    } catch (e) { setError(errText(e)) }
+  }
+
+  return (
+    <main class="page">
+      <div class="page-head">
+        <h1>Targets</h1>
+        <p>Clusters Ask Shalom can reach, using the access you already have on this Mac.</p>
+      </div>
+
+      <section class="section">
+        <h2>Your targets</h2>
+        {targets && targets.length === 0 && <p class="note">None yet. Add one below: pick a config file, then a context.</p>}
+        {targets && targets.length > 0 && (
+          <table class="table">
+            <thead><tr>
+              <th scope="col" style={{ width: '13%' }}>Target</th>
+              <th scope="col" style={{ width: '11%' }}>Platform</th>
+              <th scope="col" style={{ width: '26%' }}>Config file · context</th>
+              <th scope="col" style={{ width: '14%' }}>Agent definition</th>
+              <th scope="col" style={{ width: '24%' }}>Controller</th>
+              <th scope="col" style={{ width: '8%' }}>Agents</th>
+              <th scope="col" style={{ width: '4%' }}><span class="sr-only">Remove</span></th>
+            </tr></thead>
+            <tbody>
+              {targets.map((t) => (
+                <tr key={t.ref.name}>
+                  <th scope="row">{t.ref.name}</th>
+                  <td>{platformLabel(t.ref.platform)}</td>
+                  <td class="mono">{t.ref.config} · {t.ref.context}</td>
+                  <td class={t.health.definitionInstalled ? 'ok' : 'muted'}>
+                    {t.error && !t.health.reachable ? <span class="err">Unreachable</span>
+                      : t.health.definitionInstalled ? `Installed · ${t.health.version || 'v1'}` : 'Not installed'}
+                  </td>
+                  <td>
+                    {t.error && !t.health.reachable ? <span class="err small">{t.error}</span>
+                      : !t.health.definitionInstalled ? (
+                        <button class="btn btn-hi" disabled={installing === t.ref.name} onClick={() => install(t.ref.name)}>
+                          {installing === t.ref.name ? 'Installing…' : 'Install definition + controller'}
+                        </button>
+                      ) : <Controller t={t} now={now} />}
+                  </td>
+                  <td class={t.health.definitionInstalled ? '' : 'muted'}>{t.health.definitionInstalled ? t.agents : '—'}</td>
+                  <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Remove from this Mac" onClick={() => remove(t.ref.name)}>×</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section class="section">
+        <div class="row-between">
+          <h2>Add a target: pick a config file, then a context</h2>
+          <button class="btn btn-outline" onClick={pick}>Choose another file…</button>
+        </div>
+        {error && <p class="form-error" role="alert">{error}</p>}
+        <div class="cards">
+          {files.map((f) => (
+            <div class="card" key={f.path}>
+              <div class="card-head">
+                <span class="mono">{f.path}</span>
+                <span class="muted small">{platformLabel(f.platform)} · {f.contexts?.length ?? 0} contexts</span>
+              </div>
+              {f.error && <div class="card-row err">{f.error}</div>}
+              {(f.contexts ?? []).map((c) => (
+                <div class="card-row" key={c}>
+                  <span class="mono" style={{ fontSize: '13px' }}>{c}</span>
+                  {added(f, c) ? <span class="ok">Added</span>
+                    : <button class="btn btn-primary btn-sm" onClick={() => add(f, c)}>Add</button>}
+                </div>
+              ))}
+            </div>
+          ))}
+          {files.length === 0 && <p class="note">No kvo config or kubeconfig found in the usual places. Choose a file.</p>}
+        </div>
+      </section>
+
+      <p class="note">Ask Shalom keeps only which contexts you picked, on this Mac. Your credentials stay in your Kevaso config and kubeconfig. Agents, sessions and health are read live from each target.</p>
+    </main>
+  )
+}
+
+function Controller({ t, now }: { t: TargetView; now: number }) {
+  const s = t.health.controllerState
+  const cls = s === 'healthy' ? 'ok' : s === 'degraded' ? 'warn' : 'err'
+  const label = s ? s[0].toUpperCase() + s.slice(1) : 'Unknown'
+  return (
+    <div class="stack-2">
+      <span class={cls}>● {label}</span>
+      <span class="small muted">{t.health.message || `in ask-shalom · checked ${ago(t.checked, now)}`}</span>
+    </div>
+  )
+}
+
+const engines = [
+  { id: 'local-parts', title: 'Local, in parts', text: 'Wake phrase, then Whisper hears you, a local model decides, and a local voice answers.' },
+  { id: 'combined', title: 'One combined speech model', text: 'A single model hears and speaks, when that works better than separate parts.' },
+  { id: 'mcp-app', title: 'A voice app you already use', text: 'It connects to Ask Shalom through MCP. No wake phrase here; that app listens.' },
+]
+
+const toolList: [string, string][] = [
+  ['list_agents', 'every agent, every target'], ['list_sessions', "an agent's sessions"],
+  ['session_status', 'running, done, needs you'], ['read_panes', 'what a session shows'],
+  ['send_to_session', 'your words, to one session'], ['start_session', 'a new session on an agent'],
+  ['show_pane', 'bring a pane into focus'], ['answer', 'approve or decline'],
+]
+
+function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) => void }) {
+  const [v, setV] = useState<VoiceSettings>(info.settings.voice)
+  const [models, setModels] = useState<ModelChoice[]>([])
+  useEffect(() => { Backend.Models().then((m) => setModels(m ?? [])) }, [])
+  const save = (patch: Partial<VoiceSettings>) => {
+    const next = { ...v, ...patch }
+    setV(next)
+    Backend.SetVoice(next).then(onSettings)
+  }
+  const model = v.model || models[0]?.id || ''
+  return (
+    <main class="page">
+      <div class="voice-grid">
+        <div>
+          <div class="page-head">
+            <h1>Voice</h1>
+            <p>One voice for all your agents and sessions. Pick how it works; it always runs on this Mac and reaches your agents only through Ask Shalom.</p>
+          </div>
+          <fieldset>
+            <legend>How it hears and speaks</legend>
+            {engines.map((e) => (
+              <label class="choice radio" key={e.id}>
+                <input type="radio" name="engine" checked={v.engine === e.id} onChange={() => save({ engine: e.id })} />
+                <span class="choice-text"><b>{e.title}</b><span>{e.text}</span></span>
+              </label>
+            ))}
+          </fieldset>
+          <div class="grid-2">
+            <div class="field">
+              <label for="vx-model">Shalom's model</label>
+              <select id="vx-model" class="select" value={model} onChange={(e) => save({ model: e.currentTarget.value })}>
+                {models.map((m) => <option value={m.id} key={m.id}>{m.label}</option>)}
+              </select>
+              <span class="hint">Hosted or local. It needs a long context and good compaction to follow everything you've said.</span>
+            </div>
+            <div class="field">
+              <label for="vx-wake">Wake phrase</label>
+              <select id="vx-wake" class="select" value={v.wakePhrase} disabled={v.engine === 'mcp-app'} onChange={(e) => save({ wakePhrase: e.currentTarget.value })}>
+                <option value="hey-shalom">“Hey Shalom” or “Ask Shalom”</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div>
+          <fieldset style={{ gap: '8px' }}>
+            <legend>How you talk to Shalom</legend>
+            <label class="choice small-choice">
+              <input type="checkbox" checked={v.pushToTalk} onChange={(e) => save({ pushToTalk: e.currentTarget.checked })} />
+              <span class="choice-text"><b>Push to talk</b><span>Hold the mic or a key; your words go into the chat as a message.</span></span>
+            </label>
+            <label class="choice small-choice">
+              <input type="checkbox" checked={v.liveCall} onChange={(e) => save({ liveCall: e.currentTarget.checked })} />
+              <span class="choice-text"><b>Live call</b><span>Talk back and forth, like a phone call, until you hang up.</span></span>
+            </label>
+          </fieldset>
+          <h2 class="h2" style={{ paddingTop: '6px' }}>What the voice can do</h2>
+          <p class="note">Whatever you pick, it talks to Ask Shalom through MCP, with the same tools. Any MCP client, such as Claude Code, can use them too:</p>
+          <div class="tools">
+            {toolList.map(([n, d]) => <div key={n}><span>{n}</span><span>{d}</span></div>)}
+          </div>
+          <p class="note" style={{ fontSize: '13px' }}>Shalom remembers your conversation with it, on this Mac only, compacted when it gets long. The agents' work stays in their own sessions.</p>
+        </div>
+      </div>
+    </main>
+  )
+}

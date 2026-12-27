@@ -1,0 +1,428 @@
+// Package fake stands in for the real targets, Shalom's model and voice until they land. Everything
+// satisfies the repo's interfaces, so the app above it doesn't know.
+package fake
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/target"
+)
+
+// World is every fake cluster, shared by all the Targets opened on it.
+type World struct {
+	mu       sync.Mutex
+	clusters map[string]*cluster // platform/context
+}
+
+type cluster struct {
+	platform   string
+	name       string
+	installed  bool
+	controller string
+	message    string
+	hosts      []target.Host
+	agents     map[string]*agent // namespace/name
+}
+
+type agent struct {
+	a        v1.Agent
+	created  time.Time
+	sessions map[string]*fsession
+}
+
+type fsession struct {
+	session.Session
+	lines []string
+	queue []string
+	then  string // state once the queue is empty
+	ask   string // the ask that comes with then = needs-you
+	every int    // ticks between lines
+	tick  int
+}
+
+func NewWorld(seed bool) *World {
+	w := &World{clusters: map[string]*cluster{}}
+	add := func(platform, name string, installed bool, ctrl, msg string, hosts ...string) *cluster {
+		c := &cluster{platform: platform, name: name, installed: installed, controller: ctrl, message: msg, agents: map[string]*agent{}}
+		for i, h := range hosts {
+			host := target.Host{Name: h}
+			if i == 1 {
+				host.Labels = map[string]string{"gpu": "true"}
+			}
+			c.hosts = append(c.hosts, host)
+		}
+		w.clusters[platform+"/"+name] = c
+		return c
+	}
+	personal := add("kevaso", "personal", true, "healthy", "", "personal-w1", "personal-w2")
+	gluwa := add("kevaso", "gluwa", true, "degraded", "1 of 2 replicas ready", "gluwa-w1", "gluwa-w2")
+	add("kevaso", "staging", false, "missing", "", "staging-w1")
+	add("kevaso", "demo", true, "healthy", "", "demo-w1")
+	add("kubernetes", "lab", false, "missing", "", "lab-node-1", "lab-node-2")
+	add("kubernetes", "kind-dev", false, "missing", "", "kind-dev-control-plane")
+	if seed {
+		b := w.seedAgent(personal, "kevaso", "builder", "claude", "personal-w1")
+		b.addSession("fix-login", "Fix the login redirect", "running", testScript(), "done", "", 8)
+		b.sessions["fix-login"].lines = []string{"> run the tests on the login fix", "$ go test ./internal/auth/..."}
+		b.addSession("docs", "Write the setup docs", "idle", nil, "", "", 1)
+		b.sessions["docs"].lines = []string{"✓ Drafted docs/setup.md (3 sections).", "Waiting for your next message."}
+		r := w.seedAgent(personal, "kevaso", "reviewer", "cursor", "personal-w2")
+		r.addSession("pr-12", "Review PR #12", "needs-you", nil, "", "", 1)
+		r.sessions["pr-12"].Ask = "Merge PR #12? The checks passed."
+		r.sessions["pr-12"].lines = []string{"✓ Reviewed 14 files, 2 comments resolved.", "✓ CI: 38 checks passed.", "? Merge PR #12 into main? [y/n]"}
+		x := w.seedAgent(gluwa, "research", "researcher", "claude", "gluwa-w1")
+		x.addSession("wake-words", "Compare wake word engines", "done", nil, "", "", 1)
+		x.sessions["wake-words"].lines = []string{"✓ Wrote notes/wake-words.md: 4 engines compared.", "Done."}
+	}
+	go w.run()
+	return w
+}
+
+func (w *World) seedAgent(c *cluster, ns, name, prog, host string) *agent {
+	a := &agent{created: time.Now().Add(-time.Hour), sessions: map[string]*fsession{}}
+	a.a = v1.Agent{
+		APIVersion: v1.APIVersion, Kind: v1.Kind,
+		Metadata: v1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{v1.LabelAgent: name}},
+		Spec:     v1.AgentSpec{Program: v1.ProgramSpec{Kind: prog}},
+		Status:   v1.AgentStatus{Phase: v1.PhaseReady, Host: host, Workload: &v1.WorkloadRef{Kind: workloadKind(c.platform), Name: name}},
+	}
+	c.agents[ns+"/"+name] = a
+	return a
+}
+
+func workloadKind(platform string) string {
+	if platform == "kubernetes" {
+		return "StatefulSet"
+	}
+	return "Silo"
+}
+
+func (a *agent) addSession(name, title, state string, queue []string, then, ask string, every int) *fsession {
+	s := &fsession{Session: session.Session{Name: name, State: state, Title: title, Started: time.Now()}, queue: queue, then: then, ask: ask, every: every}
+	a.sessions[name] = s
+	return s
+}
+
+// run moves every fake session along: one queued line per tick, then its next state.
+func (w *World) run() {
+	for range time.Tick(400 * time.Millisecond) {
+		w.mu.Lock()
+		for _, c := range w.clusters {
+			for _, a := range c.agents {
+				if a.a.Status.Phase == v1.PhasePending && time.Since(a.created) > 2*time.Second {
+					a.a.Status.Phase = v1.PhaseReady
+					a.a.Status.Message = ""
+					a.addSession("main", "First session", "idle", nil, "", "", 1)
+					a.sessions["main"].lines = []string{banner(a.a.Spec.Program.Kind), "Ready. Send it something to do."}
+				}
+				for _, s := range a.sessions {
+					s.step()
+				}
+			}
+		}
+		w.mu.Unlock()
+	}
+}
+
+func (s *fsession) step() {
+	if len(s.queue) == 0 {
+		return
+	}
+	s.tick++
+	if s.tick < max(s.every, 1) {
+		return
+	}
+	s.tick = 0
+	s.lines = append(s.lines, s.queue[0])
+	s.queue = s.queue[1:]
+	if len(s.lines) > 200 {
+		s.lines = s.lines[len(s.lines)-200:]
+	}
+	if len(s.queue) == 0 && s.then != "" {
+		s.State, s.Ask = s.then, s.ask
+	}
+}
+
+func banner(kind string) string {
+	switch kind {
+	case "claude":
+		return "Claude Code · signed in · ready"
+	case "cursor":
+		return "Cursor CLI · Grok Build · ready"
+	}
+	return kind + " · ready"
+}
+
+func testScript() []string {
+	return []string{
+		"ok   auth/session    0.41s", "ok   auth/tokens     0.88s", "=== RUN TestLoginRedirect", "--- PASS: TestLoginRedirect (0.02s)",
+		"=== RUN TestLoginExpired", "--- PASS: TestLoginExpired (0.05s)", "ok   auth/login      1.12s", "PASS", "✓ All tests green.",
+	}
+}
+
+func script(text string) ([]string, string, string) {
+	l := strings.ToLower(text)
+	switch {
+	case strings.Contains(l, "test"):
+		return append([]string{"$ go test ./..."}, testScript()...), "done", ""
+	case strings.Contains(l, "merge") || strings.Contains(l, "pr"):
+		return []string{"● Checking the PR…", "✓ CI: all checks passed.", "? Merge it into main? [y/n]"}, "needs-you", "Merge it into main? The checks passed."
+	}
+	return []string{"● Reading the repo…", "● Planning: " + text, "● Editing 2 files…", "✓ Done. Waiting for your next message."}, "idle", ""
+}
+
+// ---- target.Target ----
+
+type tgt struct {
+	w   *World
+	ref target.Ref
+	c   *cluster
+}
+
+// Open is the fake target.Opener.
+func (w *World) Open(_ context.Context, ref target.Ref) (target.Target, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	c, ok := w.clusters[ref.Platform+"/"+ref.Context]
+	if !ok {
+		return nil, fmt.Errorf("context %q not found in %s", ref.Context, ref.Config)
+	}
+	return &tgt{w: w, ref: ref, c: c}, nil
+}
+
+func (t *tgt) Ref() target.Ref { return t.ref }
+
+func (t *tgt) Health(context.Context) (target.Health, error) {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	h := target.Health{Reachable: true, DefinitionInstalled: t.c.installed, ControllerState: t.c.controller, Message: t.c.message}
+	if t.c.installed {
+		h.Version = v1.Version
+	}
+	return h, nil
+}
+
+func (t *tgt) InstallDefinition(ctx context.Context) error {
+	select {
+	case <-time.After(1500 * time.Millisecond):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	t.c.installed, t.c.controller, t.c.message = true, "healthy", ""
+	return nil
+}
+
+func (t *tgt) Hosts(context.Context) ([]target.Host, error) {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	return append([]target.Host(nil), t.c.hosts...), nil
+}
+
+func (t *tgt) ListAgents(_ context.Context, ns string) ([]v1.Agent, error) {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	if !t.c.installed {
+		return nil, fmt.Errorf("the Agent definition is not installed on %s", t.ref.Name)
+	}
+	var out []v1.Agent
+	for _, a := range t.c.agents {
+		if ns == "" || a.a.Metadata.Namespace == ns {
+			out = append(out, a.view())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Metadata.Name < out[j].Metadata.Name })
+	return out, nil
+}
+
+func (a *agent) view() v1.Agent {
+	v := a.a
+	v.Status.Sessions = nil
+	for _, s := range a.sortedSessions() {
+		v.Status.Sessions = append(v.Status.Sessions, v1.SessionBrief{Name: s.Name, State: v1.SessionState(s.State)})
+	}
+	return v
+}
+
+func (a *agent) sortedSessions() []*fsession {
+	out := make([]*fsession, 0, len(a.sessions))
+	for _, s := range a.sessions {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Started.Before(out[j].Started) || (out[i].Started.Equal(out[j].Started) && out[i].Name < out[j].Name) })
+	return out
+}
+
+func (t *tgt) GetAgent(_ context.Context, ref target.AgentRef) (v1.Agent, error) {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	a, ok := t.c.agents[ref.Namespace+"/"+ref.Name]
+	if !ok {
+		return v1.Agent{}, fmt.Errorf("agent %s/%s not found", ref.Namespace, ref.Name)
+	}
+	return a.view(), nil
+}
+
+func (t *tgt) CreateAgent(_ context.Context, in v1.Agent) (v1.Agent, error) {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	if in.Metadata.Namespace == v1.SystemNamespace {
+		return v1.Agent{}, fmt.Errorf("agents never go in %s", v1.SystemNamespace)
+	}
+	if !t.c.installed {
+		return v1.Agent{}, fmt.Errorf("install the Agent definition on %s first", t.ref.Name)
+	}
+	key := in.Metadata.Namespace + "/" + in.Metadata.Name
+	if _, ok := t.c.agents[key]; ok {
+		return v1.Agent{}, fmt.Errorf("agent %s already exists", key)
+	}
+	host := t.c.hosts[len(t.c.agents)%len(t.c.hosts)].Name
+	if p := in.Spec.Placement; p != nil && p.Host != "" {
+		host = p.Host
+	}
+	a := &agent{created: time.Now(), sessions: map[string]*fsession{}, a: in}
+	a.a.Metadata.Labels = map[string]string{v1.LabelAgent: in.Metadata.Name}
+	a.a.Status = v1.AgentStatus{Phase: v1.PhasePending, Message: "starting its " + strings.ToLower(workloadKind(t.c.platform)), Host: host,
+		Workload: &v1.WorkloadRef{Kind: workloadKind(t.c.platform), Name: in.Metadata.Name}}
+	t.c.agents[key] = a
+	return a.view(), nil
+}
+
+func (t *tgt) DeleteAgent(_ context.Context, ref target.AgentRef) error {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	delete(t.c.agents, ref.Namespace+"/"+ref.Name)
+	return nil
+}
+
+func (t *tgt) Sessions(_ context.Context, ref target.AgentRef) (target.SessionClient, error) {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	a, ok := t.c.agents[ref.Namespace+"/"+ref.Name]
+	if !ok {
+		return nil, fmt.Errorf("agent %s/%s not found", ref.Namespace, ref.Name)
+	}
+	if a.a.Status.Phase != v1.PhaseReady {
+		return nil, fmt.Errorf("%s is not ready yet", ref.Name)
+	}
+	return &sessions{w: t.w, a: a}, nil
+}
+
+// ---- target.SessionClient ----
+
+type sessions struct {
+	w *World
+	a *agent
+}
+
+func (s *sessions) List(context.Context) ([]session.Session, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	var out []session.Session
+	for _, fs := range s.a.sortedSessions() {
+		out = append(out, fs.Session)
+	}
+	return out, nil
+}
+
+func (s *sessions) Start(_ context.Context, req session.StartRequest) (session.Session, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	name := req.Name
+	if name == "" {
+		name = fmt.Sprintf("s%d", len(s.a.sessions)+1)
+	}
+	if _, ok := s.a.sessions[name]; ok {
+		return session.Session{}, fmt.Errorf("session %s already exists", name)
+	}
+	fs := s.a.addSession(name, req.Prompt, "idle", nil, "", "", 1)
+	fs.lines = []string{banner(s.a.a.Spec.Program.Kind)}
+	if req.Prompt != "" {
+		fs.send(req.Prompt)
+	}
+	return fs.Session, nil
+}
+
+func (fs *fsession) send(text string) {
+	fs.lines = append(fs.lines, "> "+text)
+	fs.queue, fs.then, fs.ask = script(text)
+	fs.State, fs.Ask, fs.every = "running", "", 2
+}
+
+func (s *sessions) get(name string) (*fsession, error) {
+	fs, ok := s.a.sessions[name]
+	if !ok {
+		return nil, fmt.Errorf("no session %q on %s", name, s.a.a.Metadata.Name)
+	}
+	return fs, nil
+}
+
+func (s *sessions) Send(_ context.Context, name, text string) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return err
+	}
+	fs.send(text)
+	return nil
+}
+
+func (s *sessions) Output(_ context.Context, name string, lines int) (session.Output, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return session.Output{}, err
+	}
+	l := fs.lines
+	if lines > 0 && len(l) > lines {
+		l = l[len(l)-lines:]
+	}
+	return session.Output{Lines: append([]string(nil), l...)}, nil
+}
+
+func (s *sessions) Answer(_ context.Context, name string, approve bool) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return err
+	}
+	if fs.State != "needs-you" {
+		return fmt.Errorf("%s isn't asking anything", name)
+	}
+	fs.Ask, fs.State, fs.every = "", "running", 2
+	if approve {
+		fs.lines = append(fs.lines, "y")
+		fs.queue, fs.then = []string{"✓ Approved.", "● Merging…", "✓ Merged into main."}, "done"
+	} else {
+		fs.lines = append(fs.lines, "n")
+		fs.queue, fs.then = []string{"✗ Not now. Waiting for your next message."}, "idle"
+	}
+	return nil
+}
+
+func (s *sessions) Panes(context.Context) ([]session.Pane, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	var out []session.Pane
+	for _, fs := range s.a.sortedSessions() {
+		p := session.Pane{Name: fs.Name, State: fs.State, Title: fs.Title, Message: fs.Ask}
+		if len(fs.lines) > 0 && p.Message == "" {
+			p.Message = fs.lines[len(fs.lines)-1]
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func (s *sessions) Close() error { return nil }

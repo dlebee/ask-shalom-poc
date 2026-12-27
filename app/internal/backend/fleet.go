@@ -1,0 +1,167 @@
+package backend
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dlebee/ask-shalom-poc/target"
+)
+
+// fleet holds the open targets for the refs in the settings. It never stores agents or sessions:
+// those are read live from each target.
+type fleet struct {
+	open target.Opener
+	mu   sync.Mutex
+	tgts map[string]target.Target // by ref name
+}
+
+func newFleet(open target.Opener) *fleet {
+	return &fleet{open: open, tgts: map[string]target.Target{}}
+}
+
+func (f *fleet) get(ctx context.Context, ref target.Ref) (target.Target, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if t, ok := f.tgts[ref.Name]; ok && t.Ref() == ref {
+		return t, nil
+	}
+	t, err := f.open(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	f.tgts[ref.Name] = t
+	return t, nil
+}
+
+func (f *fleet) forget(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.tgts, name)
+}
+
+// AgentView is one agent as the UI and Shalom's tools see it.
+type AgentView struct {
+	Target       string        `json:"target"`
+	Namespace    string        `json:"namespace"`
+	Name         string        `json:"name"`
+	Program      string        `json:"program"`
+	ProgramLabel string        `json:"programLabel"`
+	Phase        string        `json:"phase"`
+	Host         string        `json:"host,omitempty"`
+	Message      string        `json:"message,omitempty"`
+	Sessions     []SessionView `json:"sessions"`
+	Error        string        `json:"error,omitempty"`
+}
+
+type SessionView struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Title string `json:"title,omitempty"`
+	Ask   string `json:"ask,omitempty"`
+}
+
+func (f *fleet) agents(ctx context.Context, refs []target.Ref) []AgentView {
+	var (
+		mu  sync.Mutex
+		out []AgentView
+		wg  sync.WaitGroup
+	)
+	for _, ref := range refs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			views := f.agentsOn(ctx, ref)
+			mu.Lock()
+			out = append(out, views...)
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Target != out[j].Target {
+			return out[i].Target < out[j].Target
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	t, err := f.get(ctx, ref)
+	if err != nil {
+		return nil
+	}
+	list, err := t.ListAgents(ctx, "")
+	if err != nil {
+		return nil
+	}
+	out := make([]AgentView, 0, len(list))
+	for _, a := range list {
+		v := AgentView{
+			Target: ref.Name, Namespace: a.Metadata.Namespace, Name: a.Metadata.Name,
+			Program: a.Spec.Program.Kind, ProgramLabel: ProgramLabel(a.Spec.Program.Kind),
+			Phase: string(a.Status.Phase), Host: a.Status.Host, Message: a.Status.Message,
+		}
+		if sc, err := t.Sessions(ctx, target.AgentRef{Namespace: v.Namespace, Name: v.Name}); err == nil {
+			ss, err := sc.List(ctx)
+			sc.Close()
+			if err == nil {
+				for _, s := range ss {
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask})
+				}
+			} else {
+				v.Error = err.Error()
+			}
+		} else {
+			for _, s := range a.Status.Sessions {
+				v.Sessions = append(v.Sessions, SessionView{Name: s.Name, State: string(s.State)})
+			}
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// find resolves an agent by "name", "namespace/name" or "target/namespace/name".
+func (f *fleet) find(ctx context.Context, refs []target.Ref, id string) (AgentView, target.Target, error) {
+	parts := strings.Split(id, "/")
+	var matches []AgentView
+	for _, a := range f.agents(ctx, refs) {
+		switch len(parts) {
+		case 1:
+			if a.Name == parts[0] {
+				matches = append(matches, a)
+			}
+		case 2:
+			if a.Namespace == parts[0] && a.Name == parts[1] {
+				matches = append(matches, a)
+			}
+		case 3:
+			if a.Target == parts[0] && a.Namespace == parts[1] && a.Name == parts[2] {
+				matches = append(matches, a)
+			}
+		}
+	}
+	if len(matches) == 0 {
+		return AgentView{}, nil, fmt.Errorf("no agent %q", id)
+	}
+	if len(matches) > 1 {
+		return AgentView{}, nil, fmt.Errorf("%q is on more than one target; say target/namespace/name", id)
+	}
+	a := matches[0]
+	for _, r := range refs {
+		if r.Name == a.Target {
+			t, err := f.get(ctx, r)
+			return a, t, err
+		}
+	}
+	return AgentView{}, nil, fmt.Errorf("target %q is gone", a.Target)
+}
+
+func refOf(a AgentView) target.AgentRef { return target.AgentRef{Namespace: a.Namespace, Name: a.Name} }
