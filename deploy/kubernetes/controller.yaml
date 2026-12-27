@@ -68,8 +68,7 @@ spec:
           image: ask-shalom/controller-k8s:dev
           imagePullPolicy: IfNotPresent
           args:
-            - --sidecar-image=ask-shalom/controller-k8s:dev
-            - --sidecar-command=/controller-k8s sidecar-stub
+            - --sidecar-image=ask-shalom/session-service:poc
           ports:
             - {name: health, containerPort: 8081}
           readinessProbe:

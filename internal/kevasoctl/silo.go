@@ -43,9 +43,11 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 		},
 	}
 	sp := &s.Spec
-	// A built-in OS image (or none) boots a VM; a registry reference runs on openshell-container.
-	if image == "" || kv1.BuiltinImage(image) {
-		if image == "" {
+	// A built-in OS image (or none) boots a VM, and the program's Install steps put the program
+	// in it. Only an image on a registry Kevaso can pull (a host with a dot, e.g. ghcr.io/...) runs
+	// on openshell-container; the POC's local images (ask-shalom/agent-claude:poc) aren't on one.
+	if image == "" || kv1.BuiltinImage(image) || !pullable(image) {
+		if image == "" || !kv1.BuiltinImage(image) {
 			image = "ubuntu-24.04"
 		}
 		sp.Runtime = "cloud-hypervisor"
@@ -78,21 +80,22 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 		}
 		sp.Init = in
 	}
-	// Kevaso env vars come from secrets only, so the agent's settings go on the daemon's line.
-	programJSON, _ := json.Marshal(a.Spec.Program)
-	env := "ASKSHALOM_AGENT=" + shq(a.Metadata.Name) +
-		" ASKSHALOM_PROGRAM=" + shq(a.Spec.Program.Kind) +
-		" ASKSHALOM_PROGRAM_SPEC=" + shq(string(programJSON)) +
-		" ASKSHALOM_SESSION_ADDR=127.0.0.1:" + itoa(session.Port)
-	if a.Spec.RemoteControl {
-		env += " ASKSHALOM_REMOTE_CONTROL=1"
-	}
+	// Kevaso env vars come from secrets only, so the session service's settings (images/README.md)
+	// go on the daemon's line. It runs as root in the VM; the program's login and the sessions'
+	// work folder are on the silo's disk.
+	specJSON, _ := json.Marshal(a.Spec)
+	env := "HOME=/root" +
+		" ASK_SHALOM_MODE=kevaso" +
+		" ASK_SHALOM_AGENT=" + shq(string(specJSON)) +
+		" ASK_SHALOM_LISTEN=127.0.0.1:" + itoa(session.Port) +
+		" ASK_SHALOM_TMUX_SOCKET=/run/ask-shalom/tmux.sock" +
+		" ASK_SHALOM_WORKDIR=/root/work"
 	for _, r := range a.Spec.Secrets {
 		sp.Secrets = append(sp.Secrets, siloSecret(r))
 	}
 	sp.Daemons = []kv1.Daemon{{
 		Name: kevasodef.SessionDaemon,
-		Run:  "export " + env + "\n" + kevasodef.BootAndRun(sha, "session-stub"),
+		Run:  "export " + env + "\nmkdir -p /run/ask-shalom\n" + kevasodef.BootAndRun(sha, "session"),
 	}}
 	// The boot port, open to the controller silo only, for the push of the binary.
 	sp.Ports = []kv1.SiloPort{{Name: kevasodef.BootPortName, Port: kevasodef.BootPort}}
@@ -112,6 +115,13 @@ func siloSecret(r v1.SecretRef) kv1.SiloSecret {
 		s.To = &kv1.InjectTarget{Host: host}
 	}
 	return s
+}
+
+// pullable says whether an image reference names a registry host (a first part with a dot or a
+// port), so a runtime elsewhere can pull it.
+func pullable(image string) bool {
+	first, _, ok := strings.Cut(image, "/")
+	return ok && (strings.ContainsAny(first, ".:") || first == "localhost")
 }
 
 // shq quotes s for sh.

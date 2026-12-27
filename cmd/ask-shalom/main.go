@@ -34,7 +34,7 @@ const version = "0.0.1-poc"
 const usage = `ask-shalom: talk to coding agents on your targets.
 
   ask-shalom targets add NAME --platform P [--config FILE] [--context CTX]
-  ask-shalom targets list | remove NAME
+  ask-shalom targets list | install NAME | remove NAME
   ask-shalom agents list [--target T]
   ask-shalom agents sessions AGENT
   ask-shalom agents create NAME --program claude|cursor [--namespace NS] [--model M] [--role TEXT] [--target T]
@@ -123,7 +123,7 @@ func call(ctx context.Context, set *tools.Set, name string, args map[string]any)
 
 func targetsCmd(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("targets add|list|remove")
+		return errors.New("targets add|list|install|remove")
 	}
 	f, err := config.Load()
 	if err != nil {
@@ -162,6 +162,28 @@ func targetsCmd(ctx context.Context, args []string) error {
 		} else {
 			fmt.Printf("Reachable=%v definition=%v controller=%s\n", h.Reachable, h.DefinitionInstalled, h.ControllerState)
 		}
+		return nil
+	case "install":
+		if len(args) != 2 {
+			return errors.New("targets install NAME")
+		}
+		r, ok := f.Get(args[1])
+		if !ok {
+			return fmt.Errorf("no target %q", args[1])
+		}
+		t, err := target.Open(ctx, r)
+		if err != nil {
+			return err
+		}
+		start := time.Now()
+		if err := t.InstallDefinition(ctx); err != nil {
+			return err
+		}
+		h, err := t.Health(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Installed on %s in %s: definition=%v controller=%s\n", r.Name, time.Since(start).Round(time.Millisecond), h.DefinitionInstalled, h.ControllerState)
 		return nil
 	case "list":
 		set, err := toolSet()

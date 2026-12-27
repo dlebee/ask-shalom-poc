@@ -1,6 +1,8 @@
 // controller-kevaso is Ask Shalom's one binary on Kevaso:
 //
 //	controller-kevaso controller     the Agent controller (in a silo in namespace ask-shalom)
+//	controller-kevaso session        the agent's session service (session/service) on 127.0.0.1:7717,
+//	                                 and its status on the boot port, in an agent silo
 //	controller-kevaso session-stub   a stand-in session service on 127.0.0.1:7717 in an agent
 //	controller-kevaso relay ADDR     inside a silo: stdin/stdout <-> a TCP connection to ADDR
 //	controller-kevaso definition     print the Agent KindDefinition (JSON, which kvo apply reads)
@@ -25,11 +27,17 @@ import (
 
 	"kevaso.com/core/api/client"
 
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/internal/kevasoctl"
 	"github.com/dlebee/ask-shalom-poc/internal/kevasodef"
 	"github.com/dlebee/ask-shalom-poc/internal/kevasoexec"
 	"github.com/dlebee/ask-shalom-poc/internal/kevasostub"
+	"github.com/dlebee/ask-shalom-poc/program"
+	_ "github.com/dlebee/ask-shalom-poc/program/claude"
+	_ "github.com/dlebee/ask-shalom-poc/program/cursor"
 	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/session/service"
+	_ "github.com/dlebee/ask-shalom-poc/session/service/standin"
 	"github.com/dlebee/ask-shalom-poc/target/kevaso"
 )
 
@@ -43,12 +51,14 @@ func main() {
 	switch cmd {
 	case "controller":
 		err = runController()
+	case "session":
+		err = runSession()
 	case "session-stub":
 		addr := os.Getenv("ASKSHALOM_SESSION_ADDR")
 		if addr == "" {
 			addr = fmt.Sprintf("127.0.0.1:%d", session.Port)
 		}
-		go serveBoot()
+		go serveBoot(nil)
 		log.Printf("session stub on %s", addr)
 		err = http.ListenAndServe(addr, kevasostub.Handler())
 	case "relay":
@@ -110,9 +120,47 @@ func runController() error {
 	return nil
 }
 
+// runSession runs the real session service in kevaso mode, configured by the ASK_SHALOM_*
+// variables the silo's daemon line exports (internal/kevasoctl/silo.go).
+func runSession() error {
+	var spec v1.AgentSpec
+	if err := json.Unmarshal([]byte(os.Getenv("ASK_SHALOM_AGENT")), &spec); err != nil {
+		return fmt.Errorf("ASK_SHALOM_AGENT: %w", err)
+	}
+	prog, ok := program.Get(spec.Program.Kind)
+	if !ok {
+		return fmt.Errorf("unknown program %q (have %v)", spec.Program.Kind, program.Kinds())
+	}
+	sock := os.Getenv("ASK_SHALOM_TMUX_SOCKET")
+	if sock == "" {
+		sock = "/run/ask-shalom/tmux.sock"
+	}
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		return err
+	}
+	svc, err := service.New(service.Config{
+		Spec: spec, Program: prog, Tmux: service.Tmux{Socket: sock}, OwnServer: true,
+		Workdir: os.Getenv("ASK_SHALOM_WORKDIR"), Panes: service.NewKevasoFromEnv(),
+	})
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go svc.Run(ctx)
+	go serveBoot(svc.ServeStatus)
+	addr := os.Getenv("ASK_SHALOM_LISTEN")
+	if addr == "" {
+		addr = fmt.Sprintf("127.0.0.1:%d", session.Port)
+	}
+	log.Printf("session service: program %s on %s", prog.Kind(), addr)
+	return http.ListenAndServe(addr, svc.Handler())
+}
+
 // serveBoot answers on the boot port (open to the controller silo only) that this binary runs,
-// with its sha256, so the controller knows the push is done and the agent's binary is up.
-func serveBoot() {
+// with its sha256, so the controller knows the push is done and the agent's binary is up. With a
+// status handler it also serves session.RouteStatus there, for the controller.
+func serveBoot(status http.HandlerFunc) {
 	self, err := os.Executable()
 	if err != nil {
 		log.Printf("boot port: %v", err)
@@ -129,6 +177,10 @@ func serveBoot() {
 	}
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(kevasoctl.HeaderBinary, sum)
+		if status != nil && r.Method == http.MethodGet && r.URL.Path == session.RouteStatus {
+			status(w, r)
+			return
+		}
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusConflict)
 			return

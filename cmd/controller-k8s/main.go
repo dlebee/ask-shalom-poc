@@ -28,6 +28,8 @@ import (
 	"github.com/dlebee/ask-shalom-poc/internal/k8sapi"
 	"github.com/dlebee/ask-shalom-poc/internal/k8scontroller"
 	"github.com/dlebee/ask-shalom-poc/internal/k8sstub"
+	_ "github.com/dlebee/ask-shalom-poc/program/claude"
+	_ "github.com/dlebee/ask-shalom-poc/program/cursor"
 )
 
 func main() {

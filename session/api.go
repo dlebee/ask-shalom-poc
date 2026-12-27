@@ -11,14 +11,23 @@ const Port = 7717
 
 // HTTP routes, all JSON.
 const (
-	RouteSessions = "/v1/sessions"              // GET list, POST start {name, prompt}
-	RouteSession  = "/v1/sessions/{name}"       // GET one, DELETE stop
-	RouteSend     = "/v1/sessions/{name}/send"  // POST {text}
+	RouteSessions = "/v1/sessions"               // GET list, POST start {name, prompt}
+	RouteSession  = "/v1/sessions/{name}"        // GET one, DELETE stop
+	RouteSend     = "/v1/sessions/{name}/send"   // POST {text}
 	RouteOutput   = "/v1/sessions/{name}/output" // GET ?lines=N: recent screen text
 	RouteAnswer   = "/v1/sessions/{name}/answer" // POST {approve bool}: a needs-you prompt
 	RoutePanes    = "/v1/panes"                  // GET: current panes (one per session)
 	RouteHealth   = "/v1/health"                 // GET: service + program login state
+
+	// RouteStatus is the one route also served on the status listener (StatusPort), which the
+	// platform opens to its controller only: login state and session names and states, nothing a
+	// session says. Controllers copy it into Agent.status.
+	RouteStatus = "/v1/status"
 )
+
+// StatusPort is where the status listener answers on the agent's own address (Kubernetes: the pod
+// IP; Kevaso: the silo's boot port, open to the controller silo only).
+const StatusPort = 7719
 
 type Session struct {
 	Name    string    `json:"name"`
@@ -60,4 +69,16 @@ type Health struct {
 	OK      bool   `json:"ok"`
 	Program string `json:"program"`
 	Login   string `json:"login"` // valid, missing, expired, unknown
+}
+
+// Status is what a controller reads from RouteStatus.
+type Status struct {
+	Program  string        `json:"program"`
+	Login    string        `json:"login"`
+	Sessions []BriefStatus `json:"sessions"`
+}
+
+type BriefStatus struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
 }

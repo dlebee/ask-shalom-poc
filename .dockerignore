@@ -1,0 +1,4 @@
+.git
+app/frontend/node_modules
+app/bin
+deploy/*/bin

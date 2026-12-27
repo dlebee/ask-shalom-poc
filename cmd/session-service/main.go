@@ -13,6 +13,8 @@
 //	ASK_SHALOM_TMUX_SOCKET  the tmux socket (default /run/ask-shalom/tmux.sock)
 //	ASK_SHALOM_LISTEN       listen address (default 127.0.0.1:7717)
 //	ASK_SHALOM_WORKDIR      where sessions start (default $HOME/work)
+//	ASK_SHALOM_STATUS_LISTEN  optional second listener serving only GET /v1/status (login and
+//	                        session states) for the platform's controller, e.g. 0.0.0.0:7719
 package main
 
 import (
@@ -88,6 +90,13 @@ func serve(ctx context.Context, tm service.Tmux) error {
 	addr := env("ASK_SHALOM_LISTEN", "127.0.0.1:"+strconv.Itoa(session.Port))
 	srv := &http.Server{Addr: addr, Handler: svc.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() { <-ctx.Done(); _ = srv.Shutdown(context.Background()) }()
+	if sa := os.Getenv("ASK_SHALOM_STATUS_LISTEN"); sa != "" {
+		go func() {
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET "+session.RouteStatus, svc.ServeStatus)
+			log.Printf("status listener on %s: %v", sa, http.ListenAndServe(sa, mux))
+		}()
+	}
 	log.Printf("session service: program %s, mode %s, listening on %s", prog.Kind(), mode, addr)
 	if err := srv.ListenAndServe(); err != http.ErrServerClosed {
 		return err

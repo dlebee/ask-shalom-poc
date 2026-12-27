@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,6 +27,7 @@ import (
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/internal/kevasodef"
 	"github.com/dlebee/ask-shalom-poc/internal/kevasoexec"
+	"github.com/dlebee/ask-shalom-poc/internal/sessionstatus"
 )
 
 type Controller struct {
@@ -194,12 +197,15 @@ func (r *Controller) reconcile(ctx context.Context, key informer.Key) (result, e
 		st.Message = "session service starting"
 		return result{RequeueAfter: 2 * time.Second}, r.setStatus(ctx, u, a, st)
 	}
-	// The session service listens on the agent's localhost only, so the controller doesn't ask
-	// it: Ready is "its daemon runs the binary". Login and sessions are left to the service
-	// (NOTES-kevaso.md).
+	// Ready: the binary runs the session service. Its status listener shares the boot port (open
+	// to this silo only) and gives login and session states; a failed read keeps the last ones.
 	st.Phase, st.Message = v1.PhaseReady, ""
-	// Ready: look again now and then for login and session changes.
-	return result{RequeueAfter: 30 * time.Second}, r.setStatus(ctx, u, a, st)
+	if got, err := sessionstatus.Get(ctx, net.JoinHostPort(silo.Status.SiloIP, strconv.Itoa(kevasodef.BootPort))); err == nil {
+		sessionstatus.Apply(got, &st)
+	} else {
+		log.Printf("agent %s/%s: session status: %v", key.Namespace, key.Name, err)
+	}
+	return result{RequeueAfter: 10 * time.Second}, r.setStatus(ctx, u, a, st)
 }
 
 // HeaderBinary is sent by the running binary on the boot port with its own sha256; the one-shot

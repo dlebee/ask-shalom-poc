@@ -57,6 +57,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET "+session.RoutePanes, func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.Panes(), nil)
 	})
+	mux.HandleFunc("GET "+session.RouteStatus, s.ServeStatus)
 	mux.HandleFunc("GET "+session.RouteHealth, func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.Health(r.Context()), nil)
 	})
@@ -94,4 +95,14 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 		w.WriteHeader(code)
 	}
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// ServeStatus answers RouteStatus: login state and session states from the last poll (no tmux call),
+// for the status listener a controller reads.
+func (s *Service) ServeStatus(w http.ResponseWriter, r *http.Request) {
+	st := session.Status{Program: s.cfg.Program.Kind(), Login: s.Health(r.Context()).Login, Sessions: []session.BriefStatus{}}
+	for _, p := range s.Panes() {
+		st.Sessions = append(st.Sessions, session.BriefStatus{Name: p.Name, State: p.State})
+	}
+	writeJSON(w, 0, st)
 }

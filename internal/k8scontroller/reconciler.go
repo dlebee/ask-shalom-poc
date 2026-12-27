@@ -5,7 +5,9 @@ package k8scontroller
 import (
 	"context"
 	"fmt"
+	"net"
 	"reflect"
+	"strconv"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -21,6 +23,8 @@ import (
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/internal/k8sapi"
+	"github.com/dlebee/ask-shalom-poc/internal/sessionstatus"
+	"github.com/dlebee/ask-shalom-poc/session"
 )
 
 type Reconciler struct {
@@ -46,13 +50,16 @@ func agentOfPod(_ context.Context, o client.Object) []reconcile.Request {
 	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: o.GetNamespace(), Name: name}}}
 }
 
+// StatusEvery is how often a Ready agent's login and sessions are read again.
+var StatusEvery = 10 * time.Second
+
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	err := r.reconcile(ctx, req)
 	if apierrors.IsConflict(err) {
 		// Read an older copy than the server has; the newer one is already on its way.
 		return ctrl.Result{RequeueAfter: time.Second}, nil
 	}
-	return ctrl.Result{}, err
+	return ctrl.Result{RequeueAfter: StatusEvery}, err
 }
 
 func (r *Reconciler) reconcile(ctx context.Context, req ctrl.Request) error {
@@ -66,7 +73,7 @@ func (r *Reconciler) reconcile(ctx context.Context, req ctrl.Request) error {
 	}
 
 	if agent.Namespace == v1.SystemNamespace {
-		return r.setStatus(ctx, agent, v1.PhaseFailed, "agents may not run in the "+v1.SystemNamespace+" namespace", "")
+		return r.setStatus(ctx, agent, v1.AgentStatus{Phase: v1.PhaseFailed, Message: "agents may not run in the " + v1.SystemNamespace + " namespace"})
 	}
 
 	sts, err := r.applyWorkload(ctx, agent)
@@ -75,14 +82,19 @@ func (r *Reconciler) reconcile(ctx context.Context, req ctrl.Request) error {
 	}
 	if err != nil {
 		log.FromContext(ctx).Error(err, "applying workload")
-		return r.setStatus(ctx, agent, v1.PhaseFailed, err.Error(), "")
+		return r.setStatus(ctx, agent, v1.AgentStatus{Phase: v1.PhaseFailed, Message: err.Error()})
 	}
 
-	phase, message, host, err := r.observe(ctx, sts)
+	phase, message, host, podIP, err := r.observe(ctx, sts)
 	if err != nil {
 		return err
 	}
-	return r.setStatus(ctx, agent, phase, message, host)
+	want := agent.Status
+	want.Phase, want.Message, want.Host = phase, message, host
+	if phase == v1.PhaseReady {
+		r.readSessionStatus(ctx, podIP, &want)
+	}
+	return r.setStatus(ctx, agent, want)
 }
 
 // applyWorkload creates the Agent's StatefulSet, or brings an existing one's pod template in line.
@@ -106,25 +118,39 @@ func (r *Reconciler) applyWorkload(ctx context.Context, agent *k8sapi.Agent) (*a
 }
 
 // observe reads the agent's pod and says where it stands.
-func (r *Reconciler) observe(ctx context.Context, sts *appsv1.StatefulSet) (v1.Phase, string, string, error) {
+func (r *Reconciler) observe(ctx context.Context, sts *appsv1.StatefulSet) (v1.Phase, string, string, string, error) {
 	pod := &corev1.Pod{}
 	err := r.Get(ctx, types.NamespacedName{Namespace: sts.Namespace, Name: sts.Name + "-0"}, pod)
 	if apierrors.IsNotFound(err) {
-		return v1.PhasePending, "waiting for the pod", "", nil
+		return v1.PhasePending, "waiting for the pod", "", "", nil
 	}
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", "", err
 	}
 
 	for _, cs := range pod.Status.ContainerStatuses {
 		if w := cs.State.Waiting; w != nil && failing[w.Reason] {
-			return v1.PhaseFailed, fmt.Sprintf("%s: %s %s", cs.Name, w.Reason, w.Message), pod.Spec.NodeName, nil
+			return v1.PhaseFailed, fmt.Sprintf("%s: %s %s", cs.Name, w.Reason, w.Message), pod.Spec.NodeName, "", nil
 		}
 	}
 	if podReady(pod) {
-		return v1.PhaseReady, "", pod.Spec.NodeName, nil
+		return v1.PhaseReady, "", pod.Spec.NodeName, pod.Status.PodIP, nil
 	}
-	return v1.PhasePending, "pod " + string(pod.Status.Phase), pod.Spec.NodeName, nil
+	return v1.PhasePending, "pod " + string(pod.Status.Phase), pod.Spec.NodeName, "", nil
+}
+
+// readSessionStatus copies the sidecar's status listener (login, session states) into st. A failed
+// read leaves the last values: status is a hint, the session service is the truth.
+func (r *Reconciler) readSessionStatus(ctx context.Context, podIP string, st *v1.AgentStatus) {
+	if podIP == "" {
+		return
+	}
+	got, err := sessionstatus.Get(ctx, net.JoinHostPort(podIP, strconv.Itoa(session.StatusPort)))
+	if err != nil {
+		log.FromContext(ctx).V(1).Info("session status", "err", err.Error())
+		return
+	}
+	sessionstatus.Apply(got, st)
 }
 
 // Container waits that won't clear without a change to the Agent or the cluster.
@@ -146,9 +172,7 @@ func podReady(pod *corev1.Pod) bool {
 }
 
 // setStatus writes the status through the /status subresource, and only when something changed.
-func (r *Reconciler) setStatus(ctx context.Context, agent *k8sapi.Agent, phase v1.Phase, message, host string) error {
-	want := agent.Status
-	want.Phase, want.Message, want.Host = phase, message, host
+func (r *Reconciler) setStatus(ctx context.Context, agent *k8sapi.Agent, want v1.AgentStatus) error {
 	want.Workload = &v1.WorkloadRef{Kind: "StatefulSet", Name: agent.Name}
 	want.Updated = agent.Status.Updated
 	if reflect.DeepEqual(want, agent.Status) {

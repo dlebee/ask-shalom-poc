@@ -1,12 +1,14 @@
 package k8scontroller
 
 import (
+	"encoding/json"
 	"fmt"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/utils/ptr"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
@@ -28,14 +30,18 @@ const (
 	agentContainer   = "agent"
 	sidecarContainer = "ask-shalom"
 
+	// The agent's home is its persistent disk: the program's login, its sessions and ~/work
+	// (images/README.md). The agent images run as uid 1000.
 	workspaceVolume = "workspace"
-	workspacePath   = "/workspace"
+	workspacePath   = "/home/agent"
 	defaultSize     = "10Gi"
+	agentUID        = 1000
 
-	// The tmux socket lives on a volume both containers mount: sessions run in the agent container,
-	// the sidecar drives them through the socket (experiment E006).
+	// The tmux socket lives on a volume both containers mount: sessions run in the agent container
+	// (its keeper owns the tmux server), the sidecar drives them through the socket (E006).
 	tmuxVolume = "tmux"
-	tmuxPath   = "/run/tmux"
+	tmuxPath   = "/run/ask-shalom"
+	tmuxSocket = tmuxPath + "/tmux.sock"
 
 	// Secrets are mounted on the sidecar only, never on the agent (experiment E022).
 	secretsPath = "/run/secrets/askshalom"
@@ -49,6 +55,10 @@ func statefulSet(a *k8sapi.Agent, img Images) (*appsv1.StatefulSet, error) {
 		return nil, fmt.Errorf("spec.workspace.size: %w", err)
 	}
 	agent, err := agentContainerFor(a, img)
+	if err != nil {
+		return nil, err
+	}
+	sidecar, err := sidecarContainerFor(a, img)
 	if err != nil {
 		return nil, err
 	}
@@ -79,9 +89,12 @@ func statefulSet(a *k8sapi.Agent, img Images) (*appsv1.StatefulSet, error) {
 					ShareProcessNamespace: ptr.To(false),
 					// The agent gets no Kubernetes API token.
 					AutomountServiceAccountToken: ptr.To(false),
-					NodeSelector:                 nodeSelector(a.Spec.Placement),
-					Containers:                   []corev1.Container{agent, sidecarContainerFor(a, img)},
-					Volumes:                      append(secretVolumes(a), corev1.Volume{Name: tmuxVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}),
+					SecurityContext: &corev1.PodSecurityContext{
+						RunAsUser: ptr.To[int64](agentUID), RunAsGroup: ptr.To[int64](agentUID), FSGroup: ptr.To[int64](agentUID),
+					},
+					NodeSelector: nodeSelector(a.Spec.Placement),
+					Containers:   []corev1.Container{agent, sidecar},
+					Volumes:      append(secretVolumes(a), corev1.Volume{Name: tmuxVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}),
 				},
 			},
 		},
@@ -105,6 +118,9 @@ func agentContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) {
 			return c, fmt.Errorf("spec.program: %w", err)
 		}
 		c.Image = p.Image(a.Spec.Program)
+		// The agent images' entry point is the session binary; "keeper" keeps the tmux server.
+		c.Args = []string{"keeper"}
+		c.Env = []corev1.EnvVar{{Name: "ASK_SHALOM_TMUX_SOCKET", Value: tmuxSocket}}
 		return c, nil
 	}
 	c.Image = img.Placeholder
@@ -112,24 +128,38 @@ func agentContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) {
 	return c, nil
 }
 
-func sidecarContainerFor(a *k8sapi.Agent, img Images) corev1.Container {
+func sidecarContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) {
 	mounts := []corev1.VolumeMount{{Name: tmuxVolume, MountPath: tmuxPath}}
 	for _, s := range a.Spec.Secrets {
 		mounts = append(mounts, corev1.VolumeMount{Name: secretVolumeName(s), MountPath: secretsPath + "/" + s.Name, ReadOnly: true})
+	}
+	spec, err := json.Marshal(a.Spec)
+	if err != nil {
+		return corev1.Container{}, err
 	}
 	return corev1.Container{
 		Name:            sidecarContainer,
 		Image:           img.Sidecar,
 		Command:         img.SidecarCommand,
 		ImagePullPolicy: corev1.PullIfNotPresent,
+		// Environment of ask-shalom-session (images/README.md).
 		Env: []corev1.EnvVar{
-			{Name: "ASKSHALOM_AGENT", Value: a.Name},
-			{Name: "ASKSHALOM_PROGRAM", Value: a.Spec.Program.Kind},
-			{Name: "ASKSHALOM_LISTEN", Value: fmt.Sprintf("127.0.0.1:%d", session.Port)},
-			{Name: "ASKSHALOM_TMUX_DIR", Value: tmuxPath},
+			{Name: "ASK_SHALOM_MODE", Value: "sidecar"},
+			{Name: "ASK_SHALOM_AGENT", Value: string(spec)},
+			{Name: "ASK_SHALOM_LISTEN", Value: fmt.Sprintf("127.0.0.1:%d", session.Port)},
+			{Name: "ASK_SHALOM_STATUS_LISTEN", Value: fmt.Sprintf("0.0.0.0:%d", session.StatusPort)},
+			{Name: "ASK_SHALOM_TMUX_SOCKET", Value: tmuxSocket},
+			{Name: "ASK_SHALOM_WORKDIR", Value: workspacePath + "/work"},
+		},
+		// The status listener is the only port on the pod IP: login and session states, which the
+		// controller copies to the Agent. It also tells the kubelet the service is up.
+		Ports: []corev1.ContainerPort{{Name: "status", ContainerPort: session.StatusPort}},
+		ReadinessProbe: &corev1.Probe{
+			ProbeHandler:  corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: session.RouteStatus, Port: intstr.FromString("status")}},
+			PeriodSeconds: 5,
 		},
 		VolumeMounts: mounts,
-	}
+	}, nil
 }
 
 func secretVolumes(a *k8sapi.Agent) []corev1.Volume {
