@@ -40,11 +40,11 @@ func (Program) RemoteControl(v1.ProgramSpec, string, []string) ([]string, string
 	return nil, "", errors.New("not supported by the stand-in")
 }
 
-func (Program) Answer(approve bool) string {
+func (Program) Answer(_ []string, approve bool) (string, error) {
 	if approve {
-		return "y Enter"
+		return "y Enter", nil
 	}
-	return "n Enter"
+	return "n Enter", nil
 }
 
 func (Program) State(screen []string) (v1.SessionState, string) {

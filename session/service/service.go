@@ -247,7 +247,15 @@ func (s *Service) Answer(ctx context.Context, name string, approve bool) error {
 	if cur.State != string(v1.SessionNeedsYou) {
 		return fmt.Errorf("session %s is %s, not waiting for an answer", name, cur.State)
 	}
-	if err := s.cfg.Tmux.SendKeys(ctx, name, strings.Fields(s.cfg.Program.Answer(approve))...); err != nil {
+	screen, err := s.cfg.Tmux.Capture(ctx, name, 0)
+	if err != nil {
+		return err
+	}
+	keys, err := s.cfg.Program.Answer(screen, approve)
+	if err != nil {
+		return err
+	}
+	if err := s.cfg.Tmux.SendKeys(ctx, name, strings.Fields(keys)...); err != nil {
 		return err
 	}
 	s.input(name)

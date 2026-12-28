@@ -7,7 +7,7 @@
 //
 //	ASK_SHALOM_AGENT        the Agent spec as JSON (api/v1 AgentSpec), or
 //	ASK_SHALOM_AGENT_FILE   a file holding it; else
-//	ASK_SHALOM_PROGRAM      just the program kind (claude, cursor, standin)
+//	ASK_SHALOM_PROGRAM      just the program kind (claude, grok, standin)
 //	ASK_SHALOM_MODE         kevaso (own tmux, push panes to the silo), sidecar (agent's tmux, serve
 //	                        panes), local (own tmux, serve panes; default)
 //	ASK_SHALOM_TMUX_SOCKET  the tmux socket (default /run/ask-shalom/tmux.sock)
@@ -32,7 +32,7 @@ import (
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/program"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
-	_ "github.com/dlebee/ask-shalom-poc/program/cursor"
+	_ "github.com/dlebee/ask-shalom-poc/program/grok"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/session/service"
 	_ "github.com/dlebee/ask-shalom-poc/session/service/standin"

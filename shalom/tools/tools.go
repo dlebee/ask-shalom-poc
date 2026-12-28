@@ -340,10 +340,10 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "create_agent", Description: "Create a new agent on a target. Only when the user asks for a new agent.",
 			Parameters: obj(map[string]any{
 				"name": prop("string", "Agent name."), "namespace": prop("string", "Namespace; default 'default'."),
-				"program": map[string]any{"type": "string", "description": "The agent program.", "enum": []any{"claude", "cursor"}},
+				"program": map[string]any{"type": "string", "description": "The agent program.", "enum": []any{"claude", "grok"}},
 				"model":   prop("string", "Optional model for the program."), "role": prop("string", "Optional: what the agent is for."),
-				"target": prop("string", "Target name; required when there is more than one target."),
-				"repo":   prop("string", "Optional public https git URL cloned into the agent's workspace."),
+				"target":      prop("string", "Target name; required when there is more than one target."),
+				"repo":        prop("string", "Optional public https git URL cloned into the agent's workspace."),
 				"autoApprove": prop("boolean", "Optional: run the agent's commands without asking (only when the user asks for it)."),
 			}, "name", "program")},
 			Terminal: true, Call: s.createAgent},
@@ -686,9 +686,9 @@ func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, err
 				a.Spec.Program.Claude.PermissionMode = "bypassPermissions"
 			}
 		}
-	case "cursor":
+	case "grok":
 		if m != "" || auto {
-			a.Spec.Program.Cursor = &v1.CursorOptions{Model: m, AutoApprove: auto}
+			a.Spec.Program.Grok = &v1.GrokOptions{Model: m, AutoApprove: auto}
 		}
 	}
 	if u := str(args, "repo"); u != "" {

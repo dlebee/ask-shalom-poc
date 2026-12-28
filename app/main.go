@@ -12,7 +12,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
-	_ "github.com/dlebee/ask-shalom-poc/program/cursor"
+	_ "github.com/dlebee/ask-shalom-poc/program/grok"
 	"github.com/dlebee/ask-shalom-poc/shalom/memory"
 	"github.com/dlebee/ask-shalom-poc/shalom/models"
 	"github.com/dlebee/ask-shalom-poc/target"

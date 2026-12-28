@@ -1,0 +1,79 @@
+package grok
+
+import (
+	"strings"
+	"testing"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+)
+
+// Real screens of grok 2.0.25, blank lines dropped.
+const (
+	menu = `                    Choose a sign-in method
+   ▶ Sign in with Grok Build
+     For Cursor and unified accounts, and work SSO
+     Sign in with Grok
+    Select ↑/↓ | Continue Enter | Continue signed out Esc | Quit Ctrl+q`
+	link = `          Sign in with your Grok Build account in your browser.
+                        Waiting for approval…
+                 Browser didn't open? Use this link:
+          https://cursor.com/api/auth/login?redirect_uri=x
+    Back Esc | Quit Ctrl+q`
+	running = `  ❯ download the page                                      1:28 AM
+   ⠸ Waiting for response… 7.9s                           8.0s [stop]
+  │ ❯                                                               │
+  Shift+Tab:mode  │  Ctrl+c:cancel  │  Ctrl+x:shortcuts     [unified]`
+	command = `   ◆ Running curl -s http://example.com -o out.html 8.8s     13s [stop]
+  ┃
+  ┃  ›  Allow ` + "`curl`" + `?
+  ┃  │ curl -s http://example.com -o out.html
+  ┃  ←/→ widen/narrow scope · e edit pattern
+  ┃
+  ┃  1 (○) Always allow: curl -s
+  ┃  3 (●) Yes, proceed
+  ┃  4 (○) No, reject (type to add feedback)
+  ┃  5 (○) Never allow: curl -s
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+  1/5:select  │  Tab:next option  │  Ctrl+c:cancel  │  Esc:scrollback    [unified]`
+	edit = `   ◆ Running Write 9.0s                                    13s [stop]
+  ┃  ›  Allow Edit to /home/agent/w-e/note.md?
+  ┃
+  ┃  2 (○) Yes, allow edits in w-e/ and memory for this session
+  ┃  3 (●) Yes
+  ┃  4 (○) No, reject (type to add feedback)
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  2/4:select  │  Tab:next option  │  Ctrl+c:cancel  │  Esc:scrollback    [unified]`
+	done = `     ◆ Ran curl -s http://example.com -o out.html
+     Done. The page is saved.
+     Worked for 8.6s
+  │ ❯ Done. The page is saved.                                       │
+  Tab/→:accept suggestion  │  Shift+Tab:mode  │  Ctrl+x:shortcuts     [unified]`
+)
+
+func TestScreens(t *testing.T) {
+	for _, c := range []struct {
+		name, screen string
+		state        v1.SessionState
+		ask          string
+		yes, no      string // "" = refused
+	}{
+		{"menu", menu, v1.SessionNeedsYou, "sign in: Grok Build is not signed in; approve to get its sign-in link", "Enter", ""},
+		{"link", link, v1.SessionNeedsYou, "sign in: open the link on its screen to sign in to Grok Build", "", ""},
+		{"running", running, v1.SessionRunning, "", "", ""},
+		{"command", command, v1.SessionNeedsYou, "Allow `curl`? · curl -s http://example.com -o out.html", "3", "4"},
+		{"edit", edit, v1.SessionNeedsYou, "Allow Edit to /home/agent/w-e/note.md?", "3", "4"},
+		{"done", done, v1.SessionIdle, "", "", ""},
+	} {
+		s := append(strings.Split(c.screen, "\n"), "", "")
+		if st, ask := (Program{}).State(s); st != c.state || ask != c.ask {
+			t.Errorf("%s: state %s %q", c.name, st, ask)
+		}
+		for approve, want := range map[bool]string{true: c.yes, false: c.no} {
+			got, err := (Program{}).Answer(s, approve)
+			if got != want || (want == "") != (err != nil) {
+				t.Errorf("%s: answer %v = %q, %v; want %q", c.name, approve, got, err, want)
+			}
+		}
+	}
+}

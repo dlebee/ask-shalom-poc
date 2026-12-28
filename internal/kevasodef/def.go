@@ -64,12 +64,12 @@ var overrides = map[string]func(*kv1.JSONSchema){
 	"spec.program.kind": func(s *kv1.JSONSchema) {
 		s.MinLength, s.MaxLength = ptr[int64](1), ptr[int64](64)
 		s.Pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-		s.Description = "The agent program. Open on purpose: known values are claude and cursor; a new program adds a value, not a schema change."
+		s.Description = "The agent program. Open on purpose: known values are claude and grok; a new program adds a value, not a schema change."
 	},
 	"spec.program": func(s *kv1.JSONSchema) {
 		s.Validations = []kv1.ValidationRule{
 			{Rule: "!has(self.claude) || self.kind == 'claude'", Message: "claude options need program kind claude"},
-			{Rule: "!has(self.cursor) || self.kind == 'cursor'", Message: "cursor options need program kind cursor"},
+			{Rule: "!has(self.grok) || self.kind == 'grok'", Message: "grok options need program kind grok"},
 		}
 	},
 	"spec.program.other": func(s *kv1.JSONSchema) {

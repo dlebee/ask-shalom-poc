@@ -59,7 +59,7 @@ spec:
                       permissionMode:
                         type: string
                     type: object
-                  cursor:
+                  grok:
                     properties:
                       autoApprove:
                         type: boolean

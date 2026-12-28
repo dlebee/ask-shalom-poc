@@ -73,7 +73,7 @@ func NewWorld(seed bool) *World {
 		b.sessions["fix-login"].lines = []string{"> run the tests on the login fix", "$ go test ./internal/auth/..."}
 		b.addSession("docs", "Write the setup docs", "idle", nil, "", "", 1)
 		b.sessions["docs"].lines = []string{"✓ Drafted docs/setup.md (3 sections).", "Waiting for your next message."}
-		r := w.seedAgent(personal, "kevaso", "reviewer", "cursor", "personal-w2")
+		r := w.seedAgent(personal, "kevaso", "reviewer", "grok", "personal-w2")
 		r.addSession("pr-12", "Review PR #12", "needs-you", nil, "", "", 1)
 		r.sessions["pr-12"].Ask = "Merge PR #12? The checks passed."
 		r.sessions["pr-12"].lines = []string{"✓ Reviewed 14 files, 2 comments resolved.", "✓ CI: 38 checks passed.", "? Merge PR #12 into main? [y/n]"}
@@ -154,8 +154,8 @@ func banner(kind string) string {
 	switch kind {
 	case "claude":
 		return "Claude Code · signed in · ready"
-	case "cursor":
-		return "Cursor CLI · Grok Build · ready"
+	case "grok":
+		return "Grok Build · ready"
 	}
 	return kind + " · ready"
 }

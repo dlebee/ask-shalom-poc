@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ask Shalom POC end to end, timed: both targets, a Claude Code agent on Kevaso and a Cursor agent
+# Ask Shalom POC end to end, timed: both targets, a Claude Code agent on Kevaso and a Grok Build agent
 # on Kubernetes, sessions started, sent to, read back and stopped through Shalom, agents deleted.
 #
 #   ./demo.sh chat    Shalom on local Qwen (ask-shalom chat; Ollama must be running)   [default]
@@ -69,7 +69,7 @@ step "install on personal"           "$S" targets install personal
 step "install on local-k8s"          "$S" targets install local-k8s
 
 step "shalom: create claude agent on personal" shalom "Create a new agent named builder, program claude, on target personal in namespace $KEVASO_NS, role: writes code."
-step "shalom: create cursor agent on local-k8s"     shalom "Create a new agent named reviewer, program cursor, on target local-k8s in namespace $KUBE_NS, role: reviews code."
+step "shalom: create grok agent on local-k8s"     shalom "Create a new agent named reviewer, program grok, on target local-k8s in namespace $KUBE_NS, role: reviews code."
 step "builder Ready (Kevaso VM + Claude Code install)" "$S" agents wait builder
 step "reviewer Ready (local-k8s pod)"                       "$S" agents wait reviewer
 

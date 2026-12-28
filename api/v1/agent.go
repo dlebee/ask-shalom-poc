@@ -46,16 +46,16 @@ type AgentSpec struct {
 	// (Kevaso proxy/broker/file, Kubernetes sidecar proxy or mounted Secret).
 	Secrets []SecretRef `json:"secrets,omitempty"`
 	// RemoteControl asks the program to make its sessions continuable from other devices
-	// (Claude Code Remote Control, Cursor /remote) where it can.
+	// (Claude Code Remote Control, Grok Build /remote) where it can.
 	RemoteControl bool `json:"remoteControl,omitempty"`
 }
 
 // ProgramSpec names one program and carries only that program's options.
 type ProgramSpec struct {
-	// Kind is open on purpose: "claude", "cursor" today; new programs add a value, not a schema change.
+	// Kind is open on purpose: "claude", "grok" today; new programs add a value, not a schema change.
 	Kind   string         `json:"kind"`
 	Claude *ClaudeOptions `json:"claude,omitempty"`
-	Cursor *CursorOptions `json:"cursor,omitempty"`
+	Grok   *GrokOptions   `json:"grok,omitempty"`
 	// Options for programs this version doesn't know yet; kept as-is.
 	Other map[string]any `json:"other,omitempty"`
 }
@@ -65,10 +65,10 @@ type ClaudeOptions struct {
 	PermissionMode string `json:"permissionMode,omitempty"` // default, acceptEdits, plan, ...
 }
 
-type CursorOptions struct {
+type GrokOptions struct {
 	Model string `json:"model,omitempty"` // e.g. grok-4.7-high
-	// AutoApprove runs the agent's commands without asking (cursor-agent --force), except the ones
-	// Cursor's own deny rules block. Off by default.
+	// AutoApprove runs the agent's commands without asking (grok --always-approve), except the ones
+	// Grok's own deny rules block. Off by default.
 	AutoApprove bool `json:"autoApprove,omitempty"`
 }
 

@@ -9,10 +9,10 @@ arch=$(docker info --format '{{.Architecture}}' | sed 's/aarch64/arm64/; s/x86_6
 
 (cd "$root" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags=-s -o "$here/bin/controller-k8s" ./cmd/controller-k8s)
 docker build -q -t ask-shalom/controller-k8s:dev "$here"
-for img in session-service agent-claude agent-cursor; do
+for img in session-service agent-claude agent-grok; do
   docker build -q -f "$root/images/$img/Dockerfile" -t "ask-shalom/$img:poc" "$root"
 done
-for img in ask-shalom/controller-k8s:dev ask-shalom/session-service:poc ask-shalom/agent-claude:poc ask-shalom/agent-cursor:poc; do
+for img in ask-shalom/controller-k8s:dev ask-shalom/session-service:poc ask-shalom/agent-claude:poc ask-shalom/agent-grok:poc; do
   kind load docker-image "$img" --name "$cluster"
 done
 # The placeholder agent image, for program kinds with no registered program.

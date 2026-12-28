@@ -108,7 +108,7 @@ func seed() *state {
 		mk("team", "builder", "claude", "Writes and changes code, runs tests, fixes bugs.",
 			s("main", string(v1.SessionIdle), "Parser work", "> fix the parser tests", "All 42 parser tests pass.", "Waiting for input."),
 			s("hotfix", string(v1.SessionRunning), "Login crash", "> fix the login crash", "Reproducing the crash in auth/login.go...")),
-		mk("team", "docs", "cursor", "Writes and edits documentation and READMEs.",
+		mk("team", "docs", "grok", "Writes and edits documentation and READMEs.",
 			s("main", string(v1.SessionIdle), "README", "> update the install section", "README.md updated.", "Waiting for input.")),
 		mk("ops", "infra", "claude", "Deploys services, manages clusters and CI.", ask),
 	}}

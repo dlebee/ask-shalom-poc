@@ -31,13 +31,10 @@ Interface changes and things the other sessions need to know. Nothing in `progra
 
 ## Questions for the owner
 
-- **Cursor and Remote Control.** The Cursor CLI the official installer gives today
-  (`cursor-agent` 2026.12.23-045d656) has no `/remote`. Remote Control (`/remote`) belongs to xAI's
-  **Grok Build CLI** (`grok` 2.0+, docs.grok.com/build/features/remote-control), a separate program.
-  The cursor program reports "remote control: not supported" instead of typing an unknown command.
-  Options: (a) keep `cursor-agent` and accept no phone control for it, (b) add a third program kind
-  `grok` for the Grok Build CLI, (c) use the Cursor My Machines worker (E021 test B). Not decided
-  here.
+- **Grok Build replaced the Cursor CLI (decided 2026-12-27).** Program kind `cursor` is now `grok`: the
+  unified `grok` CLI 2.0+ from `https://x.ai/cli/unified/install.sh` (the plain `x.ai/cli/install.sh`
+  still gives 1.0). A Cursor CLI login does not carry over. `/remote` exists there; it is typed for
+  `spec.remoteControl`, but pairing a phone was not tried yet.
 - **`claude auth status`** exits 1 when logged out and prints `loginExpiresAt`, but whether it
   refreshes the token wasn't checked (needs a signed-in agent, E015), so it isn't the login check.
 

@@ -25,11 +25,11 @@ func Wiring(seed bool) backend.Wiring {
 	}
 }
 
-// Programs are the two the POC requires (claude, cursor) until program/ registers real ones.
+// Programs are the two the POC requires (claude, grok) until program/ registers real ones.
 func Programs() []backend.ProgramChoice {
 	return []backend.ProgramChoice{
 		{Kind: "claude", Label: backend.ProgramLabel("claude"), Available: true},
-		{Kind: "cursor", Label: backend.ProgramLabel("cursor"), Available: true},
+		{Kind: "grok", Label: backend.ProgramLabel("grok"), Available: true},
 	}
 }
 

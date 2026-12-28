@@ -1,4 +1,4 @@
-// Package program is the interface for agent programs (Claude Code, Cursor CLI for Grok Build, …).
+// Package program is the interface for agent programs (Claude Code, Grok Build, …).
 // A program knows how to run inside an agent; it never knows which platform the agent is on.
 package program
 
@@ -25,8 +25,9 @@ type Program interface {
 	// State reads a session's recent screen and says what it's doing, and what it asks if it needs you.
 	State(screen []string) (state v1.SessionState, ask string)
 
-	// Answer is the keys that approve or decline the program's current prompt.
-	Answer(approve bool) string
+	// Answer is the keys (tmux names, space separated) that approve or decline what the screen asks,
+	// this once only. An error means it can't be answered with a plain yes or no.
+	Answer(screen []string, approve bool) (keys string, err error)
 
 	// LoginCheck is a command that exits 0 when the program's login is valid. It never refreshes
 	// or touches the token.

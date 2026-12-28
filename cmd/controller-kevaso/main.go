@@ -34,7 +34,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/internal/kevasostub"
 	"github.com/dlebee/ask-shalom-poc/program"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
-	_ "github.com/dlebee/ask-shalom-poc/program/cursor"
+	_ "github.com/dlebee/ask-shalom-poc/program/grok"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/session/service"
 	_ "github.com/dlebee/ask-shalom-poc/session/service/standin"

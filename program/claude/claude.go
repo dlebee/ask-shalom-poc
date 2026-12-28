@@ -28,8 +28,8 @@ func (Program) Validate(spec v1.ProgramSpec) error {
 	if !strings.EqualFold(spec.Kind, Kind) {
 		return fmt.Errorf("claude: program kind is %q", spec.Kind)
 	}
-	if spec.Cursor != nil {
-		return fmt.Errorf("claude: spec.program.cursor is set; use spec.program.claude")
+	if spec.Grok != nil {
+		return fmt.Errorf("claude: spec.program.grok is set; use spec.program.claude")
 	}
 	if o := spec.Claude; o != nil && o.PermissionMode != "" {
 		for _, m := range PermissionModes {
@@ -79,11 +79,11 @@ func (Program) RemoteControl(spec v1.ProgramSpec, name string, cmd []string) ([]
 
 // Answer: the approval menu has "1. Yes" highlighted, so Enter approves; Esc is "No" in every
 // Claude Code permission prompt. tmux key names, space separated.
-func (Program) Answer(approve bool) string {
+func (Program) Answer(_ []string, approve bool) (string, error) {
 	if approve {
-		return "Enter"
+		return "Enter", nil
 	}
-	return "Escape"
+	return "Escape", nil
 }
 
 // LoginCheck reads only: the credentials file (Linux keeps the subscription login in

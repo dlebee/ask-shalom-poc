@@ -96,10 +96,10 @@ func statefulSet(a *k8sapi.Agent, img Images) (*appsv1.StatefulSet, error) {
 					SecurityContext: &corev1.PodSecurityContext{
 						RunAsUser: ptr.To[int64](agentUID), RunAsGroup: ptr.To[int64](agentUID), FSGroup: ptr.To[int64](agentUID),
 					},
-					NodeSelector: nodeSelector(a.Spec.Placement),
+					NodeSelector:   nodeSelector(a.Spec.Placement),
 					InitContainers: inits,
 					Containers:     []corev1.Container{agent, sidecar},
-					Volumes:      append(secretVolumes(a), corev1.Volume{Name: tmuxVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}),
+					Volumes:        append(secretVolumes(a), corev1.Volume{Name: tmuxVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}),
 				},
 			},
 		},

@@ -147,8 +147,7 @@ to run.
    official place (NOTES-shalom.md #1). Routing quality depends on it.
 5. **`SessionBrief.Title`** (and `Ask`): would let `ListAgents` alone feed Shalom's prompt instead
    of one `List` per agent (NOTES-shalom.md #2). The status listener could carry them too.
-6. **Cursor and remote control**: keep `cursor-agent` without phone control, add a `grok` program
-   for the Grok Build CLI, or the Cursor worker (NOTES-programs.md).
+6. ~~Cursor and remote control~~: decided, `cursor` was replaced by `grok` (Grok Build 2.0+).
 7. **Namespaces**: should `CreateAgent` create a missing namespace? Today it must exist on both
    targets (`demo.sh` creates the kind one).
 8. **kvo login contexts**: `target/kevaso` only reads certificate contexts (or `$KVO_TOKEN`). A

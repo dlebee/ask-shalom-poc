@@ -50,7 +50,7 @@
                     }
                   }
                 },
-                "cursor": {
+                "grok": {
                   "type": "object",
                   "properties": {
                     "autoApprove": {
@@ -63,7 +63,7 @@
                 },
                 "kind": {
                   "type": "string",
-                  "description": "The agent program. Open on purpose: known values are claude and cursor; a new program adds a value, not a schema change.",
+                  "description": "The agent program. Open on purpose: known values are claude and grok; a new program adds a value, not a schema change.",
                   "minLength": 1,
                   "maxLength": 64,
                   "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
@@ -83,8 +83,8 @@
                   "message": "claude options need program kind claude"
                 },
                 {
-                  "rule": "!has(self.cursor) || self.kind == 'cursor'",
-                  "message": "cursor options need program kind cursor"
+                  "rule": "!has(self.grok) || self.kind == 'grok'",
+                  "message": "grok options need program kind grok"
                 }
               ]
             },

@@ -57,7 +57,7 @@ func ProgramLabel(kind string) string {
 	switch strings.ToLower(kind) {
 	case "claude":
 		return "Claude Code"
-	case "cursor":
+	case "grok":
 		return "Grok Build"
 	}
 	return kind

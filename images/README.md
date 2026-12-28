@@ -6,7 +6,7 @@ pushed to a registry yet; a target that can't see the local Docker images needs 
 | Image | Dockerfile | What's in it | Size (arm64) |
 |---|---|---|---|
 | `ask-shalom/agent-claude:poc` | `images/agent-claude/Dockerfile` | Debian trixie-slim, tmux 3.5a, Claude Code (latest release at build time; 2.1.358 on 2026-12-27), `ask-shalom-session` | 578 MB |
-| `ask-shalom/agent-cursor:poc` | `images/agent-cursor/Dockerfile` | Debian trixie-slim, tmux 3.5a, Cursor CLI `cursor-agent`/`agent` (latest at build time; 2026.12.23-045d656), `ask-shalom-session` | 745 MB |
+| `ask-shalom/agent-grok:poc` | `images/agent-grok/Dockerfile` | Debian trixie-slim, tmux 3.5a, toolchains, Grok Build (unified `grok`, latest stable at build time; 2.0.25 on 2026-12-28), `ask-shalom-session` | 1.29 GB |
 | `ask-shalom/session-service:poc` | `images/session-service/Dockerfile` | Debian trixie-slim, tmux client, `ask-shalom-session` (the Kubernetes sidecar) | 117 MB |
 
 ```bash
@@ -14,7 +14,7 @@ docker build -f images/agent-claude/Dockerfile -t ask-shalom/agent-claude:poc .
 ```
 
 ```bash
-docker build -f images/agent-cursor/Dockerfile -t ask-shalom/agent-cursor:poc .
+docker build -f images/agent-grok/Dockerfile -t ask-shalom/agent-grok:poc .
 ```
 
 ```bash
@@ -22,7 +22,7 @@ docker build -f images/session-service/Dockerfile -t ask-shalom/session-service:
 ```
 
 Each image records its program's version in `/etc/ask-shalom-program-version`. The CLIs come from
-their official installers (`https://claude.ai/install.sh`, `https://cursor.com/install`), so a
+their official installers (`https://claude.ai/install.sh`, `https://x.ai/cli/unified/install.sh`), so a
 rebuild takes the newest release. Claude's channel can be picked with
 `--build-arg CLAUDE_CHANNEL=stable` (or a version number). Claude's auto-updater is off in the image
 (`DISABLE_AUTOUPDATER=1`); a new version means a new image.
@@ -30,9 +30,9 @@ rebuild takes the newest release. Claude's channel can be picked with
 ## Layout inside the agent images
 
 - User `agent` (uid 1000), home `/home/agent`. **The home is the agent's persistent disk**: the
-  program's login (`~/.claude/.credentials.json`, `~/.config/cursor/auth.json`), its sessions and
+  program's login (`~/.claude/.credentials.json`, `~/.grok/auth.json`), its sessions and
   the workspace (`~/work`, where sessions start). The CLIs live outside it (`/opt/claude`,
-  `/opt/cursor-agent`), so mounting a disk on `/home/agent` hides nothing.
+  `/opt/grok`), so mounting a disk on `/home/agent` hides nothing.
 - tmux socket: `/run/ask-shalom/tmux.sock` (`ASK_SHALOM_TMUX_SOCKET`).
 - Entry point `ask-shalom-session`, default command `serve`.
 
@@ -71,7 +71,7 @@ stand-in program (a shell loop) to see every state without a signed-in CLI.
 | Variable | Meaning | Default |
 |---|---|---|
 | `ASK_SHALOM_AGENT` / `ASK_SHALOM_AGENT_FILE` | the Agent spec (`api/v1` AgentSpec) as JSON, inline or in a file | — |
-| `ASK_SHALOM_PROGRAM` | program kind when no spec is given (`claude`, `cursor`, `standin`) | set by the agent images |
+| `ASK_SHALOM_PROGRAM` | program kind when no spec is given (`claude`, `grok`, `standin`) | set by the agent images |
 | `ASK_SHALOM_MODE` | `kevaso`, `sidecar` or `local` | `local` |
 | `ASK_SHALOM_LISTEN` | listen address | `127.0.0.1:7717` |
 | `ASK_SHALOM_WORKDIR` | where sessions start | `$HOME/work` |
