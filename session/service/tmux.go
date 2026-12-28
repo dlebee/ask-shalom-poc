@@ -5,12 +5,14 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"path"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/dlebee/ask-shalom-poc/files"
 	"github.com/dlebee/ask-shalom-poc/program"
 )
 
@@ -68,6 +70,7 @@ func (t Tmux) EnsureServer(ctx context.Context) error {
 type tmuxSession struct {
 	Note       string // the agent's own, with Progress
 	Progress   *int
+	Page       string // an HTML file it shows, absolute
 	Told       string // program.BriefingID when its program was started
 	Pick       string // the session's own model, as pickText has it
 	Name       string
@@ -78,7 +81,7 @@ type tmuxSession struct {
 	DeadStatus int
 }
 
-const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}\t#{@ask_shalom_started}\t#{@ask_shalom_pick}\t#{@ask_shalom_percent}\t#{@ask_shalom_told}\t#{@ask_shalom_note}"
+const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}\t#{@ask_shalom_started}\t#{@ask_shalom_pick}\t#{@ask_shalom_percent}\t#{@ask_shalom_told}\t#{@ask_shalom_page}\t#{@ask_shalom_note}"
 
 // List returns the sessions this service started (marked @ask_shalom).
 func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
@@ -91,8 +94,8 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 	}
 	var res []tmuxSession
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-		f := strings.SplitN(line, "\t", 12) // the note last: it is the agent's own words
-		if len(f) < 12 || f[2] != "1" {
+		f := strings.SplitN(line, "\t", 13) // the note last: it is the agent's own words
+		if len(f) < 13 || f[2] != "1" {
 			continue
 		}
 		created, _ := strconv.ParseInt(f[1], 10, 64)
@@ -100,7 +103,7 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 			created = first
 		}
 		st, _ := strconv.Atoi(f[5])
-		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st, ID: f[6], Pick: f[8], Note: note(f[11]), Progress: percent(f[9]), Told: f[10]})
+		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st, ID: f[6], Pick: f[8], Note: note(f[12]), Progress: percent(f[9]), Told: f[10], Page: page(f[11])})
 	}
 	return res, nil
 }
@@ -115,6 +118,14 @@ func note(s string) string {
 	}, s)), " ")
 	if r := []rune(s); len(r) > 160 {
 		s = string(r[:159]) + "…"
+	}
+	return s
+}
+
+// page is a path the app can show; the agent could write anything there.
+func page(s string) string {
+	if !path.IsAbs(s) || files.Kind(s) != "page" || files.Secret(s) || strings.ContainsFunc(s, unicode.IsControl) {
+		return ""
 	}
 	return s
 }
@@ -138,6 +149,7 @@ func (t Tmux) New(ctx context.Context, s tmuxSession, dir, command string) error
 		";", "set-option", "-t", "="+name+":", "@ask_shalom_id", s.ID,
 		";", "set-option", "-t", "="+name+":", "@ask_shalom_started", strconv.FormatInt(s.Created.Unix(), 10),
 		";", "set-option", "-t", "="+name+":", "@ask_shalom_pick", s.Pick,
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_page", s.Page,
 		";", "set-option", "-t", "="+name+":", "@ask_shalom_told", program.BriefingID())
 	_, err := t.run(ctx, args...)
 	return err
@@ -215,7 +227,7 @@ func (t Tmux) Kill(ctx context.Context, name string) error {
 // Shell runs a command where the tmux server runs (the agent container, even from the sidecar) and
 // returns its exit code.
 func (t Tmux) Shell(ctx context.Context, argv []string) (int, string, error) {
-	out, err := t.run(ctx, "run-shell", "-t", "="+KeeperSession, Quote(argv)+` 2>&1; echo "ask-shalom-rc=$?"`)
+	out, err := t.run(ctx, "run-shell", "-t", "="+KeeperSession, strings.ReplaceAll(Quote(argv), "#", "##")+` 2>&1; echo "ask-shalom-rc=$?"`) // tmux reads #S and such as its own
 	if err != nil {
 		return -1, out, err
 	}

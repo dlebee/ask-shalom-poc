@@ -9,7 +9,7 @@ import { Avatar, ModeBadge, PaneNote, StateText, errText, stateLabel } from './c
 import { SessionModel, ShalomModel } from './Models'
 import { Composer } from './Composer'
 import { Divider, useSize } from './Divider'
-import { FileList, FileViewer, Files } from './Files'
+import { FileList, FileViewer, Files, LivePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
 
 type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onNewAgent: () => void }
@@ -293,6 +293,14 @@ function Live({ agents, focus, file, onFile, onOpen }: {
 function LiveSession({ pane, file, onFile, onOpen }: { pane: PaneRef; file: string; onFile: (path: string) => void; onOpen: () => void }) {
   const talk = useConversation(pane)
   const [list, setList] = useState(false)
+  const [choice, setChoice] = useState<'chat' | 'page' | null>(null)
+  const page = talk?.page
+  useEffect(() => setChoice(null), [page?.path]) // a new page comes forward
+  // The page is what the agent wants you to see, unless it asks you something.
+  const view = !page ? 'chat' : choice ?? (talk?.state === 'needs-you' ? 'chat' : 'page')
+  const onPage = !!page && (file === page.path || (!file && !list && view === 'page'))
+  const pick = (v: 'chat' | 'page') => { onFile(''); setList(false); setChoice(v) }
+  if (onPage) file = '' // the page Shalom opens is the live one
   const made = (talk?.files ?? []).filter((f) => f.listed)
   return (
     <div class="pane">
@@ -301,12 +309,19 @@ function LiveSession({ pane, file, onFile, onOpen }: { pane: PaneRef; file: stri
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
         {talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
+        {page && (
+          <div class="seg" role="group" aria-label="View">
+            <button aria-pressed={!list && !onPage} onClick={() => pick('chat')}>Chat</button>
+            <button aria-pressed={onPage} onClick={() => pick('page')}>Page</button>
+          </div>
+        )}
         {made.length > 0 && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
         <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
       </div>}
       {!file && <PaneNote note={talk?.note} progress={talk?.progress} />}
       <Files.Provider value={{ files: talk?.files ?? [], open: onFile }}>
       {file ? <FileViewer key={file} pane={pane} path={file} onClose={() => onFile('')} />
+        : onPage ? <LivePage key={page!.path} pane={pane} page={page!} />
         : talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
         : list ? <FileList files={made} />
         : <SessionChat talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
@@ -324,12 +339,13 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
-  const [choice, setChoice] = useState<'chat' | 'term' | 'files' | null>(null)
+  const [choice, setChoice] = useState<'chat' | 'page' | 'term' | 'files' | null>(null)
   const [file, setFile] = useState('')
   const talk = useConversation(pane)
   // A session the program keeps no record of only has its terminal.
   const noChat = !!talk && !talk.error && !talk.available
-  const view = noChat ? 'term' : choice ?? 'chat'
+  const page = talk?.page
+  const view = choice === 'page' && page ? 'page' : noChat ? 'term' : choice && choice !== 'page' ? choice : 'chat'
   const made = (talk?.files ?? []).filter((f) => f.listed)
   const send = async (t: string) => {
     setError('')
@@ -357,6 +373,7 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
         {talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
         <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
+          {page && <button aria-pressed={view === 'page'} onClick={() => { setFile(''); setChoice('page') }}>Page</button>}
           {!noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
           <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>
         </div>
@@ -366,6 +383,7 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
       <Files.Provider value={{ files: talk?.files ?? [], open: setFile }}>
       {view === 'term' ? <DirectTerm pane={pane} />
         : file ? <FileViewer key={file} pane={pane} path={file} onClose={() => setFile('')} />
+        : view === 'page' ? <LivePage key={page!.path} pane={pane} page={page!} />
         : view === 'files' ? <FileList files={made} />
         : <SessionChat talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />}
       </Files.Provider>

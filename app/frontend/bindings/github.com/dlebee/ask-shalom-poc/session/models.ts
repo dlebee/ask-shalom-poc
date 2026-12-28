@@ -47,6 +47,14 @@ export interface ModelPick {
 }
 
 /**
+ * Page is a file on the agent's disk. Version changes whenever the file does; "" while it isn't there.
+ */
+export interface Page {
+    "path": string;
+    "version"?: string;
+}
+
+/**
  * Window is a context size. The first of a model is what it takes by itself.
  */
 export interface Window {

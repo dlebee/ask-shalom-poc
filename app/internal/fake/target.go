@@ -80,6 +80,7 @@ func NewWorld(seed bool) *World {
 		}
 		far := 60
 		b.sessions["fix-login"].Note, b.sessions["fix-login"].Progress = "Tests pass, now the reset path", &far
+		b.sessions["fix-login"].Page = &session.Page{Path: "/home/agent/work/dashboard.html"}
 		b.sessions["fix-login"].Model, b.sessions["fix-login"].Context = "claude-sonnet-5-6", &session.Context{Used: 55520}
 		b.addSession("docs", "Write the setup docs", "idle", nil, "", "", 1)
 		b.sessions["docs"].Model, b.sessions["docs"].Context = "claude-opus-5-6", &session.Context{Used: 880000, Max: 1000000}
@@ -311,11 +312,18 @@ func (t *tgt) CreateAgent(_ context.Context, in v1.Agent) (v1.Agent, error) {
 
 // ReadFile has one report, for every path that ends in .html.
 func (t *tgt) ReadFile(_ context.Context, _ target.AgentRef, path string, _ int) ([]byte, error) {
+	if strings.HasSuffix(path, "dashboard.html") {
+		n := time.Now().Unix() / 4 % 39
+		return fmt.Appendf(nil, demoDashboard, n, n*100/38), nil
+	}
 	if !strings.HasSuffix(path, ".html") {
 		return nil, target.ErrNoFile
 	}
 	return []byte(demoReport), nil
 }
+
+const demoDashboard = `<!doctype html><title>Tests</title><style>body{font:16px system-ui;margin:24px;color:#1B2A41}.bar{height:14px;border-radius:7px;background:#e6e9ef}.bar i{display:block;height:100%%;border-radius:7px;background:#6B7F3A}</style>
+<h1>Login tests</h1><p><b id="n">%d</b> of 38 pass</p><div class="bar"><i style="width:%d%%"></i></div><div style="height:1400px"></div><p>The end</p>`
 
 const demoReport = `<!doctype html><title>Setup report</title><style>body{font:16px system-ui;margin:32px;color:#1B2A41;background:#fff}button{padding:6px 14px}</style>
 <h1>Setup docs</h1><p>Three sections drafted.</p><button onclick="this.textContent='It works: '+tests()">Check</button>
@@ -383,6 +391,9 @@ func (s *sessions) List(context.Context) ([]session.Session, error) {
 	defer s.w.mu.Unlock()
 	var out []session.Session
 	for _, fs := range s.a.sortedSessions() {
+		if fs.Page != nil { // it changes every few seconds
+			fs.Page = &session.Page{Path: fs.Page.Path, Version: fmt.Sprint(time.Now().Unix() / 4)}
+		}
 		out = append(out, fs.Session)
 	}
 	return out, nil

@@ -51,6 +51,9 @@ var (
 // secret folders hold logins and keys: never offered, whatever an agent says.
 var secret = regexp.MustCompile(`(^|/)\.(ssh|grok|claude|cursor|config|aws|kube|gnupg|docker|netrc|env)(/|$|\.)`)
 
+// Secret says a path may hold a login or a key.
+func Secret(p string) bool { return secret.MatchString(p) }
+
 // Find returns the files of a conversation, the last mentioned first.
 func Find(msgs []session.Message) []File {
 	var out []File

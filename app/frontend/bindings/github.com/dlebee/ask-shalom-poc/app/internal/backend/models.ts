@@ -131,6 +131,11 @@ export interface Conversation {
      */
     "note"?: string;
     "progress"?: number | null;
+
+    /**
+     * Page is the HTML file it shows there, live.
+     */
+    "page"?: session$0.Page | null;
 }
 
 export interface CreateAgentRequest {

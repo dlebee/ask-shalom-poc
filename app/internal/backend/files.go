@@ -18,6 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/dlebee/ask-shalom-poc/files"
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -45,7 +46,7 @@ type FileAt struct {
 	Path string `json:"path"`
 }
 
-// fetch reads a file the session's conversation names, and no other: the agent's disk also has its
+// fetch reads a file the session shows on its pane or names in its conversation, and no other: the agent's disk also has its
 // login on it.
 func (b *Backend) fetch(p PaneRef, path string) (files.File, []byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -54,15 +55,10 @@ func (b *Backend) fetch(p PaneRef, path string) (files.File, []byte, error) {
 	if err != nil {
 		return files.File{}, nil, err
 	}
-	c, err := sc.Chat(ctx, p.Session)
+	f, err := named(ctx, sc, p.Session, path)
 	sc.Close()
 	if err != nil {
 		return files.File{}, nil, err
-	}
-	all := files.Find(c.Messages)
-	i := slices.IndexFunc(all, func(f files.File) bool { return f.Path == path })
-	if i < 0 {
-		return files.File{}, nil, errors.New("this session doesn't mention that file")
 	}
 	ref, _ := b.ref(p.Target)
 	t, err := b.fl.get(ctx, ref)
@@ -70,7 +66,30 @@ func (b *Backend) fetch(p PaneRef, path string) (files.File, []byte, error) {
 		return files.File{}, nil, err
 	}
 	data, err := t.ReadFile(ctx, target.AgentRef{Namespace: p.Namespace, Name: p.Agent}, path, maxFile)
-	return all[i], data, err
+	return f, data, err
+}
+
+// named is the file with that path that the session has on its pane or names in its conversation.
+func named(ctx context.Context, sc target.SessionClient, name, path string) (files.File, error) {
+	if files.Kind(path) == "page" && !files.Secret(path) {
+		ss, err := sc.List(ctx)
+		if err != nil {
+			return files.File{}, err
+		}
+		if slices.ContainsFunc(ss, func(s session.Session) bool { return s.Name == name && s.Page != nil && s.Page.Path == path }) {
+			return files.File{Path: path, Name: filepath.Base(path), Kind: "page", Listed: true}, nil
+		}
+	}
+	c, err := sc.Chat(ctx, name)
+	if err != nil {
+		return files.File{}, err
+	}
+	all := files.Find(c.Messages)
+	i := slices.IndexFunc(all, func(f files.File) bool { return f.Path == path })
+	if i < 0 {
+		return files.File{}, errors.New("this session doesn't mention that file")
+	}
+	return all[i], nil
 }
 
 // outside finds what a page would load from elsewhere.

@@ -5,6 +5,8 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -46,6 +48,8 @@ type Service struct {
 	settings *settingsGuard
 	chats    map[string]*chatCache
 	panes    []session.Pane
+	stamps   map[string]string // of the pages on panes, by path
+	stampT   time.Time
 	login    string
 	loginT   time.Time
 	loginM   string // loginMark when the waiting sessions were last restarted
@@ -191,6 +195,11 @@ func (s *Service) Get(ctx context.Context, name string) (session.Session, error)
 // program reads the screen, and the service turns "idle after a turn" into done.
 func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
 	out := session.Session{Name: t.Name, Title: t.Title, Started: t.Created, Note: t.Note, Progress: t.Progress}
+	if t.Page != "" {
+		s.mu.Lock()
+		out.Page = &session.Page{Path: t.Page, Version: s.stamps[t.Page]}
+		s.mu.Unlock()
+	}
 	if t.Dead {
 		if t.DeadStatus == 0 {
 			out.State = string(v1.SessionDone)
@@ -498,6 +507,7 @@ func (s *Service) Run(ctx context.Context) {
 		if err != nil {
 			log.Printf("list: %v", err)
 		} else {
+			s.stampPages(ctx, ss)
 			panes := make([]session.Pane, 0, len(ss))
 			for _, x := range ss {
 				p := session.Pane{Name: x.Name, State: x.State, Title: x.Title, Message: x.Ask, Progress: x.Progress}
@@ -524,6 +534,36 @@ func (s *Service) Run(ctx context.Context) {
 		case <-tick.C:
 		}
 	}
+}
+
+// stampPages notes when the pages on the panes last changed, so the app knows to read them again.
+func (s *Service) stampPages(ctx context.Context, ss []session.Session) {
+	var argv []string
+	for _, x := range ss {
+		if x.Page != nil && !slices.Contains(argv, x.Page.Path) {
+			argv = append(argv, x.Page.Path)
+		}
+	}
+	if len(argv) == 0 || time.Since(s.stampT) < 2*time.Second {
+		return
+	}
+	s.stampT = time.Now()
+	// One line a path, in order: size and time, or nothing after the @ for a file that isn't there.
+	_, out, err := s.runThere(ctx, append([]string{"sh", "-c", `for f; do echo "@$(ls -lL --full-time -- "$f" 2>/dev/null)"; done`, "sh"}, argv...))
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if err != nil || len(lines) != len(argv) {
+		return
+	}
+	now := map[string]string{}
+	for i, p := range argv {
+		if l := strings.TrimPrefix(lines[i], "@"); l != "" {
+			sum := sha256.Sum256([]byte(l))
+			now[p] = hex.EncodeToString(sum[:6])
+		}
+	}
+	s.mu.Lock()
+	s.stamps = now
+	s.mu.Unlock()
 }
 
 // lastWords is the last line the program printed before its pane died.

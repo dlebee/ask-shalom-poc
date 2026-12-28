@@ -25,6 +25,7 @@ type keptSession struct {
 	Title   string    `json:"title"`
 	Started time.Time `json:"started"`
 	Pick    string    `json:"pick,omitempty"`
+	Page    string    `json:"page,omitempty"`
 }
 
 // keptMark says that this tmux server has the sessions of the one before it. Without it the list of
@@ -53,7 +54,7 @@ func KeepSessions(ctx context.Context, tm Tmux, prog program.Program, spec v1.Pr
 			if len(ts) > 0 || tm.Mark(ctx, keptMark) != "" {
 				now := []keptSession{}
 				for _, t := range ts {
-					now = append(now, keptSession{t.Name, t.ID, t.Title, t.Created, t.Pick})
+					now = append(now, keptSession{t.Name, t.ID, t.Title, t.Created, t.Pick, t.Page})
 				}
 				if last == nil || !slices.Equal(now, last) {
 					b, _ := json.MarshalIndent(now, "", "  ")
@@ -100,7 +101,7 @@ func restore(ctx context.Context, tm Tmux, prog program.Program, spec v1.Program
 		if !nameRE.MatchString(k.Name) || k.ID == "" {
 			continue
 		}
-		t := tmuxSession{Name: k.Name, ID: k.ID, Title: k.Title, Created: k.Started, Pick: k.Pick}
+		t := tmuxSession{Name: k.Name, ID: k.ID, Title: k.Title, Created: k.Started, Pick: k.Pick, Page: page(k.Page)}
 		if err := tm.New(ctx, t, workdir, continueCommand(ctx, prog, picked(prog, spec, k.Pick), k.Name, k.ID, "", run)); err != nil {
 			log.Printf("session %s: not brought back: %v", k.Name, err)
 			continue

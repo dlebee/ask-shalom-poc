@@ -6,5 +6,6 @@ export type {
     Message,
     Model,
     ModelPick,
+    Page,
     Window
 } from "./models.js";

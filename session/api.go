@@ -57,6 +57,14 @@ type Session struct {
 	// Note is the status line the agent wrote on its pane (shalom-pane), and how far it says it is.
 	Note     string `json:"note,omitempty"`
 	Progress *int   `json:"progress,omitempty"` // percent
+	// Page is the HTML file the agent has put on its pane (shalom-pane --page).
+	Page *Page `json:"page,omitempty"`
+}
+
+// Page is a file on the agent's disk. Version changes whenever the file does; "" while it isn't there.
+type Page struct {
+	Path    string `json:"path"`
+	Version string `json:"version,omitempty"`
 }
 
 // Model is one a program can run. Windows and Efforts are the choices it has; none: nothing to choose.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -332,8 +333,8 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "show_pane", Description: "Bring one session's pane forward on the user's screen.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Terminal: true, Call: s.showPane},
-		{Tool: shalom.Tool{Name: "show_file", Description: "Open a file an agent made (a report, page, picture or document) on the user's screen. Use it for 'show me the report'.",
-			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "file": prop("string", "Its name or part of it; empty for the newest report."), "target": targetP}, "agent", "session")},
+		{Tool: shalom.Tool{Name: "show_file", Description: "Open a page or file an agent already made (a report, dashboard, picture or document) on the user's screen. Use it for 'show me the report'. To have a new page made, send the request to the agent: it can show pages on its pane.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "file": prop("string", "Its name or part of it; empty for the page on its pane, or the newest report."), "target": targetP}, "agent", "session")},
 			Terminal: true, Call: s.showFile},
 		{Tool: shalom.Tool{Name: "send_to_session", Description: "Send the user's words to one session of one agent, as typed input. Pass the user's request through as they said it; do not do the work yourself.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "text": prop("string", "The words to send, as the user said them."), "target": targetP}, "agent", "session", "text")},
@@ -687,7 +688,16 @@ func (s *Set) showFile(ctx context.Context, args map[string]any) (string, error)
 		if err != nil {
 			return "", err
 		}
-		f, ok := files.Pick(files.Find(t.Messages), str(args, "file"))
+		all, want := files.Find(t.Messages), str(args, "file")
+		if ss, err := c.List(ctx); err == nil { // the page on its pane comes first
+			for _, x := range ss {
+				if x.Name == name && x.Page != nil {
+					f := files.File{Path: x.Page.Path, Name: path.Base(x.Page.Path), Kind: "page", Listed: true}
+					all = append([]files.File{f}, slices.DeleteFunc(all, func(o files.File) bool { return o.Path == f.Path })...)
+				}
+			}
+		}
+		f, ok := files.Pick(all, want)
 		if !ok {
 			return "", fmt.Errorf("%s/%s hasn't made a file to show", agentName(e), name)
 		}

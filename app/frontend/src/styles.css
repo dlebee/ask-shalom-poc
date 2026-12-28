@@ -382,3 +382,6 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 .pane > .pane-note { padding: 0 16px 8px; }
 .session-sub { flex-wrap: wrap; row-gap: 2px; }
 .shalom-says.thinking { flex-direction: row; align-items: center; gap: 10px; }
+.live-page { position: relative; flex: 1; min-height: 0; display: flex; }
+.live-page .coming { position: absolute; inset: 0; visibility: hidden; }
+.live-mark { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line); }
