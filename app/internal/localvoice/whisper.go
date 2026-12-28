@@ -43,7 +43,8 @@ func (m model) present(dir string) bool {
 
 // fetch downloads m into dir. A file only gets its name once its checksum is right.
 func (m model) fetch(ctx context.Context, dir string, got func(n int64)) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	to := filepath.Join(dir, m.file)
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.url, nil)
@@ -58,7 +59,7 @@ func (m model) fetch(ctx context.Context, dir string, got func(n int64)) error {
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("downloading %s: %s", m.file, res.Status)
 	}
-	tmp, err := os.CreateTemp(dir, m.file+".part-*")
+	tmp, err := os.CreateTemp(dir, filepath.Base(m.file)+".part-*")
 	if err != nil {
 		return err
 	}
@@ -71,7 +72,7 @@ func (m model) fetch(ctx context.Context, dir string, got func(n int64)) error {
 	if hex.EncodeToString(h.Sum(nil)) != m.sha {
 		return fmt.Errorf("%s arrived damaged; try again", m.file)
 	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, m.file))
+	return os.Rename(tmp.Name(), to)
 }
 
 type counter func(int64)

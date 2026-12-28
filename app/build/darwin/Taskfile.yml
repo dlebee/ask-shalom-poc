@@ -176,6 +176,15 @@ tasks:
       # Speech to text, so voice needs nothing installed.
       - sh build/darwin/whisper.sh
       - cp build/darwin/voice/whisper-server "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
+      # The speech library: its files go in the bundle, and the program looks for them there.
+      - |
+        app="{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
+        mod="$(go list -m -f '{{"{{.Dir}}"}}' github.com/k2-fsa/sherpa-onnx-go-macos/v2)"
+        case "$(uname -m)" in arm64) lib="$mod/lib/aarch64-apple-darwin" ;; *) lib="$mod/lib/x86_64-apple-darwin" ;; esac
+        mkdir -p "$app/Frameworks"
+        for f in libonnxruntime.dylib libsherpa-onnx-c-api.dylib; do install -m 755 "$lib/$f" "$app/Frameworks/$f"; done
+        for r in $(otool -l "$app/MacOS/{{.APP_NAME}}" | awk '/LC_RPATH/{getline; getline; print $2}'); do install_name_tool -delete_rpath "$r" "$app/MacOS/{{.APP_NAME}}" 2>/dev/null; done
+        install_name_tool -add_rpath @executable_path/../Frameworks "$app/MacOS/{{.APP_NAME}}" 2>/dev/null
       - cp build/darwin/voice/whisper-LICENSE.txt "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'

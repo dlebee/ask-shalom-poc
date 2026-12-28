@@ -217,3 +217,24 @@ func TestReadAloudSetting(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// A yes that may not have been the owner's approves nothing.
+func TestDoubtfulYes(t *testing.T) {
+	b, _, state := setup(t)
+	to := ref(t, b, "builder", "docs")
+	if err := b.SendDirect(*to, "open a pr for it"); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if state("builder", "docs") == "needs-you" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if why, err := b.Answered(t.Context(), *to, "Yes.", true); err != nil || why == "" || state("builder", "docs") != "needs-you" {
+		t.Fatalf("%q %v %s", why, err, state("builder", "docs"))
+	}
+	if why, err := b.Answered(t.Context(), *to, "Yes.", false); err != nil || why != "" || state("builder", "docs") == "needs-you" {
+		t.Fatalf("%q %v %s", why, err, state("builder", "docs"))
+	}
+}

@@ -27,6 +27,8 @@ export type {
     SignInState,
     TargetView,
     Transcript,
+    VoiceExtras,
+    VoiceLoad,
     VoiceSettings,
     VoiceSetup,
     VoiceState

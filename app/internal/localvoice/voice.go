@@ -1,5 +1,6 @@
 // Package localvoice is a shalom.Voice that runs on this Mac alone: the microphone, a pause
-// detector, whisper.cpp for speech to text and the system's voice for text to speech.
+// detector, whisper.cpp for speech to text, and the system's voice or Kokoro's for text to speech.
+// Asked to, it hears one person only.
 package localvoice
 
 import (
@@ -21,8 +22,11 @@ type Voice struct {
 	src  Source
 	play Player
 	w    *whisper
+	me   *person
+	k    *kokoro
 
 	mu      sync.Mutex
+	opt     shalom.VoiceOptions
 	percent int  // of a running download, else -1
 	slow    bool // speech goes through the say command
 }
@@ -35,13 +39,13 @@ func New(dir string, src Source, play Player) *Voice {
 	if play == nil {
 		play = speakers{}
 	}
-	return &Voice{src: src, play: play, w: &whisper{dir: dir}, percent: -1}
+	return &Voice{src: src, play: play, w: &whisper{dir: dir}, me: &person{dir: dir}, k: &kokoro{dir: dir}, percent: -1}
 }
 
 // Warm wakes the synthesizer: its first words take most of a second, later ones a tenth of that.
 func (v *Voice) Warm() { _ = v.toWAV(context.Background(), "Hi.", os.DevNull) }
 
-func (v *Voice) Close() error { v.w.close(); return nil }
+func (v *Voice) Close() error { v.w.close(); v.k.close(); return nil }
 
 func (v *Voice) Hint(names []string) {
 	v.w.mu.Lock()
@@ -59,13 +63,8 @@ func (v *Voice) Setup() shalom.VoiceSetup {
 			s.Missing = append(s.Missing, m)
 		}
 	}
-	var size int64
-	for _, m := range models {
-		if !m.present(v.w.dir) {
-			size += m.size
-		}
-	}
-	s.DownloadMB = int((size + 999_999) / 1_000_000)
+	_, size := left(v.w.dir, models)
+	s.DownloadMB = megabytes(size)
 	v.mu.Lock()
 	s.Percent = v.percent
 	v.mu.Unlock()
@@ -80,20 +79,22 @@ func (v *Voice) setPercent(p int) {
 }
 
 func (v *Voice) Install(ctx context.Context, progress func(int)) error {
+	need, _ := left(v.w.dir, models)
+	return v.download(ctx, need, progress)
+}
+
+func (v *Voice) download(ctx context.Context, need []model, progress func(int)) error {
 	v.mu.Lock()
 	if v.percent >= 0 {
 		v.mu.Unlock()
-		return errors.New("it is already downloading")
+		return errors.New("something is already downloading")
 	}
 	v.percent = 0
 	v.mu.Unlock()
 	defer v.setPercent(-1)
-	var need []model
 	var total, got int64
-	for _, m := range models {
-		if !m.present(v.w.dir) {
-			need, total = append(need, m), total+m.size
-		}
+	for _, m := range need {
+		total += m.size
 	}
 	last := -1
 	for _, m := range need {
@@ -138,7 +139,10 @@ type heard struct {
 	err  error
 }
 
-// listen cuts frames into sentences. Each is transcribed while it is being said, so when the pause
+// tellEvery is how often a sentence under way is checked for whose voice it is, until it is known.
+const tellEvery = Rate * 3 / 10
+
+// listen cuts frames into sentences, the owner's only when asked to. Each is transcribed while it is being said, so when the pause
 // comes its words are usually there already.
 func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 	defer close(out)
@@ -149,7 +153,16 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		best    heard
 		running chan heard
 		asked   int
+		me      = v.only()
+		told    bool // that somebody has started talking
+		tried   int  // samples when last checked whose voice it is
 	)
+	tell := func() {
+		if !told {
+			told = true
+			out <- shalom.Transcript{}
+		}
+	}
 	look := func() {
 		snap := audio[:len(audio):len(audio)]
 		asked, running = len(snap), make(chan heard, 1)
@@ -164,6 +177,22 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		if running != nil {
 			best, running = <-running, nil
 		}
+		doubt := false
+		if me != nil {
+			from := min(max(0, len(audio)-1), preroll*frameLen/2)
+			said := audio[from:max(from, voiced)]
+			sound, d := v.me.his(me, said)
+			if sound == nil {
+				if told {
+					out <- shalom.Transcript{Final: true}
+				}
+				audio, best, asked, voiced, told, tried = nil, heard{}, 0, 0, false, 0
+				return
+			}
+			if doubt = d; &sound[0] != &said[0] { // his voice, pulled out
+				audio, voiced, best = sound, len(sound), heard{}
+			}
+		}
 		if best.n < voiced || best.err != nil {
 			look()
 			best, running = <-running, nil
@@ -172,8 +201,13 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		if det.voiced < minVoiced {
 			text = ""
 		}
-		out <- shalom.Transcript{Text: text, Final: true}
-		audio, best, asked, voiced = nil, heard{}, 0, 0
+		if text != "" {
+			tell()
+		}
+		if told {
+			out <- shalom.Transcript{Text: text, Final: true, Doubt: doubt}
+		}
+		audio, best, asked, voiced, told, tried = nil, heard{}, 0, 0, false, 0
 	}
 	for f := range frames {
 		ev := det.push(f)
@@ -184,8 +218,8 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 			}
 			continue
 		}
-		if ev == begin {
-			out <- shalom.Transcript{}
+		if ev == begin && me == nil {
+			tell()
 		}
 		if det.quiet == 0 {
 			voiced = len(audio)
@@ -195,10 +229,16 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 			det.talking = false
 			continue
 		}
+		if me != nil && !told && voiced >= Rate && voiced-tried >= tellEvery {
+			tried = voiced
+			if v.me.like(me, audio[:voiced]) >= likeSoFar {
+				tell()
+			}
+		}
 		select {
 		case best = <-running:
 			running = nil
-			if best.err == nil && best.text != "" {
+			if best.err == nil && best.text != "" && told {
 				out <- shalom.Transcript{Text: best.text}
 			}
 		default:
@@ -218,8 +258,13 @@ var errNoSynth = errors.New("the system's speech synthesizer didn't answer")
 // synthesizer has no run loop to work on.
 func (v *Voice) toWAV(ctx context.Context, text, path string) error {
 	v.mu.Lock()
-	slow := v.slow
+	slow, speaker := v.slow, v.opt.Speaker
 	v.mu.Unlock()
+	if speaker != "" {
+		if s, rate, err := v.k.say(text, speaker); err == nil {
+			return errors.Join(ctx.Err(), os.WriteFile(path, wavBytes(s, rate), 0o600))
+		}
+	}
 	if !slow {
 		s, rate, err := render(ctx, text)
 		if err == nil {
@@ -255,7 +300,7 @@ func (v *Voice) Speak(ctx context.Context, text string) error {
 	go func() {
 		defer close(done)
 		defer close(clips)
-		for i, s := range sentences(text) {
+		for i, s := range opening(sentences(text)) {
 			p := filepath.Join(dir, string(rune('a'+i%26))+".wav")
 			err := v.toWAV(ctx, s, p)
 			select {
@@ -278,6 +323,18 @@ func (v *Voice) Speak(ctx context.Context, text string) error {
 		}
 	}
 	return ctx.Err()
+}
+
+// opening cuts a long first sentence at a comma, so the first words come sooner.
+func opening(s []string) []string {
+	if len(s) == 0 || len(s[0]) < 70 {
+		return s
+	}
+	if i := strings.Index(s[0][20:], ", "); i >= 0 {
+		i += 20
+		return append([]string{s[0][:i+1], s[0][i+2:]}, s[1:]...)
+	}
+	return s
 }
 
 func sentences(text string) []string {

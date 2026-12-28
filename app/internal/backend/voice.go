@@ -220,18 +220,18 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 	sent := make(chan struct{})
 	close(sent)
 	cur := turn{cancel: func() {}, sent: sent}
-	start := func(text string) {
+	start := func(text string, doubt bool) {
 		cur.cancel()
 		before := cur.sent
 		tctx, cancel := context.WithCancel(ctx)
 		cur = turn{cancel: cancel, sent: make(chan struct{})}
 		go func(t turn) {
 			<-before // one message at a time, in the order you said them
-			b.turn(tctx, run, text, t.sent)
+			b.turn(tctx, run, text, doubt, t.sent)
 		}(cur)
 	}
 	if run.to != nil {
-		start("") // a question already waiting is said first
+		start("", false) // a question already waiting is said first
 	}
 	for tr := range ch {
 		b.hear(run, tr)
@@ -248,14 +248,14 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 		dropped := run.dropped
 		b.mu.Unlock()
 		if tr.Text != "" && !dropped {
-			start(tr.Text)
+			start(tr.Text, tr.Doubt)
 		}
 	}
 	cur.cancel()
 }
 
 // turn delivers text and speaks what comes back. With no text it only says what is waiting.
-func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, sent chan struct{}) {
+func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bool, sent chan struct{}) {
 	say := func(s, note string) {
 		if s = spoken(s); s != "" && ctx.Err() == nil {
 			b.setPhase(run, "answering", note)
@@ -275,7 +275,7 @@ func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, sent cha
 		return
 	}
 	b.setPhase(run, "sending", "")
-	d, err := b.deliver(ctx, run, text)
+	d, err := b.deliver(ctx, run, text, doubt)
 	close(sent)
 	switch {
 	case err != nil:
@@ -328,7 +328,7 @@ type delivery struct {
 	unanswered string      // or why a waiting question is still open
 }
 
-func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string) (delivery, error) {
+func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt bool) (delivery, error) {
 	toShalom := func(text string) (delivery, error) {
 		entries, err := b.Send(text)
 		for _, e := range entries {
@@ -360,6 +360,9 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string) (deli
 		return delivery{unanswered: b.question(run, p, s)}, nil
 	}
 	yes, clear := yesNo(text)
+	if yes && doubt { // it may not have been the owner
+		return delivery{unanswered: "I'm not sure that was you. Say it again a little longer, like: yes, go ahead. Or click Approve."}, nil
+	}
 	if !clear {
 		return delivery{unanswered: "I didn't send that: " + p.Agent + " is waiting for a yes or a no. " + strings.ReplaceAll(s.Ask, " · ", ". ")}, nil
 	}

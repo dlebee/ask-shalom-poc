@@ -29,6 +29,8 @@ const (
 	EventFocus      = "focus"      // PaneRef, the live pane changed session
 	EventTranscript = "transcript" // Transcript
 	EventSignIn     = "sign-in"    // SignInState
+	EventVoiceLoad  = "voiceLoad"  // VoiceLoad, while an extra downloads
+	EventVoiceLearn = "voiceLearn" // float64, how much of your voice it has heard, 0 to 1
 	EventFile       = "file"       // FileAt, when Shalom shows a file
 	EventContext    = "context"    // session.Context, of Shalom's own model
 	EventVoice      = "voice"      // VoiceState
@@ -44,6 +46,8 @@ func init() {
 	application.RegisterEvent[SignInState](EventSignIn)
 	application.RegisterEvent[session.Context](EventContext)
 	application.RegisterEvent[FileAt](EventFile)
+	application.RegisterEvent[VoiceLoad](EventVoiceLoad)
+	application.RegisterEvent[float64](EventVoiceLearn)
 	application.RegisterEvent[VoiceState](EventVoice)
 	application.RegisterEvent[VoiceSetup](EventVoiceSetup)
 	application.RegisterEvent[string](EventSpeaking)
@@ -54,18 +58,19 @@ type Backend struct {
 	st *store
 	fl *fleet
 
-	mu     sync.Mutex
-	chat   []ChatEntry
-	seq    int
-	focus  *PaneRef
-	last   map[string]string  // agent/session -> state, for "it's done" notices
-	voice  *voiceRun          // nil: not listening
-	speak  context.CancelFunc // stops what is being read aloud
-	speakN int
-	emit   func(name string, data any)
-	cancel context.CancelFunc
-	tokens int                // Shalom's model had this many in its context last time
-	signIn context.CancelFunc // the sign-in under way (signin.go)
+	mu       sync.Mutex
+	chat     []ChatEntry
+	seq      int
+	focus    *PaneRef
+	last     map[string]string  // agent/session -> state, for "it's done" notices
+	voice    *voiceRun          // nil: not listening
+	speak    context.CancelFunc // stops what is being read aloud
+	speakN   int
+	emit     func(name string, data any)
+	cancel   context.CancelFunc
+	tokens   int                // Shalom's model had this many in its context last time
+	learning context.CancelFunc // of LearnVoice
+	signIn   context.CancelFunc // the sign-in under way (signin.go)
 
 	model   shalom.Model // Shalom's own (models.go)
 	release func()
@@ -90,6 +95,7 @@ func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 		b.emit = func(name string, data any) { app.Event.Emit(name, data) }
 	}
 	ctx, b.cancel = context.WithCancel(ctx)
+	b.tuneVoice()
 	go b.watch(ctx)
 	if w, ok := b.w.Voice.(interface{ Warm() }); ok {
 		go func() { // once the window is up
@@ -140,7 +146,7 @@ func (b *Backend) SetTheme(theme string) (Settings, error) {
 }
 
 func (b *Backend) SetVoice(v VoiceSettings) (Settings, error) {
-	return b.st.update(func(s *Settings) { s.Voice = v })
+	return b.voiceSetting(func(s *VoiceSettings) { *s = v })
 }
 
 func (b *Backend) Programs() []ProgramChoice { return b.w.Programs() }

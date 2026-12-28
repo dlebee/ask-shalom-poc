@@ -24,6 +24,8 @@ declare module "@wailsio/runtime" {
             "speaking": string;
             "transcript": backend$0.Transcript;
             "voice": backend$0.VoiceState;
+            "voiceLearn": number;
+            "voiceLoad": backend$0.VoiceLoad;
             "voiceSetup": backend$0.VoiceSetup;
         }
     }
