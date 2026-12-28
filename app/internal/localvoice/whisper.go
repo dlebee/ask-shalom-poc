@@ -78,9 +78,15 @@ type counter func(int64)
 
 func (c counter) Write(p []byte) (int, error) { c(int64(len(p))); return len(p), nil }
 
-// findTool looks on PATH and where Homebrew puts things: an app opened from the Finder has no
-// shell PATH.
+// findTool looks next to the app's own program first, where the bundle has it (build/darwin/whisper.sh),
+// then on PATH and where Homebrew puts things, for running outside a bundle.
 func findTool(name string) string {
+	if self, err := os.Executable(); err == nil {
+		p := filepath.Join(filepath.Dir(self), name)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
 	if p, err := exec.LookPath(name); err == nil {
 		return p
 	}

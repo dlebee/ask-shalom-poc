@@ -71,17 +71,17 @@ export function VoiceSetupBody({ setup, onReady }: { setup: VoiceSetup; onReady?
     <>
       {(s.missing ?? []).map((m) => <p class="note selectable" key={m}>{m}</p>)}
       {s.downloadMB > 0 && (
-        <p class="note">Ask Shalom turns what you say into text on this Mac, so nothing you say is sent anywhere to be heard. That needs a speech model, downloaded once.</p>
+        <p class="note">Ask Shalom turns what you say into text on this Mac, so nothing you say is sent anywhere to be heard. That needs a speech model, installed once.</p>
       )}
       {loading && (
-        <div class="progress" role="progressbar" aria-label="Downloading the speech model" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.percent}>
+        <div class="progress" role="progressbar" aria-label="Installing the speech model" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.percent}>
           <div style={{ width: `${s.percent}%` }} />
         </div>
       )}
       {error && <p class="form-error" role="alert">{error}</p>}
       {s.downloadMB > 0 && (
         <button type="button" class="btn btn-primary" style={{ alignSelf: 'flex-start' }} disabled={loading} onClick={install}>
-          {loading ? `Downloading… ${s.percent}%` : `Download it (${s.downloadMB} MB)`}
+          {loading ? `Installing… ${s.percent}%` : `Install voice (${s.downloadMB} MB)`}
         </button>
       )}
       {s.ready && <p class="note ok">Ready. Hold the mic, or start a call.</p>}

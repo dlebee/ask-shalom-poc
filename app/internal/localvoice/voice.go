@@ -15,7 +15,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/shalom"
 )
 
-const needWhisper = "Speech to text needs whisper.cpp. Install it with: brew install whisper-cpp"
+const needWhisper = "This copy of Ask Shalom is missing its speech program; install the app again."
 
 type Voice struct {
 	src  Source
