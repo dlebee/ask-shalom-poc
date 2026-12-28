@@ -73,11 +73,19 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 			sp.Placement.HostSelector = sel
 		}
 	}
-	if len(install) > 0 {
-		in := &kv1.Init{Timeout: "20m"}
-		for i, cmd := range install {
-			in.Steps = append(in.Steps, kv1.InitStep{Name: "install-" + itoa(i+1), Shell: "bash", Run: cmd})
+	in := &kv1.Init{Timeout: "20m"}
+	for i, cmd := range install {
+		in.Steps = append(in.Steps, kv1.InitStep{Name: "install-" + itoa(i+1), Shell: "bash", Run: cmd})
+	}
+	if w := a.Spec.Workspace; w != nil && len(w.Repos) > 0 {
+		script, err := v1.CloneScript("/root/work", w.Repos)
+		if err != nil {
+			// SiloFor has no error path: the step fails with the reason, which the silo shows.
+			script = "echo " + shq("spec.workspace.repos: "+err.Error()) + " >&2; exit 1\n"
 		}
+		in.Steps = append(in.Steps, kv1.InitStep{Name: "clone-repos", Shell: "bash", Run: script})
+	}
+	if len(in.Steps) > 0 {
 		sp.Init = in
 	}
 	// Kevaso env vars come from secrets only, so the session service's settings (images/README.md)

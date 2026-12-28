@@ -48,8 +48,13 @@ func (Program) Install() []string {
 // SessionCommand: --trust skips the workspace trust screen (the agent's workspace is its own).
 func (Program) SessionCommand(spec v1.ProgramSpec, name, prompt string) []string {
 	cmd := []string{"cursor-agent", "--trust"}
-	if o := spec.Cursor; o != nil && o.Model != "" {
-		cmd = append(cmd, "--model", o.Model)
+	if o := spec.Cursor; o != nil {
+		if o.Model != "" {
+			cmd = append(cmd, "--model", o.Model)
+		}
+		if o.AutoApprove {
+			cmd = append(cmd, "--force")
+		}
 	}
 	if prompt != "" {
 		cmd = append(cmd, "--", prompt)

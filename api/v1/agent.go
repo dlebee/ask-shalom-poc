@@ -67,6 +67,9 @@ type ClaudeOptions struct {
 
 type CursorOptions struct {
 	Model string `json:"model,omitempty"` // e.g. grok-4.7-high
+	// AutoApprove runs the agent's commands without asking (cursor-agent --force), except the ones
+	// Cursor's own deny rules block. Off by default.
+	AutoApprove bool `json:"autoApprove,omitempty"`
 }
 
 type Placement struct {
@@ -76,6 +79,16 @@ type Placement struct {
 
 type Workspace struct {
 	Size string `json:"size,omitempty"` // e.g. 20Gi
+	// Repos are cloned into the workspace when the agent starts, if not there yet. Public https
+	// URLs for now; private repos wait on a "git" secret.
+	Repos []Repo `json:"repos,omitempty"`
+}
+
+type Repo struct {
+	URL    string `json:"url"`
+	Branch string `json:"branch,omitempty"` // default: the repo's default branch
+	// Path is the folder under the workspace; default: the repo's name.
+	Path string `json:"path,omitempty"`
 }
 
 type SecretRef struct {

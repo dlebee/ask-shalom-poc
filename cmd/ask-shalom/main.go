@@ -37,7 +37,7 @@ const usage = `ask-shalom: talk to coding agents on your targets.
   ask-shalom targets list | install NAME | remove NAME
   ask-shalom agents list [--target T]
   ask-shalom agents sessions AGENT | wait AGENT
-  ask-shalom agents create NAME --program claude|cursor [--namespace NS] [--model M] [--role TEXT] [--target T]
+  ask-shalom agents create NAME --program claude|cursor [--namespace NS] [--model M] [--role TEXT] [--target T] [--repo URL] [--auto-approve]
   ask-shalom agents delete AGENT
   ask-shalom tool NAME [JSON_ARGS]          call one tool directly
   ask-shalom chat [--model M] [--timing] [--once TEXT] [--forget]
@@ -247,6 +247,8 @@ func agentsCmd(ctx context.Context, args []string) error {
 	program := fs.String("program", "", "claude or cursor")
 	model := fs.String("model", "", "program model")
 	role := fs.String("role", "", "what the agent is for")
+	repo := fs.String("repo", "", "public https git URL cloned into the workspace")
+	auto := fs.Bool("auto-approve", false, "run the agent's commands without asking")
 	pos := parse(fs, args[1:])
 	switch args[0] {
 	case "list", "ls":
@@ -327,7 +329,7 @@ func agentsCmd(ctx context.Context, args []string) error {
 		if len(pos) != 1 || *program == "" {
 			return errors.New("agents create NAME --program claude|cursor")
 		}
-		out, err := call(ctx, set, "create_agent", map[string]any{"name": pos[0], "program": *program, "namespace": *ns, "model": *model, "role": *role, "target": *tgt})
+		out, err := call(ctx, set, "create_agent", map[string]any{"name": pos[0], "program": *program, "namespace": *ns, "model": *model, "role": *role, "target": *tgt, "repo": *repo, "autoApprove": *auto})
 		if err != nil {
 			return err
 		}

@@ -61,6 +61,8 @@ spec:
                     type: object
                   cursor:
                     properties:
+                      autoApprove:
+                        type: boolean
                       model:
                         type: string
                     type: object
@@ -89,6 +91,19 @@ spec:
                 type: array
               workspace:
                 properties:
+                  repos:
+                    items:
+                      properties:
+                        branch:
+                          type: string
+                        path:
+                          type: string
+                        url:
+                          type: string
+                      required:
+                      - url
+                      type: object
+                    type: array
                   size:
                     type: string
                 type: object

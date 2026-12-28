@@ -62,6 +62,10 @@ func statefulSet(a *k8sapi.Agent, img Images) (*appsv1.StatefulSet, error) {
 	if err != nil {
 		return nil, err
 	}
+	inits, err := cloneContainers(a, agent)
+	if err != nil {
+		return nil, err
+	}
 	labels := map[string]string{v1.LabelAgent: a.Name}
 
 	return &appsv1.StatefulSet{
@@ -93,12 +97,37 @@ func statefulSet(a *k8sapi.Agent, img Images) (*appsv1.StatefulSet, error) {
 						RunAsUser: ptr.To[int64](agentUID), RunAsGroup: ptr.To[int64](agentUID), FSGroup: ptr.To[int64](agentUID),
 					},
 					NodeSelector: nodeSelector(a.Spec.Placement),
-					Containers:   []corev1.Container{agent, sidecar},
+					InitContainers: inits,
+					Containers:     []corev1.Container{agent, sidecar},
 					Volumes:      append(secretVolumes(a), corev1.Volume{Name: tmuxVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}),
 				},
 			},
 		},
 	}, nil
+}
+
+// cloneContainers clones spec.workspace.repos into the workspace before the agent starts, with the
+// agent's own image (it has git). Nothing for the placeholder image or when there are no repos.
+func cloneContainers(a *k8sapi.Agent, agent corev1.Container) ([]corev1.Container, error) {
+	if a.Spec.Workspace == nil || len(a.Spec.Workspace.Repos) == 0 {
+		return nil, nil
+	}
+	script, err := v1.CloneScript(workspacePath+"/work", a.Spec.Workspace.Repos)
+	if err != nil {
+		return nil, fmt.Errorf("spec.workspace.repos: %w", err)
+	}
+	if len(agent.Args) == 0 {
+		return nil, fmt.Errorf("spec.workspace.repos: program %q has no image with git", a.Spec.Program.Kind)
+	}
+	return []corev1.Container{{
+		Name:            "clone",
+		Image:           agent.Image,
+		ImagePullPolicy: corev1.PullIfNotPresent,
+		Command:         []string{"sh", "-c", script},
+		Env:             []corev1.EnvVar{{Name: "HOME", Value: "/tmp"}},
+		WorkingDir:      workspacePath,
+		VolumeMounts:    []corev1.VolumeMount{{Name: workspaceVolume, MountPath: workspacePath}},
+	}}, nil
 }
 
 // agentContainerFor runs the agent's program. Its image comes from the program registry; a kind

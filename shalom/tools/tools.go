@@ -343,6 +343,8 @@ func (s *Set) Tools() []Tool {
 				"program": map[string]any{"type": "string", "description": "The agent program.", "enum": []any{"claude", "cursor"}},
 				"model":   prop("string", "Optional model for the program."), "role": prop("string", "Optional: what the agent is for."),
 				"target": prop("string", "Target name; required when there is more than one target."),
+				"repo":   prop("string", "Optional public https git URL cloned into the agent's workspace."),
+				"autoApprove": prop("boolean", "Optional: run the agent's commands without asking (only when the user asks for it)."),
 			}, "name", "program")},
 			Terminal: true, Call: s.createAgent},
 		{Tool: shalom.Tool{Name: "delete_agent", Description: "Delete an agent and its workload. Only when the user asks for it by name.",
@@ -675,13 +677,26 @@ func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, err
 	if r := str(args, "role"); r != "" {
 		a.Metadata.Annotations = map[string]string{RoleAnnotation: r}
 	}
-	if m := str(args, "model"); m != "" {
-		switch a.Spec.Program.Kind {
-		case "claude":
+	m, auto := str(args, "model"), args["autoApprove"] == true
+	switch a.Spec.Program.Kind {
+	case "claude":
+		if m != "" || auto {
 			a.Spec.Program.Claude = &v1.ClaudeOptions{Model: m}
-		case "cursor":
-			a.Spec.Program.Cursor = &v1.CursorOptions{Model: m}
+			if auto {
+				a.Spec.Program.Claude.PermissionMode = "bypassPermissions"
+			}
 		}
+	case "cursor":
+		if m != "" || auto {
+			a.Spec.Program.Cursor = &v1.CursorOptions{Model: m, AutoApprove: auto}
+		}
+	}
+	if u := str(args, "repo"); u != "" {
+		r := v1.Repo{URL: u}
+		if err := r.Validate(); err != nil {
+			return "", err
+		}
+		a.Spec.Workspace = &v1.Workspace{Repos: []v1.Repo{r}}
 	}
 	got, err := t.CreateAgent(ctx, a)
 	if err != nil {
