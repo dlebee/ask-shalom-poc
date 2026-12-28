@@ -23,13 +23,16 @@ type Program interface {
 	// SessionCommand is the command run in a new tmux session; id is a fresh UUID the program must
 	// file the conversation under (see Transcript); prompt may be empty.
 	SessionCommand(spec v1.ProgramSpec, name, id, prompt string) []string
-	// ResumeCommand continues the conversation filed under id.
-	ResumeCommand(spec v1.ProgramSpec, name, id string) []string
+	// ResumeCommand continues the conversation filed under id; prompt may be empty.
+	ResumeCommand(spec v1.ProgramSpec, name, id, prompt string) []string
 
 	// Transcript is a command that prints the conversation filed under id, read only, run where the
 	// program runs; nil when the program keeps none. ParseTranscript reads what it printed.
 	Transcript(id string) []string
 	ParseTranscript(out string) []session.Message
+	// ContextUse is how full the model's context is, in tokens, from the screen or, where that doesn't
+	// say, from the transcript (either may be empty). 0 is not known.
+	ContextUse(screen []string, transcript string) (used, max int)
 
 	// State reads a session's recent screen and says what it's doing, and what it asks if it needs you.
 	State(screen []string) (state v1.SessionState, ask string)

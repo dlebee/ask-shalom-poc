@@ -310,13 +310,13 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "list_agents", Description: "List the agents on every target: name, what each is for, its program and its sessions with their states. Use it to find which agent fits a request.",
 			Parameters: obj(map[string]any{"target": targetP, "namespace": prop("string", "Optional namespace.")})},
 			Call: s.listAgents},
-		{Tool: shalom.Tool{Name: "list_sessions", Description: "List one agent's sessions and their states (running, idle, needs-you, done, failed).",
+		{Tool: shalom.Tool{Name: "list_sessions", Description: "List one agent's sessions and their states (ready, running, needs-you, failed).",
 			Parameters: obj(map[string]any{"agent": agentP, "target": targetP}, "agent")},
 			Call: s.listSessions},
-		{Tool: shalom.Tool{Name: "session_status", Description: "Status of one session: its state, its title, and what it asks if it needs you.",
+		{Tool: shalom.Tool{Name: "session_status", Description: "Status of one session: its state and what that means, its last words, and what it asks if it needs you. Use it for 'why is it done' questions.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Call: s.sessionStatus},
-		{Tool: shalom.Tool{Name: "read_output", Description: "Read the recent screen text of one session, to see what the agent said or did.",
+		{Tool: shalom.Tool{Name: "read_output", Description: "Read the last thing the agent said in one session.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "lines": prop("integer", "How many recent lines; default 30."), "target": targetP}, "agent", "session")},
 			Call: s.readOutput},
 		{Tool: shalom.Tool{Name: "read_panes", Description: "Read the status panes (one line per session) of one agent, or of every agent when agent is empty. Use it for 'what is going on' questions.",
@@ -514,16 +514,70 @@ func (s *Set) sessionStatus(ctx context.Context, args map[string]any) (string, e
 		}
 		for _, x := range ss {
 			if x.Name == name {
-				return js(map[string]any{"agent": agentName(e), "session": x})
+				did, _ := lastWords(ctx, c, name)
+				state := StateWord(x.State)
+				x.State = state
+				return js(map[string]any{"agent": agentName(e), "session": x, "means": meaning[state], "lastSaid": did})
 			}
 		}
 		return "", fmt.Errorf("agent %s has no session %q", agentName(e), name)
 	})
 }
 
+// StateWord is how a state is said. A finished answer and a fresh session are the same to the user:
+// ready for the next message.
+func StateWord(state string) string {
+	if state == "done" || state == "idle" {
+		return "ready"
+	}
+	return state
+}
+
+var meaning = map[string]string{
+	"ready":     "It has finished its last answer and waits for the next message. The session is still open and keeps its conversation.",
+	"running":   "It is working on the last message.",
+	"needs-you": "It waits for the user's yes or no to what it asks.",
+	"failed":    "Its program stopped with an error. A new message starts it again with the same conversation.",
+}
+
+// lastWords is the last thing the agent said in a session, cut to what a small model can use; ok is
+// false when the program keeps no conversation.
+func lastWords(ctx context.Context, c target.SessionClient, name string) (string, bool) {
+	t, err := c.Chat(ctx, name)
+	if err != nil || !t.Available {
+		return "", false
+	}
+	for i := len(t.Messages) - 1; i >= 0; i-- {
+		if m := t.Messages[i]; m.Role == session.RoleAgent {
+			if r := []rune(m.Text); len(r) > 1500 {
+				return string(r[:1500]) + " …", true
+			}
+			return m.Text, true
+		}
+	}
+	return "", true
+}
+
 func (s *Set) readOutput(ctx context.Context, args map[string]any) (string, error) {
 	n := num(args, "lines", 30)
 	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		if said, ok := lastWords(ctx, c, str(args, "session")); ok {
+			if said == "" {
+				said = "(nothing yet)"
+			}
+			asked := ""
+			if t, err := c.Chat(ctx, str(args, "session")); err == nil {
+				for _, m := range t.Messages {
+					if m.Role == session.RoleYou {
+						asked = m.Text
+					}
+				}
+			}
+			if r := []rune(asked); len(r) > 300 {
+				asked = string(r[:300]) + " …"
+			}
+			return fmt.Sprintf("%s/%s. The user's last message: %s\nThe agent's last words:\n%s", agentName(e), str(args, "session"), asked, said), nil
+		}
 		o, err := c.Output(ctx, str(args, "session"), n)
 		if err != nil {
 			return "", err

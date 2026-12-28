@@ -74,7 +74,7 @@ func TestStdio(t *testing.T) {
 	if got := callText("send_to_session", map[string]any{"agent": "builder", "session": "main", "text": "add a health check"}); got != "Sent to builder/main." {
 		t.Fatalf("send: %q", got)
 	}
-	if got := callText("read_output", map[string]any{"agent": "builder", "session": "main", "lines": 2}); !strings.Contains(got, "> add a health check") {
+	if got := callText("read_output", map[string]any{"agent": "builder", "session": "main", "lines": 2}); !strings.Contains(got, "last message: add a health check") {
 		t.Fatalf("output: %q", got)
 	}
 	// Errors come back as tool errors, not protocol errors.

@@ -97,3 +97,16 @@ func TestSidebar(t *testing.T) {
 		t.Errorf("%q %v", k, err)
 	}
 }
+
+func TestContextUse(t *testing.T) {
+	for l, want := range map[string][2]int{
+		"  [Sidebar] ~/work            19k / 256k │ [Dashboard]": {19000, 256000},
+		"  ~/w                      0 / 32k │ [Dashboard]":       {0, 32000},
+		"  ~/w                      1.2M / 2M":                   {1200000, 2000000},
+		"  ~/a/b":                                                {0, 0},
+	} {
+		if u, m := (Program{}).ContextUse([]string{"", l}, ""); u != want[0] || m != want[1] {
+			t.Errorf("%q: %d %d", l, u, m)
+		}
+	}
+}

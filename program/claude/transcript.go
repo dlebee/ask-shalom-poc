@@ -3,6 +3,7 @@ package claude
 import (
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -11,12 +12,26 @@ import (
 // transcriptJQ keeps what was said and which tools ran, one {role,text} per line; tool results,
 // thinking, subagents and Claude Code's own notes stay out. -R with fromjson? passes over a last line
 // that is still being written.
-const transcriptJQ = `fromjson? | select((.type=="user" or .type=="assistant") and (.isMeta|not) and (.isSidechain|not) and (.isCompactSummary|not)) | .type as $t | .message.content | if type=="string" then [{type:"text",text:.}] else . end | .[]? | if .type=="text" then {role:(if $t=="user" then "you" else "agent" end),text:.text} elif .type=="tool_use" then {role:"tool",text:(.name+": "+((.input.command // .input.file_path // .input.pattern // .input.url // .input.query // .input.description // "")|tostring|.[0:400]))} else empty end`
+const transcriptJQ = `fromjson? | select((.type=="user" or .type=="assistant") and (.isMeta|not) and (.isSidechain|not) and (.isCompactSummary|not)) | (if .type=="assistant" and .message.usage then .message.usage | {role:"usage",text:([.input_tokens,.cache_read_input_tokens,.cache_creation_input_tokens,.output_tokens]|map(. // 0)|add|tostring)} else empty end), (.type as $t | .message.content | if type=="string" then [{type:"text",text:.}] else . end | .[]? | if .type=="text" then {role:(if $t=="user" then "you" else "agent" end),text:.text} elif .type=="tool_use" then {role:"tool",text:(.name+": "+((.input.command // .input.file_path // .input.pattern // .input.url // .input.query // .input.description // "")|tostring|.[0:400]))} else empty end)`
 
 // Transcript reads the session's file: ~/.claude/projects/<folder>/<id>.jsonl. jq is one of the
 // toolchains every agent has.
 func (Program) Transcript(id string) []string {
 	return []string{"sh", "-c", `exec jq -Rc "$1" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$2".jsonl 2>/dev/null`, "sh", transcriptJQ, id}
+}
+
+// roleUsage lines carry the tokens each answer had in its context, never something said.
+const roleUsage = "usage"
+
+// ContextUse is what the last answer had in its context. Claude Code doesn't file how much fits.
+func (Program) ContextUse(_ []string, transcript string) (used, max int) {
+	for _, l := range strings.Split(transcript, "\n") {
+		var m session.Message
+		if json.Unmarshal([]byte(l), &m) == nil && m.Role == roleUsage {
+			used, _ = strconv.Atoi(m.Text)
+		}
+	}
+	return used, 0
 }
 
 // notSaid are user lines Claude Code writes itself: slash commands and their output, reminders.
@@ -26,7 +41,7 @@ func (Program) ParseTranscript(out string) []session.Message {
 	var msgs []session.Message
 	for _, l := range strings.Split(out, "\n") {
 		var m session.Message
-		if json.Unmarshal([]byte(l), &m) != nil {
+		if json.Unmarshal([]byte(l), &m) != nil || m.Role == roleUsage {
 			continue
 		}
 		m.Text = strings.TrimSpace(m.Text)

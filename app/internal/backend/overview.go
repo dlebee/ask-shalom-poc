@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -14,14 +15,15 @@ const previewLines = 10
 
 // SessionCard is one session in the agent overview: what it's doing and the end of its screen.
 type SessionCard struct {
-	Name    string   `json:"name"`
-	State   string   `json:"state"`
-	Title   string   `json:"title,omitempty"`
-	Ask     string   `json:"ask,omitempty"`
-	Started string   `json:"started,omitempty"` // RFC 3339
-	Said    string   `json:"said,omitempty"`    // the agent's last words
-	Lines   []string `json:"lines"`             // else the end of its screen
-	Error   string   `json:"error,omitempty"`
+	Context *session.Context `json:"context,omitempty"`
+	Name    string           `json:"name"`
+	State   string           `json:"state"`
+	Title   string           `json:"title,omitempty"`
+	Ask     string           `json:"ask,omitempty"`
+	Started string           `json:"started,omitempty"` // RFC 3339
+	Said    string           `json:"said,omitempty"`    // the agent's last words
+	Lines   []string         `json:"lines"`             // else the end of its screen
+	Error   string           `json:"error,omitempty"`
 }
 
 type AgentOverview struct {
@@ -49,7 +51,7 @@ func (b *Backend) Overview(p PaneRef) AgentOverview {
 	var wg sync.WaitGroup
 	for i, s := range list {
 		c := &out.Sessions[i]
-		*c = SessionCard{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Lines: []string{}}
+		*c = SessionCard{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Lines: []string{}}
 		if !s.Started.IsZero() {
 			c.Started = s.Started.Format(time.RFC3339)
 		}

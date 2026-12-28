@@ -42,7 +42,7 @@ internal/backend/         the one service the UI calls; talks only to target and
   backend.go              targets, agents, chat, live pane, refresh loop and "it's done" notices
   assistant.go            Shalom's tool loop over shalom.Model, with the MCP tool names
   fleet.go                open targets, agents and sessions read live
-  voice.go                push to talk, live calls and reading aloud, for Shalom, an agent or a session
+  voice.go                click to talk, live calls and reading aloud, for Shalom, an agent or a session
   spoken.go               what is said aloud: a session's last answer, shortened
   wiring.go, store.go     the switch's types, real config discovery, settings file
 internal/fake/            fake target platform, keyword-routing model, memory, stub voice

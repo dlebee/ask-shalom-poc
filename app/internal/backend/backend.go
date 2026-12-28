@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/dlebee/ask-shalom-poc/shalom/router"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -25,6 +27,7 @@ const (
 	EventFocus      = "focus"      // PaneRef, the live pane changed session
 	EventTranscript = "transcript" // Transcript
 	EventSignIn     = "sign-in"    // SignInState
+	EventContext    = "context"    // session.Context, of Shalom's own model
 	EventVoice      = "voice"      // VoiceState
 	EventVoiceSetup = "voiceSetup" // VoiceSetup, while its model downloads
 	EventSpeaking   = "speaking"   // string: the key given to ReadAloud, "" when it is quiet
@@ -36,6 +39,7 @@ func init() {
 	application.RegisterEvent[PaneRef](EventFocus)
 	application.RegisterEvent[Transcript](EventTranscript)
 	application.RegisterEvent[SignInState](EventSignIn)
+	application.RegisterEvent[session.Context](EventContext)
 	application.RegisterEvent[VoiceState](EventVoice)
 	application.RegisterEvent[VoiceSetup](EventVoiceSetup)
 	application.RegisterEvent[string](EventSpeaking)
@@ -56,6 +60,7 @@ type Backend struct {
 	speakN int
 	emit   func(name string, data any)
 	cancel context.CancelFunc
+	tokens int                // Shalom's model had this many in its context last time
 	signIn context.CancelFunc // the sign-in under way (signin.go)
 
 	rt    *router.Router // Shalom over the current targets (assistant.go)
@@ -319,6 +324,13 @@ func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
 	return AgentView{Target: ref.Name, Namespace: req.Namespace, Name: req.Name, Program: req.Program, ProgramLabel: ProgramLabel(req.Program)}, nil
 }
 
+// ShalomContext is how full Shalom's own model's context was in the last turn, and how much fits.
+func (b *Backend) ShalomContext() session.Context {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return session.Context{Used: b.tokens, Max: b.w.Model.Capabilities().ContextTokens}
+}
+
 func (b *Backend) Agents() []AgentView {
 	return b.fl.agents(context.Background(), b.st.get().Targets)
 }
@@ -354,6 +366,7 @@ func (b *Backend) Send(text string) ([]ChatEntry, error) {
 		return nil, nil
 	}
 	me := b.entry("you", text, nil, nil)
+	b.emit(EventChat, me) // shown at once; the answer can take a while
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	reply, err := b.runTurn(ctx, text)
@@ -365,8 +378,47 @@ func (b *Backend) Send(text string) ([]ChatEntry, error) {
 	return []ChatEntry{me, reply}, nil
 }
 
-// SendDirect skips Shalom: your words go straight to one session (the agent view in the sidebar).
+// SendDirect skips Shalom: your words go straight to one session. Not while it asks for approval: its
+// menu would take the first letter or digit as a choice.
 func (b *Backend) SendDirect(p PaneRef, text string) error {
+	if _, s, err := b.pick(context.Background(), p); err != nil {
+		return err
+	} else if s.State == "needs-you" {
+		return fmt.Errorf("%s is waiting for your answer first: approve it or not", p.Agent)
+	}
+	return b.TypeInTerminal(p, text)
+}
+
+// SendToAgent sends to the session of an agent that fits (pick), else its newest, else a new one, and
+// says which.
+func (b *Backend) SendToAgent(p PaneRef, text string) (PaneRef, error) {
+	p.Session = ""
+	to, _, err := b.pick(context.Background(), p)
+	if err == nil {
+		return to, b.SendDirect(to, text)
+	}
+	if !errors.Is(err, errNoOneSession) {
+		return p, err
+	}
+	sc, err := b.sessions(p)
+	if err != nil {
+		return p, err
+	}
+	list, err := sc.List(context.Background())
+	sc.Close()
+	if err != nil {
+		return p, err
+	}
+	if len(list) == 0 {
+		p.Session = "main"
+		return b.StartSession(p, text)
+	}
+	p.Session = slices.MaxFunc(list, func(a, b session.Session) int { return a.Started.Compare(b.Started) }).Name
+	return p, b.SendDirect(p, text)
+}
+
+// TypeInTerminal types into a session as it is, for someone looking at its terminal.
+func (b *Backend) TypeInTerminal(p PaneRef, text string) error {
 	sc, err := b.sessions(p)
 	if err != nil {
 		return err
@@ -518,7 +570,7 @@ func (b *Backend) refresh(ctx context.Context) {
 			switch s.State {
 			case "done", "idle":
 				if prev == "running" {
-					b.emit(EventChat, b.entry("shalom", a.Name+" finished "+s.Name+".", r, nil))
+					b.emit(EventChat, b.entry("shalom", a.Name+" answered in "+s.Name+".", r, nil))
 				}
 			case "needs-you":
 				ask := &AskView{Route: *r, Question: s.Ask}

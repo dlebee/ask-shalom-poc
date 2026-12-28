@@ -1,56 +1,11 @@
-// Talking and listening, for any composer: Shalom's (to = null), an agent's (no session) or a session's.
+// Setting voice up, and reading answers aloud. Talking is in Composer.tsx.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
-import type { AppInfo, PaneRef, VoiceSetup } from '../api'
-import { MicIcon, PhoneIcon, SpeakerIcon, StopIcon } from '../icons'
+import type { PaneRef, VoiceSetup } from '../api'
+import { SpeakerIcon, StopIcon } from '../icons'
 import { errText } from './common'
 
 export const whoName = (to: PaneRef | null | undefined) => (!to ? 'Shalom' : to.session ? `${to.agent} · ${to.session}` : to.agent)
-
-export function VoiceButtons({ info, to }: { info: AppInfo; to: PaneRef | null }) {
-  const [held, setHeld] = useState(false)
-  const [setup, setSetup] = useState<VoiceSetup | null>(null)
-  const [error, setError] = useState('')
-  const who = whoName(to)
-  const { pushToTalk, liveCall } = info.settings.voice
-
-  // begin says whether it is listening now; if not, a dialog or a line says why.
-  const begin = async (mode: 'ptt' | 'call') => {
-    setError('')
-    try {
-      const s = await Backend.VoiceSetup()
-      if (!s.ready) { setSetup(s); return false }
-      await Backend.StartListening(mode, to)
-      return true
-    } catch (e) { setError(errText(e)); return false }
-  }
-
-  const press = async () => {
-    if (!pushToTalk) return
-    // Watch for the release first: a short press ends before listening has begun.
-    const released = new Promise<void>((done) => {
-      const up = () => { removeEventListener('pointerup', up); removeEventListener('pointercancel', up); setHeld(false); done() }
-      addEventListener('pointerup', up)
-      addEventListener('pointercancel', up)
-    })
-    setHeld(true)
-    if (!(await begin('ptt'))) return
-    await released
-    try { await Backend.StopListening() } catch (e) { setError(errText(e)) }
-  }
-
-  return (
-    <>
-      {error && <span class="voice-error" role="alert">{error} <button type="button" class="icon-btn" aria-label="Dismiss" onClick={() => setError('')}>×</button></span>}
-      {liveCall && (
-        <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={`Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
-      )}
-      <button type="button" class={`mic${held ? ' held' : ''}`} aria-label={`Hold to talk to ${who}`} title={pushToTalk ? `Hold to talk to ${who}` : 'Push to talk is off in Settings › Voice'}
-        disabled={!pushToTalk} onPointerDown={press}><MicIcon /></button>
-      {setup && <VoiceSetupDialog setup={setup} onClose={() => setSetup(null)} />}
-    </>
-  )
-}
 
 // VoiceSetupBody says what listening still needs, and downloads what it can.
 export function VoiceSetupBody({ setup, onReady }: { setup: VoiceSetup; onReady?: () => void }) {
@@ -84,12 +39,12 @@ export function VoiceSetupBody({ setup, onReady }: { setup: VoiceSetup; onReady?
           {loading ? `Installing… ${s.percent}%` : `Install voice (${s.downloadMB} MB)`}
         </button>
       )}
-      {s.ready && <p class="note ok">Ready. Hold the mic, or start a call.</p>}
+      {s.ready && <p class="note ok">Ready. Close this, then click the mic or start a call.</p>}
     </>
   )
 }
 
-function VoiceSetupDialog({ setup, onClose }: { setup: VoiceSetup; onClose: () => void }) {
+export function VoiceSetupDialog({ setup, onClose }: { setup: VoiceSetup; onClose: () => void }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     addEventListener('keydown', key)

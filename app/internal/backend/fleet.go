@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -59,10 +60,11 @@ type AgentView struct {
 }
 
 type SessionView struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-	Title string `json:"title,omitempty"`
-	Ask   string `json:"ask,omitempty"`
+	Context *session.Context `json:"context,omitempty"`
+	Name    string           `json:"name"`
+	State   string           `json:"state"`
+	Title   string           `json:"title,omitempty"`
+	Ask     string           `json:"ask,omitempty"`
 }
 
 func (f *fleet) agents(ctx context.Context, refs []target.Ref) []AgentView {
@@ -117,7 +119,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context})
 				}
 			} else {
 				v.Error = err.Error()

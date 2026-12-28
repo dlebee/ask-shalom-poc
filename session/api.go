@@ -30,12 +30,15 @@ const (
 // IP; Kevaso: the silo's boot port, open to the controller silo only).
 const StatusPort = 7719
 
-// The login: LoginDir is where a target mounts it, read-only (Kubernetes: the Secret
-// "<agent>-login"). The other two are under the program's home.
+// Files on the agent's disk. The login: LoginDir is where a target mounts it, read-only (Kubernetes: the Secret
+// "<agent>-login"). The others are under the program's home.
 const (
 	LoginDir  = "/run/ask-shalom-login"
 	LoginEnv  = ".config/ask-shalom/login.env"
 	LoginMark = ".config/ask-shalom/login.sha256"
+
+	// SessionsFile is where the sessions are written down, so they outlive a restart of the agent.
+	SessionsFile = ".config/ask-shalom/sessions.json"
 )
 
 type Session struct {
@@ -45,6 +48,14 @@ type Session struct {
 	Started time.Time `json:"started"`
 	// Ask is set when State is needs-you: what the program is asking.
 	Ask string `json:"ask,omitempty"`
+	// Context is how full the model's context is, when known.
+	Context *Context `json:"context,omitempty"`
+}
+
+// Context is in tokens; Max is 0 when only the use is known.
+type Context struct {
+	Used int `json:"used"`
+	Max  int `json:"max,omitempty"`
 }
 
 type StartRequest struct {

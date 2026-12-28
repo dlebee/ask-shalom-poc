@@ -137,6 +137,12 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 	var res struct {
 		Result  string `json:"result"`
 		IsError bool   `json:"is_error"`
+		Usage   struct {
+			In     int `json:"input_tokens"`
+			Read   int `json:"cache_read_input_tokens"`
+			Create int `json:"cache_creation_input_tokens"`
+			Out    int `json:"output_tokens"`
+		} `json:"usage"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		return shalom.Message{}, fmt.Errorf("%s: unreadable output: %w: %s", m.Bin, err, tail(out.String()))
@@ -144,7 +150,9 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 	if res.IsError {
 		return shalom.Message{}, fmt.Errorf("%s: %s", m.Bin, res.Result)
 	}
-	return Parse(res.Result)
+	a, err := Parse(res.Result)
+	a.Tokens = res.Usage.In + res.Usage.Read + res.Usage.Create + res.Usage.Out
+	return a, err
 }
 
 // Parse reads the model's JSON answer; plain text is taken as a reply.

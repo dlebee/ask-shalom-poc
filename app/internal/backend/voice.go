@@ -17,9 +17,9 @@ type (
 	VoiceSetup = shalom.VoiceSetup
 )
 
-// VoiceState is what the talk overlay shows.
+// VoiceState is what the message box and the call bar show.
 type VoiceState struct {
-	Mode  string `json:"mode"`  // "", ptt, call
+	Mode  string `json:"mode"`  // "", dictate, call
 	Phase string `json:"phase"` // listening, sending, working, answering
 	// To is who you're talking to: nil is Shalom, no session is the agent.
 	To   *PaneRef `json:"to"`
@@ -36,8 +36,8 @@ type voiceRun struct {
 	partial string // the one being said
 	dropped bool
 	done    chan struct{}
-	// asked is the question each session had when you could first see or hear it: a yes answers
-	// that question and no later one.
+	// asked is the question each session had when you heard it: a yes answers that one and no later
+	// one.
 	asked map[PaneRef]string
 }
 
@@ -88,12 +88,13 @@ func (b *Backend) InstallVoice() (VoiceSetup, error) {
 
 // ---- listening ----
 
-// StartListening starts push to talk ("ptt": until StopListening) or a live call ("call": every
-// finished sentence is sent and its answer spoken, until StopVoice). to is who hears it: nil is
-// Shalom, a session gets your words straight, an agent without a session picks the one that fits.
+// StartListening starts click to talk ("dictate": your words fill the message box, until StopListening) or
+// a live call ("call": every finished sentence is sent and its answer spoken, until StopVoice). to is
+// who you're talking to: nil is Shalom, a session gets your words straight, an agent without a session
+// picks the one that fits.
 func (b *Backend) StartListening(mode string, to *PaneRef) error {
-	if mode != "ptt" && mode != "call" {
-		return errors.New("mode is ptt or call")
+	if mode != "dictate" && mode != "call" {
+		return errors.New("mode is dictate or call")
 	}
 	b.StopVoice()
 	b.StopSpeaking()
@@ -117,13 +118,6 @@ func (b *Backend) StartListening(mode string, to *PaneRef) error {
 		if mode == "call" {
 			b.call(ctx, run, ch)
 			return
-		}
-		if to != nil { // what waits for an answer is on the screen you're looking at
-			if p, s, err := b.pick(ctx, *to); err == nil && s.State == "needs-you" {
-				b.mu.Lock()
-				run.asked[p] = s.Ask
-				b.mu.Unlock()
-			}
 		}
 		for tr := range ch {
 			b.hear(run, tr)
@@ -157,7 +151,7 @@ func (b *Backend) hear(run *voiceRun, tr Transcript) {
 	if tr.Final {
 		run.heard, run.partial = strings.TrimSpace(run.heard+" "+tr.Text), ""
 	}
-	if run.mode == "ptt" {
+	if run.mode == "dictate" {
 		tr.Text = strings.TrimSpace(run.heard + " " + run.partial)
 	} else {
 		run.heard = ""
@@ -166,42 +160,27 @@ func (b *Backend) hear(run *voiceRun, tr Transcript) {
 	b.emit(EventTranscript, tr)
 }
 
-// letGo is how much longer push to talk listens: people let go on their last word.
-const letGo = 250 * time.Millisecond
+// lastWord is how much longer it listens after the click that stops it: people click on their last word.
+const lastWord = 250 * time.Millisecond
 
-// StopListening ends listening. In push to talk, what you said is sent. Messages to Shalom return
-// their chat entries, which are emitted too.
-func (b *Backend) StopListening() ([]ChatEntry, error) {
+// StopListening ends click to talk and returns what you said. Nothing is sent: that is yours to do.
+func (b *Backend) StopListening() (string, error) {
 	b.mu.Lock()
 	run := b.voice
 	b.mu.Unlock()
-	if run == nil {
-		return nil, nil
+	if run == nil || run.mode == "call" {
+		return "", nil
 	}
-	if run.mode == "call" {
-		b.StopVoice()
-		return nil, nil
-	}
-	time.Sleep(letGo)
+	time.Sleep(lastWord)
 	run.cancel()
 	<-run.done
 	defer b.endVoice(run)
 	b.mu.Lock()
-	heard := strings.TrimSpace(run.heard + " " + run.partial)
-	dropped := run.dropped
-	b.mu.Unlock()
-	if heard == "" || dropped {
-		return nil, nil
+	defer b.mu.Unlock()
+	if run.dropped {
+		return "", nil
 	}
-	b.setPhase(run, "sending", "")
-	d, err := b.deliver(context.Background(), run, heard)
-	if err != nil {
-		return nil, err
-	}
-	if d.unanswered != "" {
-		return d.entries, errors.New(d.unanswered)
-	}
-	return d.entries, nil
+	return strings.TrimSpace(run.heard + " " + run.partial), nil
 }
 
 func (b *Backend) endVoice(run *voiceRun) {

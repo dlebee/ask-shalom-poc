@@ -85,6 +85,12 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 	if err != nil {
 		return ChatEntry{}, err
 	}
+	if rep.Tokens > 0 {
+		b.mu.Lock()
+		b.tokens = rep.Tokens
+		b.mu.Unlock()
+		b.emit(EventContext, b.ShalomContext())
+	}
 	var res turnResult
 	refs := b.st.get().Targets
 	for _, st := range rep.Steps {

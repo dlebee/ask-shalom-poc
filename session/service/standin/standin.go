@@ -37,9 +37,10 @@ func (Program) SessionCommand(_ v1.ProgramSpec, name, _, prompt string) []string
 	return []string{"bash", "-c", script, name, prompt}
 }
 
-func (Program) ResumeCommand(v1.ProgramSpec, string, string) []string { return nil }
-func (Program) Transcript(string) []string                            { return nil }
-func (Program) ParseTranscript(string) []session.Message              { return nil }
+func (Program) ResumeCommand(v1.ProgramSpec, string, string, string) []string { return nil }
+func (Program) Transcript(string) []string                                    { return nil }
+func (Program) ContextUse([]string, string) (int, int)                        { return 0, 0 }
+func (Program) ParseTranscript(string) []session.Message                      { return nil }
 
 func (Program) RemoteControl(v1.ProgramSpec, string, []string) ([]string, string, error) {
 	return nil, "", errors.New("not supported by the stand-in")

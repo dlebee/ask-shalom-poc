@@ -2,7 +2,7 @@ package shalom
 
 import "context"
 
-// Voice turns speech into turns and turns into speech. Two modes: push to talk (a transcript
+// Voice turns speech into turns and turns into speech. Two modes: click to talk (a transcript
 // becomes a chat message) and a live call (continuous, interruptible). An audio-native model may
 // replace both halves.
 type Voice interface {

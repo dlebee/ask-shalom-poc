@@ -156,7 +156,12 @@ func agentContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) {
 		c.Image = p.Image(a.Spec.Program)
 		// The agent images' entry point is the session binary; "keeper" keeps the tmux server.
 		c.Args = []string{"keeper"}
-		c.Env = []corev1.EnvVar{{Name: "ASK_SHALOM_TMUX_SOCKET", Value: tmuxSocket}}
+		// It starts the sessions again after a restart, so it needs the program's options.
+		own, err := json.Marshal(v1.AgentSpec{Program: a.Spec.Program})
+		if err != nil {
+			return c, err
+		}
+		c.Env = []corev1.EnvVar{{Name: "ASK_SHALOM_TMUX_SOCKET", Value: tmuxSocket}, {Name: "ASK_SHALOM_AGENT", Value: string(own)}}
 		return c, nil
 	}
 	c.Image = img.Placeholder

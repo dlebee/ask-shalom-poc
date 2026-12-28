@@ -87,6 +87,15 @@ func serve(ctx context.Context, tm service.Tmux) error {
 	if err != nil {
 		return err
 	}
+	if cfg.OwnServer {
+		ready := make(chan struct{})
+		work := env("ASK_SHALOM_WORKDIR", os.Getenv("HOME")+"/work")
+		if err := os.MkdirAll(work, 0o755); err != nil {
+			return err
+		}
+		go service.KeepSessions(ctx, tm, prog, spec.Program, work, ready)
+		<-ready
+	}
 	go svc.Run(ctx)
 	addr := env("ASK_SHALOM_LISTEN", "127.0.0.1:"+strconv.Itoa(session.Port))
 	srv := &http.Server{Addr: addr, Handler: svc.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -111,19 +120,17 @@ func keeper(ctx context.Context, tm service.Tmux) error {
 	if err := os.MkdirAll(env("ASK_SHALOM_WORKDIR", os.Getenv("HOME")+"/work"), 0o755); err != nil {
 		return err
 	}
-	if p, ok := program.Get(os.Getenv("ASK_SHALOM_PROGRAM")); ok {
-		go service.KeepLogin(ctx, tm, session.LoginDir, p.Login())
+	spec, err := agentSpec()
+	if err != nil {
+		return err
 	}
-	for {
-		if err := tm.EnsureServer(ctx); err != nil {
-			log.Printf("tmux: %v", err)
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(5 * time.Second):
-		}
+	prog, ok := program.Get(spec.Program.Kind)
+	if !ok {
+		return fmt.Errorf("unknown program %q (have %v)", spec.Program.Kind, program.Kinds())
 	}
+	go service.KeepLogin(ctx, tm, session.LoginDir, prog.Login())
+	service.KeepSessions(ctx, tm, prog, spec.Program, env("ASK_SHALOM_WORKDIR", os.Getenv("HOME")+"/work"), nil)
+	return nil
 }
 
 func agentSpec() (v1.AgentSpec, error) {

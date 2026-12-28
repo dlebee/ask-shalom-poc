@@ -5,8 +5,9 @@ import { Brand, Logo, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
-import { Avatar, ModeBadge, StateText, errText } from './common'
-import { SpeakerButton, VoiceButtons, readSession } from './VoiceButtons'
+import { Avatar, ContextMeter, ModeBadge, StateText, errText } from './common'
+import { Composer } from './Composer'
+import { SpeakerButton, readSession } from './VoiceButtons'
 
 type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onNewAgent: () => void }
 
@@ -111,13 +112,15 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
 }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [context, setContext] = useState<{ used: number; max?: number } | null>(null)
+  useEffect(() => {
+    Backend.ShalomContext().then(setContext)
+    return on<{ used: number; max?: number }>(EV.Context, setContext)
+  }, [])
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [chat.length])
 
-  const send = async (e: Event) => {
-    e.preventDefault()
-    if (!text.trim()) return
-    const t = text
+  const send = async (t: string) => {
     setText('')
     setBusy(true)
     merge(await Backend.Send(t))
@@ -145,7 +148,7 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
     <section class="middle" aria-label="Talking to Shalom">
       <div class="middle-head">
         <h1>Shalom</h1>
-        <span>Say or type anything. Shalom sends it to the right agent and tells you what came back.</span>
+        <span class="head-sub">Say or type anything. Shalom sends it to the right agent and tells you what came back. <ContextMeter context={context} /></span>
       </div>
       <div class="chat selectable" aria-live="polite">
         {chat.length === 0 && (
@@ -178,11 +181,7 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
         {busy && <div class="shalom-says"><span class="muted">…</span></div>}
         <div ref={end} />
       </div>
-      <form class="composer" onSubmit={send}>
-        <label for="sh-msg" class="sr-only">Message Shalom</label>
-        <input id="sh-msg" class="input" value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder="Message Shalom" autoComplete="off" />
-        <VoiceButtons info={info} to={null} />
-      </form>
+      <Composer info={info} to={null} placeholder="Message Shalom" text={text} setText={setText} onSend={send} />
     </section>
   )
 }
@@ -273,14 +272,11 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
   // A session the program keeps no record of only has its terminal.
   const noChat = !!talk && !talk.error && !talk.available
   const view = noChat ? 'term' : choice ?? 'chat'
-  const send = async (e: Event) => {
-    e.preventDefault()
-    const t = text.trim()
-    if (!t) return
+  const send = async (t: string) => {
     setError('')
     setText('')
     if (!t.startsWith('/')) setSent((s) => [...s, t]) // the program's own commands aren't part of the chat
-    try { await Backend.SendDirect(pane, t) } catch (err) {
+    try { await (view === 'term' ? Backend.TypeInTerminal(pane, t) : Backend.SendDirect(pane, t)) } catch (err) {
       setError(errText(err))
       setText(t)
       setSent((s) => s.filter((x) => x !== t))
@@ -296,7 +292,7 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
         <div class="middle-head">
           <button class="back-btn" onClick={onAgent}>← All of {pane.agent}'s sessions</button>
           <h1>{pane.agent} · {pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
-          <span>Straight to this session, without Shalom.</span>
+          <span class="head-sub">Straight to this session, without Shalom. <ContextMeter context={talk?.context} /></span>
         </div>
         <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => setChoice('chat')}>Chat</button>
@@ -308,11 +304,7 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
         ? <SessionChat talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />
         : <DirectTerm pane={pane} />}
       {error && <p class="form-error" role="alert">{error}</p>}
-      <form class="composer" onSubmit={send}>
-        <label for="direct-msg" class="sr-only">Message {pane.agent}</label>
-        <input id="direct-msg" class="input" value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder={`Message ${pane.agent} · ${pane.session}`} autoComplete="off" />
-        <VoiceButtons info={info} to={pane} />
-      </form>
+      <Composer info={info} to={pane} placeholder={`Message ${pane.agent} · ${pane.session}`} text={text} setText={setText} onSend={send} />
     </section>
   )
 }

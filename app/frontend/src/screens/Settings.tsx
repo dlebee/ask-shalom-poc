@@ -254,7 +254,7 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
             <legend>How you talk to Shalom</legend>
             <label class="choice small-choice">
               <input type="checkbox" checked={v.pushToTalk} onChange={(e) => save({ pushToTalk: e.currentTarget.checked })} />
-              <span class="choice-text"><b>Push to talk</b><span>Hold the mic or a key; your words go into the chat as a message.</span></span>
+              <span class="choice-text"><b>Click to talk</b><span>Click the mic and your words fill the message box. Click again to stop, then send.</span></span>
             </label>
             <label class="choice small-choice">
               <input type="checkbox" checked={v.liveCall} onChange={(e) => save({ liveCall: e.currentTarget.checked })} />

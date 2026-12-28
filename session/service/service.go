@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -129,8 +130,7 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 	if title == "" {
 		title = req.Name
 	}
-	env := map[string]string{"SHALOM_SESSION": req.Name}
-	if err := s.cfg.Tmux.New(ctx, req.Name, id, s.cfg.Workdir, title, withLogin(Quote(cmd)), env); err != nil {
+	if err := s.cfg.Tmux.New(ctx, tmuxSession{Name: req.Name, ID: id, Title: title, Created: time.Now()}, s.cfg.Workdir, withLogin(Quote(cmd))); err != nil {
 		return session.Session{}, err
 	}
 	s.mu.Lock()
@@ -191,8 +191,15 @@ func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
 		return out
 	}
 	st, ask := s.cfg.Program.State(screen)
+	used, most := s.cfg.Program.ContextUse(screen, "")
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if c := s.chats[t.Name]; used == 0 && most == 0 && c != nil {
+		used = int(c.used.Load())
+	}
+	if used > 0 || most > 0 {
+		out.Context = &session.Context{Used: used, Max: most}
+	}
 	tr := s.track[t.Name]
 	if tr == nil { // started before this service did: no history
 		tr = &tracked{}
@@ -238,9 +245,27 @@ func (s *Service) input(name string) {
 	}
 }
 
+// Send types text into a session. If its program has exited, the text starts it again, on with the same
+// conversation: a session only ends when it is stopped.
 func (s *Service) Send(ctx context.Context, name, text string) error {
-	if _, err := s.Get(ctx, name); err != nil {
+	ts, err := s.cfg.Tmux.List(ctx)
+	if err != nil {
 		return err
+	}
+	i := slices.IndexFunc(ts, func(t tmuxSession) bool { return t.Name == name })
+	if i < 0 {
+		return ErrNotFound
+	}
+	if t := ts[i]; t.Dead && t.ID != "" {
+		cmd := continueCommand(ctx, s.cfg.Program, s.cfg.Spec.Program, name, t.ID, text, s.runThere)
+		if err := s.cfg.Tmux.Respawn(ctx, name, cmd); err != nil {
+			return err
+		}
+		s.input(name)
+		s.mu.Lock()
+		s.track[name].loading = true
+		s.mu.Unlock()
+		return nil
 	}
 	if err := s.cfg.Tmux.SendText(ctx, name, text); err != nil {
 		return err
@@ -363,7 +388,7 @@ func (s *Service) resumeSignedOut(ctx context.Context) {
 		if x.State != string(v1.SessionNeedsYou) || !strings.HasPrefix(x.Ask, LoginAsk) {
 			continue
 		}
-		if err := s.cfg.Tmux.Respawn(ctx, x.Name, s.resumeCommand(ctx, x.Name, t.ID)); err != nil {
+		if err := s.cfg.Tmux.Respawn(ctx, x.Name, s.signedInCommand(ctx, x.Name, t.ID)); err != nil {
 			log.Printf("session %s: restart after sign-in: %v", x.Name, err)
 			continue
 		}
@@ -372,8 +397,9 @@ func (s *Service) resumeSignedOut(ctx context.Context) {
 	}
 }
 
-// resumeCommand is how to go on with a session's conversation, or empty when it has none yet.
-func (s *Service) resumeCommand(ctx context.Context, name, id string) string {
+// signedInCommand goes on with a session's conversation; empty, for the command it began with, when it
+// has none yet.
+func (s *Service) signedInCommand(ctx context.Context, name, id string) string {
 	argv := s.cfg.Program.Transcript(id)
 	if id == "" || argv == nil {
 		return ""
@@ -381,7 +407,7 @@ func (s *Service) resumeCommand(ctx context.Context, name, id string) string {
 	if rc, out, err := s.runThere(ctx, argv); err != nil || rc != 0 || len(s.cfg.Program.ParseTranscript(out)) == 0 {
 		return ""
 	}
-	return withLogin(Quote(s.cfg.Program.ResumeCommand(s.cfg.Spec.Program, name, id)))
+	return withLogin(Quote(s.cfg.Program.ResumeCommand(s.cfg.Spec.Program, name, id, "")))
 }
 
 // loginCheck runs the program's login check where the program runs: right here when this service

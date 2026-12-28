@@ -121,11 +121,13 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 	}
 	var out struct {
 		Message msg `json:"message"`
+		Prompt  int `json:"prompt_eval_count"`
+		Answer  int `json:"eval_count"`
 	}
 	if err := json.Unmarshal(b, &out); err != nil {
 		return shalom.Message{}, err
 	}
-	res := shalom.Message{Role: "assistant", Content: strings.TrimSpace(out.Message.Content)}
+	res := shalom.Message{Role: "assistant", Content: strings.TrimSpace(out.Message.Content), Tokens: out.Prompt + out.Answer}
 	for i, c := range out.Message.ToolCalls {
 		id := c.ID
 		if id == "" {

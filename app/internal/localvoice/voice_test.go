@@ -108,7 +108,7 @@ func TestListen(t *testing.T) {
 	}
 }
 
-// Letting go of push to talk in the middle of a sentence still gives its words; a room gives none.
+// Stopping in the middle of a sentence still gives its words; a room gives none.
 func TestLetGo(t *testing.T) {
 	dir := os.Getenv("SHALOM_VOICE_MODELS")
 	if runtime.GOOS != "darwin" || dir == "" {

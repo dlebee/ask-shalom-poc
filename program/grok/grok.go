@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
@@ -57,8 +58,8 @@ func (Program) SessionCommand(spec v1.ProgramSpec, name, id, prompt string) []st
 	return argv(spec, name, prompt, "--session-id", id)
 }
 
-func (Program) ResumeCommand(spec v1.ProgramSpec, name, id string) []string {
-	return argv(spec, name, "", "--resume", id)
+func (Program) ResumeCommand(spec v1.ProgramSpec, name, id, prompt string) []string {
+	return argv(spec, name, prompt, "--resume", id)
 }
 
 func argv(spec v1.ProgramSpec, _, prompt string, conversation ...string) []string {
@@ -144,6 +145,29 @@ func (Program) State(screen []string) (v1.SessionState, string) {
 	}
 	// Whether a turn has ended is told by the session service (it saw the session working).
 	return v1.SessionIdle, ""
+}
+
+// tokens is "19k / 256k", at the top right of the screen.
+var tokens = regexp.MustCompile(`(?:^|\s)(\d+(?:\.\d+)?)([kKmM]?) / (\d+(?:\.\d+)?)([kKmM]?)(?:\s|$)`)
+
+func (Program) ContextUse(screen []string, _ string) (used, max int) {
+	for _, l := range screen[:min(len(screen), 4)] {
+		if m := tokens.FindStringSubmatch(l); m != nil {
+			return count(m[1], m[2]), count(m[3], m[4])
+		}
+	}
+	return 0, 0
+}
+
+func count(n, unit string) int {
+	f, _ := strconv.ParseFloat(n, 64)
+	switch strings.ToLower(unit) {
+	case "k":
+		f *= 1e3
+	case "m":
+		f *= 1e6
+	}
+	return int(f)
 }
 
 type option struct{ key, text string }

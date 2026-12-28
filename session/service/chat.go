@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log"
-	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,6 +32,7 @@ type chatCache struct {
 	changed time.Time   // when it changed
 	ended   atomic.Bool // a turn just ended: read again now, not a cached half answer
 	msgs    []session.Message
+	used    atomic.Int64 // tokens in context, by the transcript
 }
 
 func (c *chatCache) stale(now time.Time) bool {
@@ -88,6 +88,8 @@ func (s *Service) Chat(ctx context.Context, name string) (session.Chat, error) {
 		c.read = time.Now()
 		if rc == 0 {
 			c.msgs = append([]session.Message{}, s.cfg.Program.ParseTranscript(out)...)
+			used, _ := s.cfg.Program.ContextUse(nil, out)
+			c.used.Store(int64(used))
 			for i := range c.msgs { // a record only grows, so its order makes stable ids
 				c.msgs[i].ID = fmt.Sprintf("m%d", i+1)
 			}
@@ -103,15 +105,7 @@ func (s *Service) runThere(ctx context.Context, argv []string) (int, string, err
 	if !s.cfg.OwnServer {
 		return s.cfg.Tmux.Shell(ctx, argv)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = s.cfg.Workdir
-	out, err := cmd.Output()
-	if _, ok := err.(*exec.ExitError); ok && ctx.Err() == nil {
-		return cmd.ProcessState.ExitCode(), string(out), nil
-	}
-	return 0, string(out), err
+	return runHere(ctx, s.cfg.Workdir, argv)
 }
 
 // newID is a random UUID (version 4).

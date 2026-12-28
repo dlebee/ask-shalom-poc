@@ -132,46 +132,42 @@ func TestCallApproves(t *testing.T) {
 	}
 }
 
-// Push to talk must not approve a question you hadn't seen when you started talking.
-func TestPushToTalkSession(t *testing.T) {
+// Click to talk gives you the words and sends nothing.
+func TestClickToTalk(t *testing.T) {
 	b, v, state := setup(t)
-	to := ref(t, b, "builder", "docs")
-	talk := func(text string) error {
-		if err := b.StartListening("ptt", to); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(50 * time.Millisecond)
-		v.hear("", false)
-		v.hear(text, true)
-		_, err := b.StopListening()
-		return err
-	}
-	if err := talk("open a pr for it"); err != nil {
+	if err := b.StartListening("dictate", ref(t, b, "builder", "docs")); err != nil {
 		t.Fatal(err)
 	}
-	for range 100 {
-		if state("builder", "docs") == "needs-you" {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
+	v.hear("Open a", false)
+	v.hear("Open a PR.", true)
+	v.hear("Thanks", false)
+	got, err := b.StopListening()
+	if err != nil || got != "Open a PR. Thanks" || state("builder", "docs") != "idle" {
+		t.Fatalf("%q %v %s", got, err, state("builder", "docs"))
 	}
-	if err := talk("Hmm, maybe."); err == nil || state("builder", "docs") != "needs-you" {
-		t.Fatalf("unclear answer: %v, %s", err, state("builder", "docs"))
+}
+
+// Words must never reach a session's approval menu.
+func TestSendDirectNotIntoMenu(t *testing.T) {
+	b, _, state := setup(t)
+	to := *ref(t, b, "reviewer", "pr-12")
+	if state("reviewer", "pr-12") != "needs-you" {
+		t.Skip("the demo session isn't waiting")
 	}
-	if err := talk("No."); err != nil || state("builder", "docs") == "needs-you" {
-		t.Fatalf("no: %v, %s", err, state("builder", "docs"))
+	if err := b.SendDirect(to, "1 more thing"); err == nil || state("reviewer", "pr-12") != "needs-you" {
+		t.Fatalf("%v %s", err, state("reviewer", "pr-12"))
 	}
-	if len(v.spoken) != 0 {
-		t.Fatalf("push to talk spoke %q", v.spoken)
+	if _, err := b.SendToAgent(to, "1 more thing"); err == nil {
+		t.Fatal("SendToAgent got through")
 	}
 }
 
 func TestDropSendsNothing(t *testing.T) {
 	b, v, state := setup(t)
-	_ = b.StartListening("ptt", ref(t, b, "builder", "docs"))
+	_ = b.StartListening("dictate", ref(t, b, "builder", "docs"))
 	v.hear("delete everything", true)
 	b.StopVoice()
-	if e, err := b.StopListening(); e != nil || err != nil || state("builder", "docs") != "idle" {
+	if e, err := b.StopListening(); e != "" || err != nil || state("builder", "docs") != "idle" {
 		t.Fatalf("%v %v %s", e, err, state("builder", "docs"))
 	}
 }

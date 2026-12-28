@@ -5,20 +5,18 @@ import { Empty } from './screens/Empty'
 import { SettingsScreen } from './screens/Settings'
 import { MainScreen } from './screens/Main'
 import { CreateAgent } from './screens/CreateAgent'
-import { Talk } from './screens/Talk'
+import { CallBar, Voice } from './screens/Composer'
 
 export type Route = 'empty' | 'targets' | 'voice' | 'main'
 
 // A start route can come from the URL (ASKSHALOM_START), e.g. "?theme=dark#/settings/voice".
-function routeFromHash(): { route?: Route; create?: boolean; talk?: 'ptt' | 'call' } {
+function routeFromHash(): { route?: Route; create?: boolean } {
   const h = location.hash.replace(/^#\/?/, '')
   switch (h) {
     case 'settings/targets': return { route: 'targets' }
     case 'settings/voice': return { route: 'voice' }
     case 'main': return { route: 'main' }
     case 'create': return { route: 'main', create: true }
-    case 'talk': return { route: 'main', talk: 'ptt' }
-    case 'call': return { route: 'main', talk: 'call' }
   }
   return {}
 }
@@ -52,7 +50,6 @@ export function App() {
       const start = routeFromHash()
       setRoute(start.route ?? (i.firstRun ? 'empty' : 'main'))
       if (start.create) setCreateOpen(true)
-      if (start.talk) setTimeout(() => Backend.StartListening(start.talk!, null), 600)
     })
     Backend.Agents().then((a) => setAgents(a ?? []))
     const offs = [
@@ -77,6 +74,7 @@ export function App() {
   }
 
   return (
+    <Voice.Provider value={voice}>
     <div class="window">
       {route === 'empty' && <Empty mode={info.mode} onSetup={() => setRoute('targets')} />}
       {(route === 'targets' || route === 'voice') && (
@@ -102,7 +100,8 @@ export function App() {
           onCreated={() => { setCreateOpen(false); Backend.Agents().then((a) => setAgents(a ?? [])) }}
         />
       )}
-      {voice.mode && <Talk voice={voice} info={info} agents={agents} />}
+      {voice.mode === 'call' && route !== 'main' && <div class="call-float"><CallBar voice={voice} /></div>}
     </div>
+    </Voice.Provider>
   )
 }

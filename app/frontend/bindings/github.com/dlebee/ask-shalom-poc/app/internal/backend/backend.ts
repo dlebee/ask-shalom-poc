@@ -7,6 +7,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as session$0 from "../../../session/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as target$0 from "../../../target/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -129,10 +132,19 @@ export function Send(text: string): $CancellablePromise<$models.ChatEntry[] | nu
 }
 
 /**
- * SendDirect skips Shalom: your words go straight to one session (the agent view in the sidebar).
+ * SendDirect skips Shalom: your words go straight to one session. Not while it asks for approval: its
+ * menu would take the first letter or digit as a choice.
  */
 export function SendDirect(p: $models.PaneRef, text: string): $CancellablePromise<void> {
     return $Call.ByID(1108653419, p, text);
+}
+
+/**
+ * SendToAgent sends to the session of an agent that fits (pick), else its newest, else a new one, and
+ * says which.
+ */
+export function SendToAgent(p: $models.PaneRef, text: string): $CancellablePromise<$models.PaneRef> {
+    return $Call.ByID(1903738052, p, text);
 }
 
 export function SetFocus(p: $models.PaneRef): $CancellablePromise<void> {
@@ -148,6 +160,13 @@ export function SetVoice(v: $models.VoiceSettings): $CancellablePromise<$models.
 }
 
 /**
+ * ShalomContext is how full Shalom's own model's context was in the last turn, and how much fits.
+ */
+export function ShalomContext(): $CancellablePromise<session$0.Context> {
+    return $Call.ByID(3878496017);
+}
+
+/**
  * SignIn signs in to the agent's program on this Mac, in the browser, and gives the login to the
  * target as the agent's secret. Progress goes out as events; one sign-in runs at a time.
  */
@@ -156,9 +175,10 @@ export function SignIn(p: $models.PaneRef): $CancellablePromise<void> {
 }
 
 /**
- * StartListening starts push to talk ("ptt": until StopListening) or a live call ("call": every
- * finished sentence is sent and its answer spoken, until StopVoice). to is who hears it: nil is
- * Shalom, a session gets your words straight, an agent without a session picks the one that fits.
+ * StartListening starts click to talk ("dictate": your words fill the message box, until StopListening) or
+ * a live call ("call": every finished sentence is sent and its answer spoken, until StopVoice). to is
+ * who you're talking to: nil is Shalom, a session gets your words straight, an agent without a session
+ * picks the one that fits.
  */
 export function StartListening(mode: string, to: $models.PaneRef | null): $CancellablePromise<void> {
     return $Call.ByID(2762148421, mode, to);
@@ -169,10 +189,9 @@ export function StartSession(p: $models.PaneRef, prompt: string): $CancellablePr
 }
 
 /**
- * StopListening ends listening. In push to talk, what you said is sent. Messages to Shalom return
- * their chat entries, which are emitted too.
+ * StopListening ends click to talk and returns what you said. Nothing is sent: that is yours to do.
  */
-export function StopListening(): $CancellablePromise<$models.ChatEntry[] | null> {
+export function StopListening(): $CancellablePromise<string> {
     return $Call.ByID(567132545);
 }
 
@@ -189,6 +208,13 @@ export function StopVoice(): $CancellablePromise<void> {
 
 export function Targets(): $CancellablePromise<$models.TargetView[] | null> {
     return $Call.ByID(3763900730);
+}
+
+/**
+ * TypeInTerminal types into a session as it is, for someone looking at its terminal.
+ */
+export function TypeInTerminal(p: $models.PaneRef, text: string): $CancellablePromise<void> {
+    return $Call.ByID(2927568799, p, text);
 }
 
 export function VoiceSetup(): $CancellablePromise<$models.VoiceSetup> {

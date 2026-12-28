@@ -58,8 +58,8 @@ func (Program) SessionCommand(spec v1.ProgramSpec, name, id, prompt string) []st
 	return command(spec, name, prompt, "--session-id", id)
 }
 
-func (Program) ResumeCommand(spec v1.ProgramSpec, name, id string) []string {
-	return command(spec, name, "", "--resume", id)
+func (Program) ResumeCommand(spec v1.ProgramSpec, name, id, prompt string) []string {
+	return command(spec, name, prompt, "--resume", id)
 }
 
 func command(spec v1.ProgramSpec, name, prompt string, conversation ...string) []string {

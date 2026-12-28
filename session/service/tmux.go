@@ -70,7 +70,7 @@ type tmuxSession struct {
 	DeadStatus int
 }
 
-const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}"
+const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}\t#{@ask_shalom_started}"
 
 // List returns the sessions this service started (marked @ask_shalom).
 func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
@@ -84,26 +84,29 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 	var res []tmuxSession
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) < 7 || f[2] != "1" {
+		if len(f) < 8 || f[2] != "1" {
 			continue
 		}
 		created, _ := strconv.ParseInt(f[1], 10, 64)
+		if first, err := strconv.ParseInt(f[7], 10, 64); err == nil { // before a restart brought it back
+			created = first
+		}
 		st, _ := strconv.Atoi(f[5])
 		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st, ID: f[6]})
 	}
 	return res, nil
 }
 
-// New starts a session running command (a shell string), in dir, with env.
-func (t Tmux) New(ctx context.Context, name, id, dir, title, command string, env map[string]string) error {
+// New starts a session running command (a shell string) in dir.
+func (t Tmux) New(ctx context.Context, s tmuxSession, dir, command string) error {
+	name := s.Name
 	args := []string{"new-session", "-d", "-s", name, "-x", "140", "-y", "45", "-c", dir}
-	for k, v := range env {
-		args = append(args, "-e", k+"="+v)
-	}
+	args = append(args, "-e", "SHALOM_SESSION="+name)
 	// remain-on-exit is set server-wide (serverOptions), so a finished program's pane stays readable.
 	args = append(args, command, ";", "set-option", "-t", "="+name+":", "@ask_shalom", "1",
-		";", "set-option", "-t", "="+name+":", "@ask_shalom_title", title,
-		";", "set-option", "-t", "="+name+":", "@ask_shalom_id", id)
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_title", s.Title,
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_id", s.ID,
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_started", strconv.FormatInt(s.Created.Unix(), 10))
 	_, err := t.run(ctx, args...)
 	return err
 }

@@ -19,6 +19,11 @@ export const Agents = "agents";
 export const Chat = "chat";
 
 /**
+ * Name of the custom event "context".
+ */
+export const Context = "context";
+
+/**
  * Name of the custom event "focus".
  */
 export const Focus = "focus";

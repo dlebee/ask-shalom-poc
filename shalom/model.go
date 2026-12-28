@@ -17,6 +17,8 @@ type Message struct {
 	Content    string     `json:"content"`
 	ToolCalls  []ToolCall `json:"toolCalls,omitempty"`
 	ToolCallID string     `json:"toolCallId,omitempty"`
+	// Tokens is what the model had in its context for this answer, the answer included; 0: not told.
+	Tokens int `json:"-"`
 }
 
 type ToolCall struct {

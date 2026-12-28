@@ -6,7 +6,7 @@ export function ModeBadge({ mode }: { mode: string }) {
 }
 
 export const stateLabel: Record<string, string> = {
-  running: 'running', idle: 'waiting', 'needs-you': 'needs you', done: 'done', failed: 'failed',
+  running: 'running', idle: 'ready', 'needs-you': 'needs you', done: 'ready', failed: 'failed',
 }
 
 export function StateText({ state }: { state: string }) {
@@ -37,4 +37,19 @@ export function errText(e: unknown): string {
   if (e instanceof Error) return e.message
   if (typeof e === 'object' && e && 'message' in e) return String((e as { message: unknown }).message)
   return String(e)
+}
+
+const short = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
+
+// How full a model's context is. It turns amber when little is left.
+export function ContextMeter({ context }: { context?: { used: number; max?: number } | null }) {
+  if (!context || (!context.used && !context.max)) return null
+  const { used, max } = context
+  const part = max ? Math.min(1, used / max) : 0
+  return (
+    <span class="ctx" title={max ? `Context: ${used.toLocaleString()} of ${max.toLocaleString()} tokens (${Math.round(part * 100)}%)` : `Context: ${used.toLocaleString()} tokens`}>
+      {!!max && <span class="ctx-bar" aria-hidden="true"><span class={part > .8 ? 'full' : ''} style={{ width: `${Math.max(3, part * 100)}%` }} /></span>}
+      <span>{short(used)}{max ? ` / ${short(max)}` : ''} context</span>
+    </span>
+  )
 }

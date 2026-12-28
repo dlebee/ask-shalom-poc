@@ -95,6 +95,8 @@ export interface ConfigFile {
  * Conversation is one session as a chat: what was said, what it's doing and what it asks.
  */
 export interface Conversation {
+    "context"?: session$0.Context | null;
+
     /**
      * false: only its terminal can be shown
      */
@@ -171,6 +173,7 @@ export interface Route {
  * SessionCard is one session in the agent overview: what it's doing and the end of its screen.
  */
 export interface SessionCard {
+    "context"?: session$0.Context | null;
     "name": string;
     "state": string;
     "title"?: string;
@@ -194,6 +197,7 @@ export interface SessionCard {
 }
 
 export interface SessionView {
+    "context"?: session$0.Context | null;
     "name": string;
     "state": string;
     "title"?: string;
@@ -258,11 +262,11 @@ export interface VoiceSettings {
 export type VoiceSetup = shalom$0.VoiceSetup;
 
 /**
- * VoiceState is what the talk overlay shows.
+ * VoiceState is what the message box and the call bar show.
  */
 export interface VoiceState {
     /**
-     * "", ptt, call
+     * "", dictate, call
      */
     "mode": string;
 

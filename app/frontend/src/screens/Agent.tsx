@@ -4,18 +4,19 @@ import { Backend } from '../api'
 import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard } from '../api'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
-import { StateText, ago, errText, stateLabel } from './common'
-import { VoiceButtons } from './VoiceButtons'
+import { ContextMeter, StateText, ago, errText, stateLabel } from './common'
+import { Composer } from './Composer'
 
 const order = ['needs-you', 'failed', 'running', 'idle', 'done']
 const rank = (s: string) => { const i = order.indexOf(s); return i < 0 ? order.length : i }
 
 function summary(cards: SessionCard[]): string {
-  return order
-    .map((st) => ({ st, n: cards.filter((c) => c.state === st).length }))
-    .filter((x) => x.n > 0)
-    .map((x) => `${x.n} ${x.st === 'needs-you' && x.n > 1 ? 'need you' : stateLabel[x.st]}`)
-    .join(' · ')
+  const n = new Map<string, number>()
+  for (const c of [...cards].sort((a, b) => rank(a.state) - rank(b.state))) {
+    const l = stateLabel[c.state] ?? c.state
+    n.set(l, (n.get(l) ?? 0) + 1)
+  }
+  return [...n].map(([l, k]) => `${k} ${l === 'needs you' && k > 1 ? 'need you' : l}`).join(' · ')
 }
 
 export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: AgentView; onOpen: (p: PaneRef) => void }) {
@@ -23,6 +24,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
   const [view, setView] = useState<AgentOverview | null>(null)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
+  const [text, setText] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -46,6 +48,13 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
     } catch (e) { setError(errText(e)) }
   }
 
+  // It goes to the session that fits, and that session opens.
+  const send = async (t: string) => {
+    setError('')
+    setText('')
+    try { onOpen(await Backend.SendToAgent(ref, t)) } catch (e) { setError(errText(e)); setText(t) }
+  }
+
   const cards = [...(view?.sessions ?? [])].sort((a, b) =>
     rank(a.state) - rank(b.state) || (b.started ?? '').localeCompare(a.started ?? ''))
   const ready = agent.phase === 'Ready'
@@ -60,7 +69,6 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
         {ready && (
           <div class="agent-actions">
             {!adding && <button class="btn btn-outline" onClick={() => setAdding(true)}>New session</button>}
-            <VoiceButtons info={info} to={ref} />
           </div>
         )}
       </div>
@@ -82,6 +90,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
               <span class="session-sub">
                 {c.title && c.title !== c.name && <span class="session-title">{c.title}</span>}
                 {c.started && <span>started {ago(c.started, Date.now())}</span>}
+                <ContextMeter context={c.context} />
               </span>
               {c.said ? <div class="session-said"><Markdown text={c.said} /></div> : <span class="session-preview">
                 {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}
@@ -99,6 +108,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
           </article>
         ))}
       </div>
+      {ready && <Composer info={info} to={ref} placeholder={`Message ${agent.name}`} text={text} setText={setText} onSend={send} />}
     </section>
   )
 }

@@ -20,6 +20,8 @@ Rules:
 - Work request: call send_to_session with the agent whose role fits and the user's words as "text", unchanged (drop only "ask X to"/"tell X" framing).
 - Session: the one the user names; else "main" if the agent has it; else the agent's only session. If you still cannot tell, ask.
 - Status or "what is X doing": read_panes (agent empty for everyone), or read_output for one session's details.
+- A session never ends by itself. "ready" means it has given its last answer and waits for more; "running" means it is working; "failed" means its program broke, and a new message starts it again.
+- "Why is X done/ready/stopped": call session_status, then say in your own words what it did last and that it is ready for more.
 - A session in state needs-you: answer only when the user clearly says yes/approve or no/decline.
 - New agent or delete agent: only when the user asks for it by name.
 - If no agent clearly fits, or two fit equally, ask one short question instead of guessing.
@@ -59,7 +61,8 @@ type Reply struct {
 	Routing time.Duration `json:"routing"`
 	Total   time.Duration `json:"total"`
 	// Prep: building the prompt (agent list from the targets, memory).
-	Prep time.Duration `json:"prep"`
+	Prep   time.Duration `json:"prep"`
+	Tokens int           `json:"tokens,omitempty"` // the most the model had in its context during the turn
 }
 
 // agentsNote is the live agent list. It goes after the conversation, right before the new user
@@ -74,7 +77,7 @@ func (r *Router) agentsNote(ctx context.Context) string {
 	for _, a := range rows {
 		var ss []string
 		for _, s := range a.Sessions {
-			x := s.Name + " (" + string(s.State)
+			x := s.Name + " (" + tools.StateWord(string(s.State))
 			if t := a.Titles[s.Name]; t != "" {
 				x += ", \"" + t + "\""
 			}
@@ -118,6 +121,7 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 		if err != nil {
 			return rep, fmt.Errorf("model %s: %w", r.Model.Name(), err)
 		}
+		rep.Tokens = max(rep.Tokens, m.Tokens)
 		if len(m.ToolCalls) == 0 {
 			rep.Steps = append(rep.Steps, Step{ModelTime: mt})
 			rep.Text = m.Content
