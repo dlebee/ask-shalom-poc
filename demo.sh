@@ -64,14 +64,14 @@ shalom() {
 }
 
 step "add target personal (kevaso)"  "$S" targets add personal --platform kevaso --config "$KEVASO_CONFIG" --context "$KEVASO_CONTEXT"
-step "add target kind (kubernetes)"  "$S" targets add kind --platform kubernetes --config "${KUBECONFIG:-$HOME/.kube/config}" --context "$KUBE_CONTEXT"
+step "add target local-k8s (kubernetes)"  "$S" targets add local-k8s --platform kubernetes --config "${KUBECONFIG:-$HOME/.kube/config}" --context "$KUBE_CONTEXT"
 step "install on personal"           "$S" targets install personal
-step "install on kind"               "$S" targets install kind
+step "install on local-k8s"          "$S" targets install local-k8s
 
 step "shalom: create claude agent on personal" shalom "Create a new agent named builder, program claude, on target personal in namespace $KEVASO_NS, role: writes code."
-step "shalom: create cursor agent on kind"     shalom "Create a new agent named reviewer, program cursor, on target kind in namespace $KUBE_NS, role: reviews code."
+step "shalom: create cursor agent on local-k8s"     shalom "Create a new agent named reviewer, program cursor, on target local-k8s in namespace $KUBE_NS, role: reviews code."
 step "builder Ready (Kevaso VM + Claude Code install)" "$S" agents wait builder
-step "reviewer Ready (kind pod)"                       "$S" agents wait reviewer
+step "reviewer Ready (local-k8s pod)"                       "$S" agents wait reviewer
 
 for a in builder reviewer; do
   step "shalom: start session on $a" shalom "Start a new session named main on agent $a."
