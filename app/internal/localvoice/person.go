@@ -20,13 +20,15 @@ import (
 // How alike is alike enough. Taught close to the microphone and heard later across a room, he is 0.4 to
 // himself, seldom under 0.28; a woman or a child stays under 0.22 (TestLaterVoice). Some men reach 0.4.
 const (
-	likeHim  = 0.28
-	likeSure = 0.42 // below this a sentence is in doubt: it passes, but approves nothing by itself
-	likeMore = 0.50 // from here on it also teaches how he sounds now
-	likeSame = 0.50 // the parts of the lesson, to each other
-	shortLen = Rate * 12 / 10
-	moreLen  = 2 * Rate
-	mostMore = 6
+	likeHim       = 0.28
+	likeSure      = 0.42 // below this a sentence is in doubt: it passes, but approves nothing by itself
+	roomLess      = 0.04 // the made-up rooms are a little like everybody
+	roomLessShort = 0.10
+	likeMore      = 0.50 // from here on it also teaches how he sounds now
+	likeSame      = 0.50 // the parts of the lesson, to each other
+	shortLen      = Rate * 12 / 10
+	moreLen       = 2 * Rate
+	mostMore      = 6
 
 	learnLen = 20 * Rate
 	pullLen  = 8 * Rate // what the second model takes at a time
@@ -37,6 +39,8 @@ type voicePrint struct {
 	Match []float32 `json:"match"`
 	Pull  []float32 `json:"pull"`
 	Made  time.Time `json:"made"`
+	// Rooms is the lesson as it would sound elsewhere.
+	Rooms [][]float32 `json:"rooms,omitempty"`
 	// More is how he sounded since, in sentences that were clearly his by Match: another room, another mood.
 	More [][]float32 `json:"more,omitempty"`
 }
@@ -158,11 +162,20 @@ func (p *person) like(v *voicePrint, x []float32) float64 {
 	if err != nil {
 		return -1
 	}
-	return v.like(e)
+	less := roomLess
+	if len(x) <= pieceLen { // a short piece says less: the rooms count for less too
+		less = roomLessShort
+	}
+	return v.likeIn(e, less)
 }
 
-func (v *voicePrint) like(e []float32) float64 {
+func (v *voicePrint) like(e []float32) float64 { return v.likeIn(e, roomLess) }
+
+func (v *voicePrint) likeIn(e []float32, less float64) float64 {
 	l := dot(v.Match, e)
+	for _, m := range v.Rooms {
+		l = max(l, dot(m, e)-less)
+	}
 	for _, m := range v.More {
 		l = max(l, dot(m, e))
 	}
@@ -399,5 +412,13 @@ func (p *person) learnFrom(heard []float32) error {
 	if err != nil {
 		return err
 	}
-	return p.save(&voicePrint{Match: all, Pull: pull, Made: time.Now().UTC()})
+	v := &voicePrint{Match: all, Pull: pull, Made: time.Now().UTC()}
+	for _, x := range elsewhere(heard) {
+		e, err := p.embed(x)
+		if err != nil {
+			return err
+		}
+		v.Rooms = append(v.Rooms, e)
+	}
+	return p.save(v)
 }

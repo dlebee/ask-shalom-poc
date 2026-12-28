@@ -2,7 +2,6 @@ package localvoice
 
 import (
 	"fmt"
-	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -45,58 +44,6 @@ func clips(t *testing.T, dir string, who int, texts []string) (out [][]float32) 
 	return out
 }
 
-// stretch reads x at step times the speed: its pitch and pace go up with it.
-func stretch(x []float32, step float64) []float32 {
-	out := make([]float32, int(float64(len(x)-1)/step))
-	for i := range out {
-		at := float64(i) * step
-		j := int(at)
-		w := float32(at - float64(j))
-		out[i] = x[j]*(1-w) + x[j+1]*w
-	}
-	return out
-}
-
-// room is x heard from across a room: echo, dull highs, some noise.
-func room(x []float32, rng *rand.Rand, snr float64) []float32 {
-	h := make([]float32, Rate*45/100)
-	for i := rng.Intn(24); i < len(h); i += 1 + rng.Intn(23) { // one echo in twelve, to be quick
-		h[i] = float32(rng.NormFloat64() * math.Exp(-6.9*float64(i)/float64(len(h))) * 0.035 * math.Sqrt(12))
-	}
-	h[0] = 1
-	var at []int
-	for i, a := range h {
-		if a != 0 {
-			at = append(at, i)
-		}
-	}
-	out := make([]float32, len(x))
-	for i, a := range x {
-		if a == 0 {
-			continue
-		}
-		for _, j := range at {
-			if i+j < len(out) {
-				out[i+j] += a * h[j]
-			}
-		}
-	}
-	low := float32(0)
-	for i := range out {
-		low += 0.62 * (out[i] - low)
-		out[i] = low
-	}
-	n := make([]float32, len(out))
-	for i := range n {
-		n[i] = float32(rng.NormFloat64())
-	}
-	n = level(n, out, -snr)
-	for i := range out {
-		out[i] += n[i]
-	}
-	return out
-}
-
 func TestLaterVoice(t *testing.T) {
 	models, dir := os.Getenv("ASKSHALOM_VOICE_MODELS"), os.Getenv("ASKSHALOM_VOICE_CLIPS")
 	if models == "" || dir == "" {
@@ -125,6 +72,9 @@ func TestLaterVoice(t *testing.T) {
 	}
 	p := &person{dir: home}
 	for _, w := range ways {
+		if only := os.Getenv("ONLY"); only != "" && only != w.name {
+			continue
+		}
 		rng := rand.New(rand.NewSource(1))
 		var him, cut, wrong, mixed, mixes int
 		var likes []float64
