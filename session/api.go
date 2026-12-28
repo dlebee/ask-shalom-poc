@@ -29,6 +29,14 @@ const (
 // IP; Kevaso: the silo's boot port, open to the controller silo only).
 const StatusPort = 7719
 
+// The login: LoginDir is where a target mounts it, read-only (Kubernetes: the Secret
+// "<agent>-login"). The other two are under the program's home.
+const (
+	LoginDir  = "/run/ask-shalom-login"
+	LoginEnv  = ".config/ask-shalom/login.env"
+	LoginMark = ".config/ask-shalom/login.sha256"
+)
+
 type Session struct {
 	Name    string    `json:"name"`
 	State   string    `json:"state"` // api/v1 SessionState values

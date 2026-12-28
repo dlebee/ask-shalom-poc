@@ -23,6 +23,7 @@ const (
 	EventChat       = "chat"       // ChatEntry, when Shalom says something on its own
 	EventFocus      = "focus"      // PaneRef, the live pane changed session
 	EventTranscript = "transcript" // Transcript
+	EventSignIn     = "sign-in"    // SignInState
 	EventVoice      = "voice"      // VoiceState
 )
 
@@ -31,6 +32,7 @@ func init() {
 	application.RegisterEvent[ChatEntry](EventChat)
 	application.RegisterEvent[PaneRef](EventFocus)
 	application.RegisterEvent[Transcript](EventTranscript)
+	application.RegisterEvent[SignInState](EventSignIn)
 	application.RegisterEvent[VoiceState](EventVoice)
 }
 
@@ -47,6 +49,7 @@ type Backend struct {
 	voice  voiceRun
 	emit   func(name string, data any)
 	cancel context.CancelFunc
+	signIn context.CancelFunc // the sign-in under way (signin.go)
 
 	rt    *router.Router // Shalom over the current targets (assistant.go)
 	rtKey string

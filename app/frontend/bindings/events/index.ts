@@ -24,6 +24,11 @@ export const Chat = "chat";
 export const Focus = "focus";
 
 /**
+ * Name of the custom event "sign-in".
+ */
+export const SignIn = "sign-in";
+
+/**
  * Name of the custom event "transcript".
  */
 export const Transcript = "transcript";

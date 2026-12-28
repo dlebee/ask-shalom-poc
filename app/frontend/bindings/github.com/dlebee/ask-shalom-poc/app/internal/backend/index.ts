@@ -22,6 +22,7 @@ export type {
     SessionCard,
     SessionView,
     Settings,
+    SignInState,
     TargetView,
     Transcript,
     VoiceSettings,

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { AgentOverview, AgentView, PaneRef, SessionCard } from '../api'
+import { SignInCard } from './SignIn'
 import { StateText, ago, errText, stateLabel } from './common'
 
 const order = ['needs-you', 'failed', 'running', 'idle', 'done']
@@ -56,6 +57,7 @@ export function AgentScreen({ agent, onOpen }: { agent: AgentView; onOpen: (p: P
         </div>
         {ready && !adding && <button class="btn btn-outline" onClick={() => setAdding(true)}>New session</button>}
       </div>
+      {ready && <SignInCard agent={agent} />}
       {adding && <NewSession agentRef={ref} onCancel={() => setAdding(false)} onStarted={onOpen} />}
       {error && <p class="form-error" role="alert">{error}</p>}
       {view?.error && ready && <p class="form-error" role="alert">Can't read its sessions: {view.error}</p>}
@@ -78,7 +80,7 @@ export function AgentScreen({ agent, onOpen }: { agent: AgentView; onOpen: (p: P
                 {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}
               </span>
             </button>
-            {c.state === 'needs-you' && (
+            {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (
               <div class="session-ask">
                 <span>{c.ask || 'It is waiting for your answer.'}</span>
                 <div class="ask-actions">

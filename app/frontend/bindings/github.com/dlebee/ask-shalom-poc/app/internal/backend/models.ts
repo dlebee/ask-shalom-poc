@@ -25,6 +25,11 @@ export interface AgentView {
     "phase": string;
     "host"?: string;
     "message"?: string;
+
+    /**
+     * valid, missing, expired, unknown
+     */
+    "login"?: string;
     "sessions": SessionView[] | null;
     "error"?: string;
 }
@@ -181,6 +186,21 @@ export interface Settings {
      */
     "theme": string;
     "voice": VoiceSettings;
+}
+
+/**
+ * SignInState is where one agent's sign-in stands.
+ */
+export interface SignInState {
+    "target": string;
+    "namespace": string;
+    "agent": string;
+
+    /**
+     * signin's phases; "" when cancelled
+     */
+    "phase": string;
+    "error"?: string;
 }
 
 export interface TargetView {

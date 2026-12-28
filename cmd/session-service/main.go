@@ -75,6 +75,7 @@ func serve(ctx context.Context, tm service.Tmux) error {
 	switch mode {
 	case "kevaso":
 		cfg.OwnServer, cfg.Panes = true, service.NewKevasoFromEnv()
+		go service.KeepLogin(ctx, tm, session.LoginDir, prog.Login())
 	case "sidecar":
 		cfg.OwnServer = false
 	case "local":
@@ -109,6 +110,9 @@ func serve(ctx context.Context, tm service.Tmux) error {
 func keeper(ctx context.Context, tm service.Tmux) error {
 	if err := os.MkdirAll(env("ASK_SHALOM_WORKDIR", os.Getenv("HOME")+"/work"), 0o755); err != nil {
 		return err
+	}
+	if p, ok := program.Get(os.Getenv("ASK_SHALOM_PROGRAM")); ok {
+		go service.KeepLogin(ctx, tm, session.LoginDir, p.Login())
 	}
 	for {
 		if err := tm.EnsureServer(ctx); err != nil {

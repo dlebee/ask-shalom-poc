@@ -50,6 +50,10 @@ type Target interface {
 	CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) // refuses v1.SystemNamespace
 	DeleteAgent(ctx context.Context, ref AgentRef) error           // and its workload
 
+	// SetLogin saves a login the owner made in the app as a secret that belongs to the agent, and
+	// the platform hands it to the agent. key is program.LoginDelivery.Key.
+	SetLogin(ctx context.Context, ref AgentRef, key string, login []byte) error
+
 	// Sessions reaches the agent's session service through the platform.
 	Sessions(ctx context.Context, ref AgentRef) (SessionClient, error)
 }

@@ -5,6 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
+	github.com/creack/pty v1.1.24
 	github.com/dlebee/ask-shalom-poc v0.0.0
 	github.com/wailsapp/wails/v3 v3.2.0
 	gopkg.in/yaml.v3 v3.0.1

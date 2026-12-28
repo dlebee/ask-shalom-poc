@@ -43,6 +43,9 @@ const (
 	tmuxPath   = "/run/ask-shalom"
 	tmuxSocket = tmuxPath + "/tmux.sock"
 
+	// The login the owner made in the app, mounted for the keeper to place (session.LoginDir).
+	loginVolume = "login"
+
 	// Secrets are mounted on the sidecar only, never on the agent (experiment E022).
 	secretsPath = "/run/secrets/askshalom"
 )
@@ -99,7 +102,10 @@ func statefulSet(a *k8sapi.Agent, img Images) (*appsv1.StatefulSet, error) {
 					NodeSelector:   nodeSelector(a.Spec.Placement),
 					InitContainers: inits,
 					Containers:     []corev1.Container{agent, sidecar},
-					Volumes:        append(secretVolumes(a), corev1.Volume{Name: tmuxVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}),
+					Volumes: append(secretVolumes(a),
+						corev1.Volume{Name: tmuxVolume, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+						// Optional, so signing in later needs no new pod.
+						corev1.Volume{Name: loginVolume, VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: v1.LoginSecret(a.Name), Optional: ptr.To(true)}}}),
 				},
 			},
 		},
@@ -140,6 +146,7 @@ func agentContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) {
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: workspaceVolume, MountPath: workspacePath},
 			{Name: tmuxVolume, MountPath: tmuxPath},
+			{Name: loginVolume, MountPath: session.LoginDir, ReadOnly: true},
 		},
 	}
 	if p, ok := program.Get(a.Spec.Program.Kind); ok {

@@ -40,6 +40,8 @@ func (Program) RemoteControl(v1.ProgramSpec, string, []string) ([]string, string
 	return nil, "", errors.New("not supported by the stand-in")
 }
 
+func (Program) Login() program.LoginDelivery { return program.LoginDelivery{} }
+
 func (Program) Answer(_ []string, approve bool) (string, error) {
 	if approve {
 		return "y Enter", nil

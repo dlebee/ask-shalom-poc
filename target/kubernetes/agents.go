@@ -3,9 +3,13 @@ package kubernetes
 import (
 	"context"
 	"fmt"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/internal/k8sapi"
@@ -53,6 +57,35 @@ func (t *Target) DeleteAgent(ctx context.Context, ref target.AgentRef) error {
 	a := &k8sapi.Agent{}
 	a.Namespace, a.Name = ref.Namespace, ref.Name
 	return client.IgnoreNotFound(t.client.Delete(ctx, a, client.PropagationPolicy("Background")))
+}
+
+// SetLogin keeps the login in the Secret "<agent>-login", owned by the Agent, so it goes with it.
+func (t *Target) SetLogin(ctx context.Context, ref target.AgentRef, key string, login []byte) error {
+	if err := agentNamespace(ref.Namespace); err != nil {
+		return err
+	}
+	a := &k8sapi.Agent{}
+	if err := t.client.Get(ctx, types.NamespacedName{Namespace: ref.Namespace, Name: ref.Name}, a); err != nil {
+		return err
+	}
+	s := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ref.Namespace, Name: v1.LoginSecret(ref.Name)}}
+	if _, err := controllerutil.CreateOrUpdate(ctx, t.client, s, func() error {
+		if s.UID != "" && s.Labels[v1.LabelAgent] != ref.Name {
+			return fmt.Errorf("secret %s exists and isn't Ask Shalom's", s.Name)
+		}
+		s.Labels = map[string]string{v1.LabelAgent: ref.Name}
+		s.Type = corev1.SecretTypeOpaque
+		s.Data = map[string][]byte{key: login}
+		return controllerutil.SetOwnerReference(a, s, t.client.Scheme())
+	}); err != nil {
+		return err
+	}
+	// A changed pod makes the kubelet look at its volumes now rather than within a minute or so. Only
+	// a nudge: without it the login still arrives.
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: ref.Namespace, Name: ref.Name + "-0"}}
+	patch := fmt.Sprintf(`{"metadata":{"annotations":{"askshalom.ai/login-at":%q}}}`, time.Now().UTC().Format(time.RFC3339Nano))
+	_ = t.client.Patch(ctx, pod, client.RawPatch(types.MergePatchType, []byte(patch)))
+	return nil
 }
 
 func agentNamespace(ns string) error {

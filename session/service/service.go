@@ -44,6 +44,7 @@ type Service struct {
 	panes  []session.Pane
 	login  string
 	loginT time.Time
+	loginM string // loginMark when the waiting sessions were last restarted
 }
 
 // tracked is what the service remembers of a session between screen reads: only enough to tell a
@@ -127,7 +128,7 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 		title = req.Name
 	}
 	env := map[string]string{"SHALOM_SESSION": req.Name}
-	if err := s.cfg.Tmux.New(ctx, req.Name, s.cfg.Workdir, title, Quote(cmd), env); err != nil {
+	if err := s.cfg.Tmux.New(ctx, req.Name, s.cfg.Workdir, title, withLogin(Quote(cmd)), env); err != nil {
 		return session.Session{}, err
 	}
 	s.mu.Lock()
@@ -297,29 +298,67 @@ func (s *Service) Stop(ctx context.Context, name string) error {
 func (s *Service) Health(ctx context.Context) session.Health {
 	h := session.Health{OK: s.cfg.Tmux.Running(ctx), Program: s.cfg.Program.Kind()}
 	s.mu.Lock()
-	stale := time.Since(s.loginT) > time.Minute
+	every := time.Minute
+	if s.login != "valid" || s.askingLogin() { // a login made in the app can land any moment
+		every = 5 * time.Second
+	}
+	stale := time.Since(s.loginT) > every
 	s.mu.Unlock()
 	if stale && h.OK {
 		state := "unknown"
 		if rc, err := s.loginCheck(ctx); err == nil {
 			state = map[bool]string{true: "valid", false: "missing"}[rc == 0]
 		}
+		mark := s.cfg.Tmux.Mark(ctx, loginMark)
 		s.mu.Lock()
+		arrived := state == "valid" && mark != "" && mark != s.loginM
+		if arrived {
+			s.loginM = mark
+		}
 		s.login, s.loginT = state, time.Now()
 		s.mu.Unlock()
+		if arrived {
+			s.resumeSignedOut(ctx)
+		}
 	}
 	s.mu.Lock()
 	h.Login = s.login
-	panes := s.panes
+	asking := s.askingLogin()
 	s.mu.Unlock()
-	if h.Login == "valid" {
-		for _, p := range panes {
-			if p.State == string(v1.SessionNeedsYou) && strings.HasPrefix(p.Message, LoginAsk) {
-				h.Login = "expired"
-			}
-		}
+	if h.Login == "valid" && asking {
+		h.Login = "expired"
 	}
 	return h
+}
+
+// askingLogin says whether a session is stopped at a sign-in screen. Call with s.mu held.
+func (s *Service) askingLogin() bool {
+	for _, p := range s.panes {
+		if p.State == string(v1.SessionNeedsYou) && strings.HasPrefix(p.Message, LoginAsk) {
+			return true
+		}
+	}
+	return false
+}
+
+// resumeSignedOut restarts the sessions that stopped at a sign-in screen, with the command (and
+// first task) they were started with, once the login is there.
+func (s *Service) resumeSignedOut(ctx context.Context) {
+	ss, err := s.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, x := range ss {
+		if x.State != string(v1.SessionNeedsYou) || !strings.HasPrefix(x.Ask, LoginAsk) {
+			continue
+		}
+		if err := s.cfg.Tmux.Respawn(ctx, x.Name); err != nil {
+			log.Printf("session %s: restart after sign-in: %v", x.Name, err)
+			continue
+		}
+		s.input(x.Name)
+		log.Printf("session %s: restarted after sign-in", x.Name)
+	}
 }
 
 // loginCheck runs the program's login check where the program runs: right here when this service

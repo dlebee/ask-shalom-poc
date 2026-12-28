@@ -174,6 +174,12 @@ func (t *Target) CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) 
 	return kevasodef.ToAgent(u)
 }
 
+// SetLogin is not built for Kevaso yet: there the token should be added to requests outside the silo
+// (a Grant with deliver: inject, E024), not placed in it.
+func (t *Target) SetLogin(context.Context, target.AgentRef, string, []byte) error {
+	return errors.New("signing in from the app does not work for agents on Kevaso yet")
+}
+
 // DeleteAgent deletes the Agent and its silo (Kevaso doesn't cascade; the controller would too,
 // but the client doesn't wait for it).
 func (t *Target) DeleteAgent(ctx context.Context, ref target.AgentRef) error {

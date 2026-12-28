@@ -29,6 +29,9 @@ type Program interface {
 	// this once only. An error means it can't be answered with a plain yes or no.
 	Answer(screen []string, approve bool) (keys string, err error)
 
+	// Login says how a login made in the app reaches the program.
+	Login() LoginDelivery
+
 	// LoginCheck is a command that exits 0 when the program's login is valid. It never refreshes
 	// or touches the token.
 	LoginCheck() []string
@@ -38,6 +41,14 @@ type Program interface {
 	// (nil: keep cmd) and/or keys to type once the session is up. An error says it can't; the
 	// session still starts, and its pane says why.
 	RemoteControl(spec v1.ProgramSpec, name string, cmd []string) (newCmd []string, keys string, err error)
+}
+
+// LoginDelivery is one login: the key it has in the target's secret, and where the program reads it,
+// a file under its home or an environment variable.
+type LoginDelivery struct {
+	Key  string
+	File string
+	Env  string
 }
 
 var programs = map[string]Program{}

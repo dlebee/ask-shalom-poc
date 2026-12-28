@@ -86,11 +86,16 @@ func (Program) Answer(_ []string, approve bool) (string, error) {
 	return "Escape", nil
 }
 
+// Login: the long-lived token `claude setup-token` makes from a Claude subscription.
+func (Program) Login() program.LoginDelivery {
+	return program.LoginDelivery{Key: "token", Env: "CLAUDE_CODE_OAUTH_TOKEN"}
+}
+
 // LoginCheck reads only: the credentials file (Linux keeps the subscription login in
 // ~/.claude/.credentials.json) or a token in the environment. `claude auth status` also exits 1
 // when logged out, but it may talk to the server, so it is not used (E015).
 func (Program) LoginCheck() []string {
-	return []string{"sh", "-c", `[ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || [ -n "$ANTHROPIC_API_KEY" ] || grep -qs '"refreshToken"' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"`}
+	return []string{"sh", "-c", `[ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || [ -n "$ANTHROPIC_API_KEY" ] || [ -s "$HOME/.config/ask-shalom/login.env" ] || grep -qs '"refreshToken"' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"`}
 }
 
 // LoginAsk is the prefix of every ask that means the program needs its owner to sign in.
@@ -110,7 +115,7 @@ func (Program) State(screen []string) (v1.SessionState, string) {
 	case has("Select login method") || has("Please run /login") || has("Invalid API key") ||
 		has("OAuth token has expired") || has("Not logged in") ||
 		has("Browser didn't open? Use the URL below to sign in") || has("Paste code here if prompted"):
-		return v1.SessionNeedsYou, LoginAsk + " Claude Code is not signed in; the owner signs in inside the agent"
+		return v1.SessionNeedsYou, LoginAsk + " this agent is not signed in to Claude; sign in from the app"
 	case has("Choose the text style"):
 		return v1.SessionNeedsYou, "first run: pick a terminal theme (approve takes the default)"
 	case has("Do you trust the files in this folder") || has("Yes, proceed"):

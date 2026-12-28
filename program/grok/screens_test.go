@@ -58,8 +58,8 @@ func TestScreens(t *testing.T) {
 		ask          string
 		yes, no      string // "" = refused
 	}{
-		{"menu", menu, v1.SessionNeedsYou, "sign in: Grok Build is not signed in; approve to get its sign-in link", "Enter", ""},
-		{"link", link, v1.SessionNeedsYou, "sign in: open the link on its screen to sign in to Grok Build", "", ""},
+		{"menu", menu, v1.SessionNeedsYou, "sign in: this agent is not signed in to Grok Build; sign in from the app", "", ""},
+		{"link", link, v1.SessionNeedsYou, "sign in: this agent is not signed in to Grok Build; sign in from the app", "", ""},
 		{"running", running, v1.SessionRunning, "", "", ""},
 		{"command", command, v1.SessionNeedsYou, "Allow `curl`? · curl -s http://example.com -o out.html", "3", "4"},
 		{"edit", edit, v1.SessionNeedsYou, "Allow Edit to /home/agent/w-e/note.md?", "3", "4"},

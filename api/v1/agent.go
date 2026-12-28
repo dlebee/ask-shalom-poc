@@ -140,3 +140,6 @@ const (
 	SessionDone     SessionState = "done"
 	SessionFailed   SessionState = "failed"
 )
+
+// LoginSecret is the name of the secret that holds an agent's login, in the agent's namespace.
+func LoginSecret(agent string) string { return agent + "-login" }

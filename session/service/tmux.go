@@ -139,6 +139,26 @@ func (t Tmux) Capture(ctx context.Context, name string, history int) ([]string, 
 	return lines, nil
 }
 
+// SetMark and Mark keep a value on the tmux server, which both containers of a pod reach.
+func (t Tmux) SetMark(ctx context.Context, option, value string) error {
+	_, err := t.run(ctx, "set-option", "-s", option, value)
+	return err
+}
+
+func (t Tmux) Mark(ctx context.Context, option string) string {
+	out, err := t.run(ctx, "show-options", "-s", "-q", "-v", option)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// Respawn restarts a session's program with the command it was started with.
+func (t Tmux) Respawn(ctx context.Context, name string) error {
+	_, err := t.run(ctx, "respawn-pane", "-k", "-t", "="+name+":")
+	return err
+}
+
 func (t Tmux) Kill(ctx context.Context, name string) error {
 	_, err := t.run(ctx, "kill-session", "-t", "="+name)
 	return err

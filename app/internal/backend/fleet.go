@@ -53,6 +53,7 @@ type AgentView struct {
 	Phase        string        `json:"phase"`
 	Host         string        `json:"host,omitempty"`
 	Message      string        `json:"message,omitempty"`
+	Login        string        `json:"login,omitempty"` // valid, missing, expired, unknown
 	Sessions     []SessionView `json:"sessions"`
 	Error        string        `json:"error,omitempty"`
 }
@@ -107,6 +108,9 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			Target: ref.Name, Namespace: a.Metadata.Namespace, Name: a.Metadata.Name,
 			Program: a.Spec.Program.Kind, ProgramLabel: ProgramLabel(a.Spec.Program.Kind),
 			Phase: string(a.Status.Phase), Host: a.Status.Host, Message: a.Status.Message,
+		}
+		if a.Status.Login != nil {
+			v.Login = a.Status.Login.State
 		}
 		if sc, err := t.Sessions(ctx, target.AgentRef{Namespace: v.Namespace, Name: v.Name}); err == nil {
 			ss, err := sc.List(ctx)

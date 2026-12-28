@@ -52,7 +52,7 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
           <Direct pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
         ) : (
           <>
-            <ShalomChat info={info} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} />
+            <ShalomChat info={info} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
             <Live focus={focus} />
           </>
         )}
@@ -103,8 +103,8 @@ function Sidebar({ agents, selected, onSelect, onNewAgent }: {
   )
 }
 
-function ShalomChat({ info, chat, merge, hasAgents, onNewAgent }: {
-  info: AppInfo; chat: ChatEntry[]; merge: (e: ChatEntry[] | null) => void; hasAgents: boolean; onNewAgent: () => void
+function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
+  info: AppInfo; chat: ChatEntry[]; merge: (e: ChatEntry[] | null) => void; hasAgents: boolean; onNewAgent: () => void; onAgent: (p: PaneRef) => void
 }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -138,6 +138,13 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent }: {
     try { merge([await Backend.Answer(id, approve)]); merge(await Backend.Chat()) } catch (e) { console.warn(errText(e)) }
   }
 
+  // The agent's own page shows how the sign-in is going.
+  const signIn = (r: { target: string; namespace: string; agent: string }) => {
+    const ref = { target: r.target, namespace: r.namespace, agent: r.agent, session: '' }
+    onAgent(ref)
+    Backend.SignIn(ref).catch((e) => console.warn(errText(e)))
+  }
+
   const tag = (r: NonNullable<ChatEntry['route']>) => (
     <button class="route-chip" title="Show it live" onClick={() => Backend.SetFocus({ target: r.target, namespace: r.namespace, agent: r.agent, session: r.session })}>
       {r.dir === 'from' ? '←' : '→'} {r.agent} · {r.session}
@@ -165,6 +172,10 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent }: {
             <span>{e.text}</span>
             {e.ask && (e.ask.answered ? (
               <span class="small muted">{e.ask.answered === 'approved' ? 'You approved.' : 'You said not yet.'}</span>
+            ) : e.ask.question.startsWith('sign in:') ? (
+              <div class="ask-actions">
+                <button class="btn btn-dawn" onClick={() => signIn(e.ask!)}>Sign in</button>
+              </div>
             ) : (
               <div class="ask-actions">
                 <button class="btn btn-dawn" onClick={() => answer(e.id, true)}>Approve</button>

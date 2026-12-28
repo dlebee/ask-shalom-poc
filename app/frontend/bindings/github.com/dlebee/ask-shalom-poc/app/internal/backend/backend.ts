@@ -36,6 +36,10 @@ export function AnswerSession(p: $models.PaneRef, approve: boolean): $Cancellabl
     return $Call.ByID(476126378, p, approve);
 }
 
+export function CancelSignIn(): $CancellablePromise<void> {
+    return $Call.ByID(3015259264);
+}
+
 export function Chat(): $CancellablePromise<$models.ChatEntry[] | null> {
     return $Call.ByID(3526563330);
 }
@@ -118,6 +122,14 @@ export function SetTheme(theme: string): $CancellablePromise<$models.Settings> {
 
 export function SetVoice(v: $models.VoiceSettings): $CancellablePromise<$models.Settings> {
     return $Call.ByID(360114806, v);
+}
+
+/**
+ * SignIn signs in to the agent's program on this Mac, in the browser, and gives the login to the
+ * target as the agent's secret. Progress goes out as events; one sign-in runs at a time.
+ */
+export function SignIn(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(3453675166, p);
 }
 
 /**

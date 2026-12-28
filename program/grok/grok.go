@@ -75,6 +75,11 @@ func (Program) RemoteControl(v1.ProgramSpec, string, []string) ([]string, string
 	return nil, "/remote", nil
 }
 
+// Login: Grok reads its credentials file again whenever it changes, and refreshes it itself.
+func (Program) Login() program.LoginDelivery {
+	return program.LoginDelivery{Key: "auth.json", File: ".grok/auth.json"}
+}
+
 // LoginCheck reads only: Grok's own credentials file, or an API key in the environment.
 func (Program) LoginCheck() []string {
 	return []string{"sh", "-c", `[ -n "$XAI_API_KEY" ] || grep -qs '[a-z]' "${GROK_HOME:-$HOME/.grok}/auth.json"`}
@@ -84,7 +89,6 @@ const (
 	LoginAsk    = "sign in:"
 	signInMenu  = "Choose a sign-in method"
 	signInWait  = "Waiting for approval"
-	signInRow   = "▶ Sign in with Grok Build"
 	runningHint = "Ctrl+c:cancel"
 )
 
@@ -99,10 +103,7 @@ var once = regexp.MustCompile(`^Yes(, (proceed|allow once|send once|run this sub
 func (Program) Answer(screen []string, approve bool) (string, error) {
 	lines := tail(screen, 60)
 	if has(lines, signInMenu) || (has(lines, signInWait) && has(lines, "Use this link")) {
-		if approve && has(lines, signInRow) {
-			return "Enter", nil
-		}
-		return "", errors.New("the owner signs in by opening the link on its screen")
+		return "", errors.New("sign in from the app; it reaches the agent by itself")
 	}
 	for _, o := range options(lines) {
 		if approve && once.MatchString(o.text) || !approve && strings.HasPrefix(o.text, "No") {
@@ -116,9 +117,9 @@ func (Program) State(screen []string) (v1.SessionState, string) {
 	lines := tail(screen, 60)
 	switch {
 	case has(lines, signInMenu):
-		return v1.SessionNeedsYou, LoginAsk + " Grok Build is not signed in; approve to get its sign-in link"
+		return v1.SessionNeedsYou, LoginAsk + " this agent is not signed in to Grok Build; sign in from the app"
 	case has(lines, signInWait) && has(lines, "Use this link"):
-		return v1.SessionNeedsYou, LoginAsk + " open the link on its screen to sign in to Grok Build"
+		return v1.SessionNeedsYou, LoginAsk + " this agent is not signed in to Grok Build; sign in from the app"
 	}
 	// The bottom line is the key help; it is all that tells a running turn from a finished one.
 	bottom := ""

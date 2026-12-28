@@ -298,6 +298,15 @@ func (t *tgt) CreateAgent(_ context.Context, in v1.Agent) (v1.Agent, error) {
 	return a.view(), nil
 }
 
+func (t *tgt) SetLogin(_ context.Context, ref target.AgentRef, _ string, _ []byte) error {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	if a := t.c.agents[ref.Namespace+"/"+ref.Name]; a != nil {
+		a.a.Status.Login = &v1.LoginStatus{State: "valid"}
+	}
+	return nil
+}
+
 func (t *tgt) DeleteAgent(_ context.Context, ref target.AgentRef) error {
 	t.w.mu.Lock()
 	defer t.w.mu.Unlock()
