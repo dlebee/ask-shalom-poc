@@ -88,7 +88,7 @@ func TestOneVoice(t *testing.T) {
 		return out
 	}
 	var all []float32
-	for _, x := range [][]float32{kid, him, her, over(him, level(kid, him, 0)), over(him, level(her, him, 3)), saidBy(t, "Daniel", "Yes, go ahead.")} {
+	for _, x := range [][]float32{kid, him, her, over(him, level(kid, him, 0)), over(him, level(her, him, 3)), append(append([]float32(nil), him...), level(kid, him, 0)...), saidBy(t, "Daniel", "Yes, go ahead.")} {
 		all = append(append(all, quietFor(1.2)...), x...)
 	}
 	all = append(all, quietFor(1.5)...)
@@ -101,6 +101,9 @@ func TestOneVoice(t *testing.T) {
 			t.Fatal(err)
 		}
 		for tr := range ch {
+			if tr.Dropped != "" {
+				t.Logf("only=%v dropped %q", only, tr.Dropped)
+			}
 			if tr.Final && tr.Text != "" {
 				t.Logf("only=%v doubt=%v %q", only, tr.Doubt, tr.Text)
 				out = append(out, strings.ToLower(tr.Text))
@@ -108,7 +111,7 @@ func TestOneVoice(t *testing.T) {
 		}
 		return out
 	}
-	if all := hear(false); len(all) != 6 {
+	if all := hear(false); len(all) < 6 {
 		t.Errorf("everybody: %d sentences", len(all))
 	}
 	mine := hear(true)
@@ -117,7 +120,7 @@ func TestOneVoice(t *testing.T) {
 			t.Errorf("somebody else got through: %q", s)
 		}
 	}
-	if len(mine) < 3 || !strings.Contains(mine[0], "run the tests again") || !strings.Contains(mine[len(mine)-1], "go ahead") {
+	if len(mine) < 5 || !strings.Contains(mine[0], "run the tests again") || !strings.Contains(mine[len(mine)-1], "go ahead") {
 		t.Errorf("he did not get through: %q", mine)
 	}
 	if err := teach.Forget(); err != nil || teach.Extras().Learned != "" {
@@ -150,5 +153,18 @@ func TestInstallMine(t *testing.T) {
 	last := 0
 	if err := v.InstallExtra(context.Background(), "mine", func(p int) { last = p }); err != nil || last != 100 || v.Extras().MineMB != 0 {
 		t.Fatal(err, last, v.Extras().MineMB)
+	}
+}
+
+func TestLeftOut(t *testing.T) {
+	for _, c := range [][3]string{
+		{"Run the tests. Daddy, look at this!", "Run the tests", "Daddy, look at this!"},
+		{"Daddy look run the tests again", "Run the tests again.", "Daddy look"},
+		{"Can I have ice cream?", "", "Can I have ice cream?"},
+		{"Run the tests.", "Run the tests", ""},
+	} {
+		if got := leftOut(c[0], c[1]); got != c[2] {
+			t.Errorf("%q without %q: %q, want %q", c[0], c[1], got, c[2])
+		}
 	}
 }

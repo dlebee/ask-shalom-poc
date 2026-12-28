@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
 )
@@ -123,6 +124,9 @@ func (v *Voice) Listen(ctx context.Context) (<-chan shalom.Transcript, error) {
 	if err != nil {
 		return nil, err
 	}
+	if v.only() != nil {
+		go v.me.warm()
+	}
 	go func() { _, _ = v.w.start(context.Background()) }() // load the model while the first words are said
 	go v.Warm()
 	out := make(chan shalom.Transcript, 16)
@@ -142,8 +146,8 @@ type heard struct {
 // tellEvery is how often a sentence under way is checked for whose voice it is, until it is known.
 const tellEvery = Rate * 3 / 10
 
-// listen cuts frames into sentences, the owner's only when asked to. Each is transcribed while it is being said, so when the pause
-// comes its words are usually there already.
+// listen cuts frames into sentences, the owner's only when asked to. Each is transcribed while it is
+// being said, so when the pause comes its words are usually there already.
 func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 	defer close(out)
 	var (
@@ -177,29 +181,34 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		if running != nil {
 			best, running = <-running, nil
 		}
-		doubt := false
-		if me != nil {
-			from := min(max(0, len(audio)-1), preroll*frameLen/2)
-			said := audio[from:max(from, voiced)]
-			sound, d := v.me.his(me, said)
-			if sound == nil {
-				if told {
-					out <- shalom.Transcript{Final: true}
-				}
-				audio, best, asked, voiced, told, tried = nil, heard{}, 0, 0, false, 0
-				return
+		words := func() string { // of audio up to voiced
+			if best.n < voiced || best.err != nil {
+				look()
+				best, running = <-running, nil
 			}
-			if doubt = d; &sound[0] != &said[0] { // his voice, pulled out
-				audio, voiced, best = sound, len(sound), heard{}
+			if det.voiced < minVoiced {
+				return ""
 			}
+			return best.text
 		}
-		if best.n < voiced || best.err != nil {
-			look()
-			best, running = <-running, nil
+		defer func() { audio, best, asked, voiced, told, tried = nil, heard{}, 0, 0, false, 0 }()
+		if me == nil {
+			if text := words(); text != "" || told {
+				tell()
+				out <- shalom.Transcript{Text: text, Final: true}
+			}
+			return
 		}
-		text := best.text
-		if det.voiced < minVoiced {
-			text = ""
+		from := min(max(0, len(audio)-1), preroll*frameLen/2)
+		said := audio[from:max(from, voiced)]
+		sound, doubt := v.me.his(me, said)
+		text := ""
+		if sound != nil && &sound[0] == &said[0] {
+			text = words()
+		} else if sound != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			text, _ = v.w.transcribe(ctx, sound)
+			cancel()
 		}
 		if text != "" {
 			tell()
@@ -207,7 +216,11 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		if told {
 			out <- shalom.Transcript{Text: text, Final: true, Doubt: doubt}
 		}
-		audio, best, asked, voiced, told, tried = nil, heard{}, 0, 0, false, 0
+		if sound == nil || &sound[0] != &said[0] { // say what was left out
+			if d := leftOut(words(), text); d != "" {
+				out <- shalom.Transcript{Dropped: d}
+			}
+		}
 	}
 	for f := range frames {
 		ev := det.push(f)
@@ -238,7 +251,8 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		select {
 		case best = <-running:
 			running = nil
-			if best.err == nil && best.text != "" && told {
+			// Not while somebody else is talking: those words would be theirs.
+			if best.err == nil && best.text != "" && told && (me == nil || v.me.like(me, audio[max(0, voiced-pieceLen):voiced]) >= likePiece) {
 				out <- shalom.Transcript{Text: best.text}
 			}
 		default:
@@ -250,6 +264,49 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 	if det.talking {
 		finish()
 	}
+}
+
+// leftOut are the words of all that are not in kept, in order.
+func leftOut(all, kept string) string {
+	if kept == "" {
+		return all
+	}
+	key := func(w string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				return unicode.ToLower(r)
+			}
+			return -1
+		}, w)
+	}
+	a, b := strings.Fields(all), strings.Fields(kept)
+	// the longest run of words they share, in order
+	n := make([][]int, len(a)+1)
+	for i := range n {
+		n[i] = make([]int, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if key(a[i]) == key(b[j]) {
+				n[i][j] = n[i+1][j+1] + 1
+			} else {
+				n[i][j] = max(n[i+1][j], n[i][j+1])
+			}
+		}
+	}
+	var out []string
+	for i, j := 0, 0; i < len(a); {
+		switch {
+		case j < len(b) && key(a[i]) == key(b[j]):
+			i, j = i+1, j+1
+		case j < len(b) && n[i][j+1] > n[i+1][j]:
+			j++
+		default:
+			out = append(out, a[i])
+			i++
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 var errNoSynth = errors.New("the system's speech synthesizer didn't answer")

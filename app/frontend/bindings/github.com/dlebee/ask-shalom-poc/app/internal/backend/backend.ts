@@ -279,6 +279,13 @@ export function StopVoice(): $CancellablePromise<void> {
     return $Call.ByID(3643652342);
 }
 
+/**
+ * TakeBack drops the words a call is about to send.
+ */
+export function TakeBack(): $CancellablePromise<void> {
+    return $Call.ByID(2240142608);
+}
+
 export function Targets(): $CancellablePromise<$models.TargetView[] | null> {
     return $Call.ByID(3763900730);
 }

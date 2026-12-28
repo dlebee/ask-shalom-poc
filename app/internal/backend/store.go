@@ -56,6 +56,12 @@ func openStore(path string) (*store, error) {
 	if err := json.Unmarshal(b, &st.s); err != nil {
 		return nil, err
 	}
+	if st.s.Shalom.Model == "" { // where the choice was kept before
+		var old struct{ Voice struct{ Model string } }
+		if json.Unmarshal(b, &old) == nil {
+			st.s.Shalom.Model = old.Voice.Model
+		}
+	}
 	return st, nil
 }
 

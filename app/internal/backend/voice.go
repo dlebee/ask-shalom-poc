@@ -19,8 +19,9 @@ type (
 
 // VoiceState is what the message box and the call bar show.
 type VoiceState struct {
-	Mode  string `json:"mode"`  // "", dictate, call
-	Phase string `json:"phase"` // listening, sending, working, answering
+	Mode  string `json:"mode"`           // "", dictate, call
+	Phase string `json:"phase"`          // listening, holding (what you said, just before it goes), sending, working, answering
+	Text  string `json:"text,omitempty"` // what is held
 	// To is who you're talking to: nil is Shalom, no session is the agent.
 	To   *PaneRef `json:"to"`
 	Note string   `json:"note,omitempty"` // something that went wrong, or that it waits for
@@ -35,6 +36,10 @@ type voiceRun struct {
 	heard   string // finished sentences
 	partial string // the one being said
 	dropped bool
+	pending string    // on a call: your words, held for holdFor before they go
+	talking bool      // you are saying more
+	lastAt  time.Time // when you last said something
+	hold    func()    // takes the held words back
 	done    chan struct{}
 	// asked is the question each session had when you heard it: a yes answers that one and no later
 	// one.
@@ -42,7 +47,7 @@ type voiceRun struct {
 }
 
 func (r *voiceRun) state() VoiceState {
-	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note}
+	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note, Text: r.pending}
 }
 
 func (b *Backend) voiceState() VoiceState {
@@ -142,7 +147,12 @@ func (b *Backend) names() []string {
 }
 
 func (b *Backend) hear(run *voiceRun, tr Transcript) {
+	if tr.Dropped != "" { // only to show
+		b.emit(EventTranscript, tr)
+		return
+	}
 	b.mu.Lock()
+	run.talking, run.lastAt = !tr.Final, time.Now()
 	if run.dropped {
 		b.mu.Unlock()
 		return
@@ -155,6 +165,7 @@ func (b *Backend) hear(run *voiceRun, tr Transcript) {
 		tr.Text = strings.TrimSpace(run.heard + " " + run.partial)
 	} else {
 		run.heard = ""
+		tr.Text = strings.TrimSpace(run.pending + " " + tr.Text)
 	}
 	b.mu.Unlock()
 	b.emit(EventTranscript, tr)
@@ -222,6 +233,12 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 	cur := turn{cancel: func() {}, sent: sent}
 	start := func(text string, doubt bool) {
 		cur.cancel()
+		if text != "" { // more of what is still held goes with it
+			b.mu.Lock()
+			run.pending = strings.TrimSpace(run.pending + " " + text)
+			text = run.pending
+			b.mu.Unlock()
+		}
 		before := cur.sent
 		tctx, cancel := context.WithCancel(ctx)
 		cur = turn{cancel: cancel, sent: make(chan struct{})}
@@ -235,6 +252,9 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 	}
 	for tr := range ch {
 		b.hear(run, tr)
+		if tr.Dropped != "" {
+			continue
+		}
 		if !tr.Final {
 			b.mu.Lock()
 			speaking := run.phase == "answering"
@@ -274,6 +294,10 @@ func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bo
 		}
 		return
 	}
+	if !b.held(ctx, run) {
+		close(sent)
+		return
+	}
 	b.setPhase(run, "sending", "")
 	d, err := b.deliver(ctx, run, text, doubt)
 	close(sent)
@@ -298,6 +322,53 @@ func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bo
 		default:
 			say(b.lastAnswer(ctx, *d.pane), "")
 		}
+	}
+}
+
+// holdFor is how long a call shows your words before they go, so you can take them back.
+var holdFor = 1200 * time.Millisecond
+
+// held waits while the words can still be taken back or added to. True: they go now.
+func (b *Backend) held(ctx context.Context, run *voiceRun) bool {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	b.mu.Lock()
+	run.hold = func() { run.pending = ""; cancel() }
+	b.mu.Unlock()
+	b.setPhase(run, "holding", "")
+	since := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			b.mu.Lock()
+			back := run.pending == ""
+			b.mu.Unlock()
+			if back { // else more of your words are taking over
+				b.setPhase(run, "listening", "")
+			}
+			return false
+		case <-time.After(50 * time.Millisecond):
+		}
+		b.mu.Lock()
+		// Saying more waits for the end of it, which starts the hold again. A sound that turned out to be
+		// nothing doesn't keep it for ever.
+		wait := time.Since(since) < holdFor || run.talking && time.Since(run.lastAt) < 5*time.Second
+		if !wait && ctx.Err() == nil {
+			run.pending, run.hold = "", nil
+			b.mu.Unlock()
+			return true
+		}
+		b.mu.Unlock()
+	}
+}
+
+// TakeBack drops the words a call is about to send.
+func (b *Backend) TakeBack() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.voice != nil && b.voice.hold != nil {
+		b.voice.hold()
+		b.voice.hold = nil
 	}
 }
 

@@ -19,6 +19,9 @@ type Transcript struct {
 	Final bool   `json:"final"`
 	// Doubt: too short or too noisy to be sure it is the owner's voice. Not good enough for a yes.
 	Doubt bool `json:"doubt,omitempty"`
+	// Dropped is what somebody else said, left out on purpose. It comes alone, after the final transcript
+	// it was cut from, and is only for showing.
+	Dropped string `json:"dropped,omitempty"`
 }
 
 // VoiceSetup says what a Voice still needs before it can listen.

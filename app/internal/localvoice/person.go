@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -87,28 +88,36 @@ func (p *person) forget() error {
 	return nil
 }
 
-// embed describes whose voice x is, at length 1.
-func (p *person) embed(x []float32) ([]float32, error) {
+func (p *person) matcher() (*sherpa.SpeakerEmbeddingExtractor, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.match != nil {
+		return p.match, nil
+	}
+	if !matchModel.present(p.dir) {
+		return nil, errors.New("the voice model isn't installed")
+	}
+	p.match = sherpa.NewSpeakerEmbeddingExtractor(&sherpa.SpeakerEmbeddingExtractorConfig{Model: filepath.Join(p.dir, matchModel.file), NumThreads: 2, Provider: "cpu"})
 	if p.match == nil {
-		f := filepath.Join(p.dir, matchModel.file)
-		if !matchModel.present(p.dir) {
-			return nil, errors.New("the voice model isn't installed")
-		}
-		p.match = sherpa.NewSpeakerEmbeddingExtractor(&sherpa.SpeakerEmbeddingExtractorConfig{Model: f, NumThreads: 2, Provider: "cpu"})
-		if p.match == nil {
-			return nil, errors.New("the voice model would not load")
-		}
+		return nil, errors.New("the voice model would not load")
+	}
+	return p.match, nil
+}
+
+// embed describes whose voice x is, at length 1.
+func (p *person) embed(x []float32) ([]float32, error) {
+	m, err := p.matcher()
+	if err != nil {
+		return nil, err
 	}
 	if len(x) < Rate/4 {
 		return nil, errors.New("too short to tell whose voice it is")
 	}
-	s := p.match.CreateStream()
+	s := m.CreateStream()
 	defer sherpa.DeleteOnlineStream(s)
 	s.AcceptWaveform(Rate, x)
 	s.InputFinished()
-	return unit(p.match.Compute(s)), nil
+	return unit(m.Compute(s)), nil
 }
 
 func unit(v []float32) []float32 {
@@ -164,16 +173,32 @@ func (p *person) describe(x []float32) ([]float32, error) {
 	return m.run(rows[:n*mels], []int32{1, int32(n), mels}, nil, nil, 192)
 }
 
+// separator loads the second model. Call with p.mu held.
+func (p *person) separator() error {
+	if p.sep != nil {
+		return nil
+	}
+	m, err := loadCoreML(filepath.Join(p.dir, tseDir, "BSRNNSeparator8s.mlmodelc"))
+	if err == nil {
+		p.sep = m
+	}
+	return err
+}
+
+// warm loads both models while the first words are said.
+func (p *person) warm() {
+	_, _ = p.matcher()
+	p.mu.Lock()
+	_ = p.separator()
+	p.mu.Unlock()
+}
+
 // pull is the owner's voice out of x.
 func (p *person) pull(v *voicePrint, x []float32) ([]float32, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.sep == nil {
-		m, err := loadCoreML(filepath.Join(p.dir, tseDir, "BSRNNSeparator8s.mlmodelc"))
-		if err != nil {
-			return nil, err
-		}
-		p.sep = m
+	if err := p.separator(); err != nil {
+		return nil, err
 	}
 	const fade = Rate // longer sentences go in pieces that overlap by a second
 	out := make([]float32, len(x))
@@ -197,24 +222,86 @@ func (p *person) pull(v *voicePrint, x []float32) ([]float32, error) {
 	}
 }
 
-// his decides about one finished sentence: the sound to transcribe (x itself, the owner's voice out of
+// A sentence is also judged piece by piece: someone who talks right after him, without a pause, is in
+// the same sentence.
+const (
+	pieceLen  = Rate * 12 / 10
+	pieceStep = Rate * 4 / 10
+	likePiece = 0.30 // a piece below this has somebody else in it
+	likeKeep  = 0.35 // and once his voice is pulled out, what is below this is not him
+)
+
+// pieces is how much each pieceStep of x sounds like the owner: the mean of the pieces that cover it.
+// Quiet steps count as his.
+func (p *person) pieces(v *voicePrint, x []float32) []float64 {
+	n := (len(x) + pieceStep - 1) / pieceStep
+	sum, by := make([]float64, n), make([]float64, n)
+	var starts []int
+	for from := 0; ; from += pieceStep {
+		if from+pieceLen >= len(x) {
+			starts = append(starts, max(0, len(x)-pieceLen))
+			break
+		}
+		starts = append(starts, from)
+	}
+	likes := make([]float64, len(starts))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for k, from := range starts {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			likes[k] = p.like(v, x[from:min(len(x), from+pieceLen)])
+		})
+	}
+	wg.Wait()
+	for k, from := range starts {
+		for c := from / pieceStep; c < n && c*pieceStep < from+pieceLen; c++ {
+			sum[c] += likes[k]
+			by[c]++
+		}
+	}
+	loud := loudness(x)
+	for c := range sum {
+		sum[c] /= max(1, by[c])
+		if loudness(x[c*pieceStep:min(len(x), (c+1)*pieceStep)]) < loud-25 {
+			sum[c] = 1
+		}
+	}
+	return sum
+}
+
+// his decides about one finished sentence: the sound to transcribe (x itself, only the owner's part of
 // it, or nil when it isn't him), and whether that is in doubt.
 func (p *person) his(v *voicePrint, x []float32) (sound []float32, doubt bool) {
 	l := p.like(v, x)
-	if l >= likeSure {
-		return x, false
-	}
 	if len(x) < shortLen {
 		if l >= likeShort {
 			return x, l < likeHim
 		}
 		return nil, false
 	}
-	// Someone may be talking over him; with nobody else there, this takes nothing away.
-	if y, err := p.pull(v, x); err == nil && p.like(v, y) >= likeHim {
-		return y, false
+	if l >= likeSure && slices.Min(p.pieces(v, x)) >= likePiece {
+		return x, false
 	}
-	return nil, false
+	// Somebody else is in there: pull his voice out, and silence what still isn't him.
+	y, err := p.pull(v, x)
+	if err != nil {
+		return nil, false
+	}
+	var kept []float32
+	for c, l := range p.pieces(v, y) {
+		piece := y[c*pieceStep : min(len(y), (c+1)*pieceStep)]
+		if l < likeKeep {
+			clear(piece)
+		} else {
+			kept = append(kept, piece...)
+		}
+	}
+	if len(kept) < Rate/2 || p.like(v, kept) < likeHim {
+		return nil, false
+	}
+	return y, false
 }
 
 // learn listens until it has learnLen of speech.

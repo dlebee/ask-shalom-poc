@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,14 +20,17 @@ You only route the user's words to the right agent session with tools, and relay
 
 Rules:
 - Work request: call send_to_session with the agent whose role fits and the user's words as "text", unchanged (drop only "ask X to"/"tell X" framing).
-- Session: the one the user names; else "main" if the agent has it; else the agent's only session. If you still cannot tell, ask.
+- Which session: the note names the current one, the last you and the user dealt with. "it", "that", "again", or a request that names no agent and no session is about the current session: use it, do not ask. Leave it only when the user names another agent or session, or clearly starts on something another agent does.
+- Named an agent but no session: the current session if it is that agent's; else "main" if the agent has it; else the agent's only session. If you still cannot tell, ask.
 - Status or "what is X doing": read_panes (agent empty for everyone), or read_output for one session's details.
 - A session never ends by itself. "ready" means it has given its last answer and waits for more; "running" means it is working; "failed" means its program broke, and a new message starts it again.
 - "Why is X done/ready/stopped": call session_status, then say in your own words what it did last and that it is ready for more.
 - A session in state needs-you: answer only when the user clearly says yes/approve or no/decline.
 - New agent or delete agent: only when the user asks for it by name.
-- If no agent clearly fits, or two fit equally, ask one short question instead of guessing.
+- If there is no current session and no agent clearly fits, or two fit equally, ask one short question instead of guessing.
 - When the user's latest words answer a question you just asked, finish the earlier request with that answer now; do not ask it again.
+- You do remember: the messages above are your conversation with the user, and you stay on the current session until they name another. Never say you have no memory or that each conversation starts fresh.
+- When the user talks about you or how you should behave ("you should stick to the last one", "do you remember"), answer them yourself in one sentence and send nothing to an agent. If an earlier answer of yours was wrong, do not repeat it.
 - Replies are short and spoken aloud: one or two plain sentences. When relaying an agent's words, keep them; when a session needs you, say exactly what it asks.
 - The live agent list comes in a note right before the user's latest words; trust it over older turns.
 `
@@ -36,9 +41,15 @@ type Router struct {
 	Memory shalom.Memory
 	// MaxSteps bounds model calls per request.
 	MaxSteps int
+	// Current is the session the user is on (its agent as target/namespace/name), where a screen knows it;
+	// ok is false when there is none. Without it, the last session a tool touched counts.
+	Current func() (agent, session string, ok bool)
 	// DirectRelay: when every tool called in a step is an action (send, start, answer, show) and
 	// succeeds, its result is the reply, with no second model call. Faster; on by default.
 	DirectRelay bool
+
+	last [2]string // agent, session
+	now  [2]string // the current one, for this turn
 }
 
 func New(m shalom.Model, set *tools.Set, mem shalom.Memory) *Router {
@@ -85,7 +96,33 @@ func (r *Router) agentsNote(ctx context.Context) string {
 		}
 		fmt.Fprintf(&b, "- agent id %q: %s Program %s. Sessions: %s\n", a.ID, a.Role, a.Program, strings.Join(ss, "; "))
 	}
+	a, s := r.current(rows)
+	r.now = [2]string{a, s}
+	if a != "" {
+		fmt.Fprintf(&b, "Current session: agent id %q, session %q. Unless the user names another agent or session, they mean this one.\n", a, s)
+	}
 	return b.String()
+}
+
+// current is the session "it" stands for, if it still exists.
+func (r *Router) current(rows []tools.AgentRow) (agent, session string) {
+	agent, session = r.last[0], r.last[1]
+	if r.Current != nil {
+		if a, s, ok := r.Current(); ok {
+			agent, session = a, s
+		}
+	}
+	for _, row := range rows {
+		if row.ID != agent && row.Target+"/"+row.Namespace+"/"+row.Name != agent {
+			continue
+		}
+		for _, s := range row.Sessions {
+			if s.Name == session {
+				return row.ID, session
+			}
+		}
+	}
+	return "", ""
 }
 
 // Ask handles one user turn.
@@ -105,12 +142,23 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 		if err != nil {
 			return rep, err
 		}
+		for i, m := range past {
+			if m.Role == "assistant" && forgetful.MatchString(m.Content) {
+				past[i].Content = "I remember our conversation."
+			}
+		}
 		msgs = append(msgs, past...)
 	}
 	user := shalom.Message{Role: "user", Content: text}
-	msgs = append(msgs, shalom.Message{Role: "system", Content: r.agentsNote(ctx)}, user)
+	msgs = append(msgs, shalom.Message{Role: "system", Content: r.agentsNote(ctx)})
+	asked := user
+	if r.now[0] != "" { // a small model only holds on to it right next to the words
+		asked.Content = fmt.Sprintf("[I am looking at agent %q, session %q. If my words name no other agent or session, they are for or about this one: pass work on to it with send_to_session, look at it for questions. Do not ask me which.]\n%s", r.now[0], r.now[1], text)
+	}
+	msgs = append(msgs, asked)
 	rep.Prep = time.Since(start)
 
+	acted, nudged := false, false
 	for step := 0; step < r.MaxSteps && rep.Text == ""; step++ {
 		t0 := time.Now()
 		m, err := r.Model.Chat(ctx, msgs, schema)
@@ -124,6 +172,12 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 		rep.Tokens = max(rep.Tokens, m.Tokens)
 		if len(m.ToolCalls) == 0 {
 			rep.Steps = append(rep.Steps, Step{ModelTime: mt})
+			if !acted && !nudged && promise.MatchString(m.Content) {
+				nudged = true
+				msgs = append(msgs, shalom.Message{Role: "assistant", Content: m.Content},
+					shalom.Message{Role: "user", Content: "You called no tool, so nothing was sent. Call the tool now."})
+				continue
+			}
 			rep.Text = m.Content
 			if rep.Text == "" {
 				rep.Text = "Sorry, I have no answer for that."
@@ -144,7 +198,9 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 			if !ok {
 				err = fmt.Errorf("no tool named %s", tc.Name)
 			} else {
-				out, err = t.Call(ctx, fixArgs(tc.Arguments))
+				tc.Arguments = r.fill(t, fixArgs(tc.Arguments))
+				st.Args = tc.Arguments
+				out, err = t.Call(ctx, tc.Arguments)
 			}
 			st.ToolTime = time.Since(t1)
 			content := out
@@ -158,6 +214,12 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 					allTerminal = false
 				}
 				results = append(results, out)
+				acted = acted || t.Terminal
+				if a, _ := tc.Arguments["agent"].(string); a != "" {
+					if s, _ := tc.Arguments["session"].(string); s != "" && tc.Name != "stop_session" {
+						r.last = [2]string{a, s}
+					}
+				}
 			}
 			rep.Steps = append(rep.Steps, st)
 			msgs = append(msgs, shalom.Message{Role: "tool", Content: content, ToolCallID: tc.ID})
@@ -182,6 +244,31 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 }
 
 // fixArgs smooths what small models send: "true"/"false" strings for booleans, numbers as strings.
+// forgetful is a reply that denies the conversation above it. It is never true, and a model that reads
+// it back says it again.
+var forgetful = regexp.MustCompile(`(?i)(don['’]t|do not|no|can['’]t|cannot) (have |any |actually )*(memory of|remember|track which)|conversation starts fresh`)
+
+// promise is a reply that says it will do something, which only a tool call does.
+var promise = regexp.MustCompile(`(?i)\bI(['’]ll| will|['’]m going to| am going to) (now )?(route|send|pass|forward|ask|tell|relay|have|get|let)\b`)
+
+// fill puts the current session where a call that needs one left it out.
+func (r *Router) fill(t tools.Tool, args map[string]any) map[string]any {
+	need, _ := t.Parameters["required"].([]any)
+	if !slices.Contains(need, any("agent")) || !slices.Contains(need, any("session")) {
+		return args
+	}
+	a, _ := args["agent"].(string)
+	s, _ := args["session"].(string)
+	if s != "" {
+		return args
+	}
+	ca, cs := r.now[0], r.now[1]
+	if ca != "" && (a == "" || a == ca) {
+		args["agent"], args["session"] = ca, cs
+	}
+	return args
+}
+
 func fixArgs(a map[string]any) map[string]any {
 	out := make(map[string]any, len(a))
 	for k, v := range a {

@@ -39,7 +39,7 @@ func (b *Backend) firstModel() {
 // roomToRemember lets a model with more context keep more of the conversation word for word.
 func (b *Backend) roomToRemember() {
 	if m, ok := b.w.Memory.(interface{ SetKeep(int) }); ok {
-		m.SetKeep(min(max(12, b.model.Capabilities().ContextTokens/2500), 80))
+		m.SetKeep(min(max(10, b.model.Capabilities().ContextTokens/800), 80))
 	}
 }
 

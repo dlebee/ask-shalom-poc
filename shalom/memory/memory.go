@@ -42,7 +42,7 @@ func DeviceID() string {
 
 // Open loads dir/<device>.jsonl.
 func Open(dir, device string) (*File, error) {
-	f := &File{Path: filepath.Join(dir, device+".jsonl"), Keep: 12, SummaryLines: 12}
+	f := &File{Path: filepath.Join(dir, device+".jsonl"), Keep: 40, SummaryLines: 40}
 	r, err := os.Open(f.Path)
 	if os.IsNotExist(err) {
 		return f, nil
@@ -63,7 +63,7 @@ func Open(dir, device string) (*File, error) {
 }
 
 // InMemory is a memory that is never written (tests, one-shot runs).
-func InMemory() *File { return &File{Keep: 12, SummaryLines: 12} }
+func InMemory() *File { return &File{Keep: 40, SummaryLines: 40} }
 
 func (f *File) Append(m shalom.Message) error {
 	if m.Role != "user" && m.Role != "assistant" {

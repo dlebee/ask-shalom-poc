@@ -1,6 +1,9 @@
 package backend
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Answered is deliver for a call that has just heard to's question; it says why nothing was answered.
 func (b *Backend) Answered(ctx context.Context, to PaneRef, text string, doubt bool) (string, error) {
@@ -11,3 +14,5 @@ func (b *Backend) Answered(ctx context.Context, to PaneRef, text string, doubt b
 	d, err := b.deliver(ctx, &voiceRun{to: &to, asked: map[PaneRef]string{p: s.Ask}}, text, doubt)
 	return d.unanswered, err
 }
+
+func SetHold(d time.Duration) { holdFor = d }
