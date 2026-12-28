@@ -12,6 +12,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	apiextv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -54,7 +55,7 @@ func Open(_ context.Context, ref target.Ref) (target.Target, error) {
 	}
 
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, apiextv1.AddToScheme, k8sapi.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, storagev1.AddToScheme, apiextv1.AddToScheme, k8sapi.AddToScheme} {
 		if err := add(scheme); err != nil {
 			return nil, err
 		}
@@ -161,7 +162,8 @@ func (t *Target) Hosts(ctx context.Context) ([]target.Host, error) {
 	}
 	hosts := make([]target.Host, 0, len(nodes.Items))
 	for _, n := range nodes.Items {
-		hosts = append(hosts, target.Host{Name: n.Name, Labels: n.Labels})
+		hosts = append(hosts, target.Host{Name: n.Name, Labels: n.Labels,
+			CPUs: int(n.Status.Allocatable.Cpu().Value()), MemoryGiB: int(n.Status.Allocatable.Memory().Value() >> 30)})
 	}
 	return hosts, nil
 }

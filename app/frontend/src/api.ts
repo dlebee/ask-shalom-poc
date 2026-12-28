@@ -8,6 +8,7 @@ export type {
   AgentOverview, AgentView, AppInfo, AskView, ChatEntry, ConfigFile, Conversation, CreateAgentRequest, FileAt, FileView, PaneOutput,
   PaneRef, ProgramChoice, Route, SessionCard, SessionView, Settings, SignInState, TargetView, Transcript, VoiceExtras, VoiceLoad, VoiceSettings, VoiceSetup, VoiceState,
 } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/backend'
+export type { Size } from '../bindings/github.com/dlebee/ask-shalom-poc/api/v1'
 export type { File } from '../bindings/github.com/dlebee/ask-shalom-poc/files'
 export type { Message, Model, ModelPick } from '../bindings/github.com/dlebee/ask-shalom-poc/session'
 export type { Health, Host, Ref } from '../bindings/github.com/dlebee/ask-shalom-poc/target'

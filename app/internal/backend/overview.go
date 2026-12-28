@@ -25,6 +25,9 @@ type SessionCard struct {
 	Said    string           `json:"said,omitempty"`    // the agent's last words
 	Lines   []string         `json:"lines"`             // else the end of its screen
 	Error   string           `json:"error,omitempty"`
+	// Note is the status line the agent wrote on its pane; Progress its percent.
+	Note     string `json:"note,omitempty"`
+	Progress *int   `json:"progress,omitempty"`
 }
 
 type AgentOverview struct {
@@ -52,7 +55,7 @@ func (b *Backend) Overview(p PaneRef) AgentOverview {
 	var wg sync.WaitGroup
 	for i, s := range list {
 		c := &out.Sessions[i]
-		*c = SessionCard{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model, Lines: []string{}}
+		*c = SessionCard{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model, Note: s.Note, Progress: s.Progress, Lines: []string{}}
 		if !s.Started.IsZero() {
 			c.Started = s.Started.Format(time.RFC3339)
 		}

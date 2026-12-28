@@ -18,6 +18,7 @@ import (
 	kv1 "kevaso.com/core/api/v1"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/internal/kevasoctl"
 	"github.com/dlebee/ask-shalom-poc/internal/kevasodef"
 	"github.com/dlebee/ask-shalom-poc/internal/kevasoexec"
 	"github.com/dlebee/ask-shalom-poc/target"
@@ -118,7 +119,8 @@ func (t *Target) Hosts(ctx context.Context) ([]target.Host, error) {
 		if host.Status.Arch != "" {
 			labels["kevaso.com/arch"] = host.Status.Arch
 		}
-		out = append(out, target.Host{Name: host.Name, Labels: labels})
+		out = append(out, target.Host{Name: host.Name, Labels: labels,
+			CPUs: int(host.Status.Allocatable.CPU), MemoryGiB: int(v1.Bytes(string(host.Status.Allocatable.Memory)) >> 30)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -220,6 +222,11 @@ func (t *Target) deleteLogin(ctx context.Context, ref target.AgentRef) error {
 // DeleteAgent deletes the Agent, its login and its silo (Kevaso doesn't cascade; the controller would too,
 // but the client doesn't wait for it).
 func (t *Target) DeleteAgent(ctx context.Context, ref target.AgentRef) error {
+	// Its home, read first: once the claim is gone nothing says which volume was its.
+	var home kv1.VolumeClaim
+	if err := t.c.Get(ctx, "VolumeClaim", ref.Namespace, kevasoctl.HomeClaim(ref.Name), &home); err != nil && !client.IsNotFound(err) {
+		return err
+	}
 	if err := t.c.Delete(ctx, kevasodef.Resource, ref.Namespace, ref.Name); err != nil && !client.IsNotFound(err) {
 		return err
 	}
@@ -240,6 +247,117 @@ func (t *Target) DeleteAgent(ctx context.Context, ref target.AgentRef) error {
 				return err
 			}
 		}
+	}
+	if home.UID == "" || home.Labels[v1.LabelAgent] != ref.Name {
+		return nil
+	}
+	return t.deleteHome(ctx, &home)
+}
+
+// deleteHome deletes an agent's home and what is on it (Kevaso keeps a local volume's data until its
+// volume is deleted too). Both wait until the silo is gone.
+func (t *Target) deleteHome(ctx context.Context, c *kv1.VolumeClaim) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	volume := c.Status.Volume
+	if volume == "" {
+		volume = kv1.VolumeName(c.UID)
+	}
+	for {
+		err := client.IgnoreNotFound(t.c.Delete(ctx, "VolumeClaim", c.Namespace, c.Name, client.SameObject(c)))
+		if err == nil {
+			if err = client.IgnoreNotFound(t.c.Delete(ctx, "Volume", "", volume)); err == nil {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the agent is gone, but its disk (volume %s) is still there: %w", volume, err)
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func (t *Target) DefaultSize() v1.Size { return kevasoctl.DefaultSize() }
+
+// Resize changes the Agent; the controller makes its silo again with the new size.
+func (t *Target) Resize(ctx context.Context, ref target.AgentRef, size v1.Size) error {
+	var u kv1.Unstructured
+	if err := t.c.Get(ctx, kevasodef.Resource, ref.Namespace, ref.Name, &u); err != nil {
+		return err
+	}
+	a, err := kevasodef.ToAgent(&u)
+	if err != nil {
+		return err
+	}
+	old := a.Spec.Size().Or(t.DefaultSize())
+	if err := a.Spec.SetSize(size); err != nil {
+		return err
+	}
+	now := a.Spec.Size().Or(t.DefaultSize())
+	if now == old {
+		return nil
+	}
+	var silo kv1.Silo
+	if err := t.c.Get(ctx, "Silo", ref.Namespace, ref.Name, &silo); err != nil && !client.IsNotFound(err) {
+		return err
+	} else if err == nil {
+		if !kevasoctl.HasHome(&silo) {
+			return fmt.Errorf("%s was made before agents could change size: its files are on the disk a new size would replace. Make a new agent instead", ref.Name)
+		}
+		if err := t.fits(ctx, &silo, now); err != nil {
+			return err
+		}
+	}
+	if was, want := v1.Bytes(old.Disk), v1.Bytes(now.Disk); want < was {
+		return fmt.Errorf("a disk can't shrink: it has %s", old.Disk)
+	} else if want > was {
+		var sc kv1.StorageClass
+		if err := t.c.Get(ctx, "StorageClass", "", kv1.VolumeLocal, &sc); err != nil && !client.IsNotFound(err) {
+			return err
+		}
+		if !sc.Spec.AllowVolumeExpansion {
+			return fmt.Errorf("disks can't grow on %s: its storage class %q doesn't say allowVolumeExpansion: true", t.ref.Name, kv1.VolumeLocal)
+		}
+	}
+	b, err := json.Marshal(a.Spec)
+	if err != nil {
+		return err
+	}
+	if u.Fields["spec"], err = kv1.DecodeValue(b); err != nil {
+		return err
+	}
+	return t.c.Update(ctx, &u)
+}
+
+// fits refuses a size the silo's host has no room for: Kevaso looks at that only when it places a
+// silo, and this one stays where it is.
+func (t *Target) fits(ctx context.Context, silo *kv1.Silo, size v1.Size) error {
+	if silo.Status.Host == "" {
+		return nil
+	}
+	var host kv1.Host
+	if err := t.c.Get(ctx, "Host", "", silo.Status.Host, &host); err != nil {
+		return err
+	}
+	l, err := t.c.List(ctx, "Silo", "")
+	if err != nil {
+		return err
+	}
+	want, err := kv1.ResourceList{CPU: kv1.Quantity(size.CPU), Memory: kv1.Quantity(size.Memory)}.Read()
+	if err != nil {
+		return err
+	}
+	freeCPU, freeMem := int64(host.Status.Allocatable.CPU)*1000, v1.Bytes(string(host.Status.Allocatable.Memory))
+	for _, raw := range l.Items {
+		var s kv1.Silo
+		if json.Unmarshal(raw, &s) == nil && s.Status.Host == host.Name && s.UID != silo.UID {
+			r := s.Spec.Resources.Requested()
+			freeCPU, freeMem = freeCPU-r.CPU, freeMem-r.Memory
+		}
+	}
+	if want.CPU > freeCPU || want.Memory > freeMem {
+		return fmt.Errorf("%s has no room for that: it can give this agent up to %d CPUs and %d GB of memory", host.Name, max(freeCPU, 0)/1000, max(freeMem, 0)>>30)
 	}
 	return nil
 }
@@ -347,6 +465,7 @@ func controllerObjects() []meta.Object {
 				{Verbs: []string{"get", "list", "watch"}, Resources: []string{kevasodef.Resource}},
 				{Verbs: []string{"update"}, Resources: []string{kevasodef.Resource + "/status"}},
 				{Verbs: []string{"get", "list", "watch", "create", "update", "delete"}, Resources: []string{"silos"}},
+				{Verbs: []string{"get", "create", "update", "delete"}, Resources: []string{"volumeclaims"}},
 			}},
 		&kv1.ClusterRoleBinding{TypeMeta: tm("ClusterRoleBinding"), ObjectMeta: meta.ObjectMeta{Name: kevasodef.ControllerRole},
 			RoleRef:  kv1.RoleRef{Kind: "ClusterRole", Name: kevasodef.ControllerRole},

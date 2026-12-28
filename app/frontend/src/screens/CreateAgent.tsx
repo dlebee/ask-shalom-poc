@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { Host, Model, ModelPick, ProgramChoice, TargetView } from '../api'
+import type { Host, Model, ModelPick, ProgramChoice, Size, TargetView } from '../api'
 import { errText } from './common'
 import { ModelFields } from './Models'
+import { SizeFields } from './Size'
 
 const SYSTEM_NS = 'ask-shalom'
 
@@ -17,6 +18,7 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
   const [ns, setNs] = useState('default')
   const [models, setModels] = useState<Model[]>([])
   const [pick, setPick] = useState<ModelPick>({ model: '' })
+  const [size, setSize] = useState<Size>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -38,6 +40,7 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
 
   useEffect(() => {
     setPlacement('')
+    setSize({})
     if (target) Backend.Hosts(target).then((h) => setHosts(h ?? [])).catch(() => setHosts([]))
   }, [target])
 
@@ -61,6 +64,7 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
       await Backend.CreateAgent({
         target, name, namespace: ns, program,
         pick: pick.model ? pick : undefined,
+        size,
         host: kind === 'host' ? value : undefined,
         label: kind === 'label' ? value : undefined,
       })
@@ -115,6 +119,8 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
             })}
           </div>
         </div>
+
+        {target && <SizeFields id="ca" base={targets.find((t) => t.ref.name === target)?.size ?? {}} size={size} onSize={setSize} hosts={hosts} />}
 
         <div class="field">
           <label for="ca-host">Host <span class="muted" style={{ fontWeight: 400 }}>· optional, by name or label</span></label>

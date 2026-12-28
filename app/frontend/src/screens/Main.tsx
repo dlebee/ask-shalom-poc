@@ -5,7 +5,7 @@ import { Brand, Logo, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
-import { Avatar, ContextMeter, ModeBadge, StateText, errText, stateLabel } from './common'
+import { Avatar, ContextMeter, ModeBadge, PaneNote, StateText, errText, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
 import { Composer } from './Composer'
 import { Divider, useSize } from './Divider'
@@ -290,6 +290,7 @@ function LiveSession({ pane, file, onFile, onOpen }: { pane: PaneRef; file: stri
         {made.length > 0 && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
         <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
       </div>}
+      {!file && <PaneNote note={talk?.note} progress={talk?.progress} />}
       <Files.Provider value={{ files: talk?.files ?? [], open: onFile }}>
       {file ? <FileViewer key={file} pane={pane} path={file} onClose={() => onFile('')} />
         : talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />

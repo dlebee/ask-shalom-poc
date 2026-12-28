@@ -42,6 +42,9 @@ type AgentSpec struct {
 	Placement *Placement `json:"placement,omitempty"`
 	// Workspace is the agent's persistent disk (sessions, repos, the program's login). Optional size.
 	Workspace *Workspace `json:"workspace,omitempty"`
+	// Resources are the agent's CPU and memory; what is empty is the target's default. Changing them
+	// starts the agent again, with its workspace.
+	Resources *Resources `json:"resources,omitempty"`
 	// Secrets the agent may use, by reference only. How they're delivered is the target's business
 	// (Kevaso proxy/broker/file, Kubernetes sidecar proxy or mounted Secret).
 	Secrets []SecretRef `json:"secrets,omitempty"`
@@ -77,6 +80,11 @@ type GrokOptions struct {
 type Placement struct {
 	Host     string            `json:"host,omitempty"`
 	Selector map[string]string `json:"selector,omitempty"`
+}
+
+type Resources struct {
+	CPU    string `json:"cpu,omitempty"`    // e.g. 2, 500m
+	Memory string `json:"memory,omitempty"` // e.g. 4Gi
 }
 
 type Workspace struct {

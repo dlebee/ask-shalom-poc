@@ -28,6 +28,7 @@ RUN ln -s /opt/claude/claude /usr/local/bin/claude && claude --version > /etc/as
 
 FROM cli
 COPY --from=build /out/ask-shalom-session /usr/local/bin/ask-shalom-session
+COPY --chmod=0755 program/shalom-pane.sh /usr/local/bin/shalom-pane
 ENV LANG=C.UTF-8 TERM=xterm-256color DISABLE_AUTOUPDATER=1 \
     ASK_SHALOM_PROGRAM=claude ASK_SHALOM_TMUX_SOCKET=/run/ask-shalom/tmux.sock
 RUN mkdir -p /run/ask-shalom && chown agent:agent /run/ask-shalom

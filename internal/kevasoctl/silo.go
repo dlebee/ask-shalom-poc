@@ -2,6 +2,7 @@ package kevasoctl
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"kevaso.com/core/api/meta"
@@ -20,13 +21,49 @@ var (
 	DefaultDisk   = "20Gi"
 )
 
+// An agent's home (its files, conversations and login) is a volume, so the VM can be made again with
+// another size around it. Silos made before that have it on their own disk, and keep their size.
+const (
+	HomeVolume = "home"
+	homePath   = "/home/agent"
+	oldHome    = "/root"
+)
+
+// HomeClaim is the name of the claim for an agent's home.
+func HomeClaim(agent string) string { return agent + "-home" }
+
+// HasHome says whether a silo has its agent's home on a volume.
+func HasHome(s *kv1.Silo) bool {
+	return slices.ContainsFunc(s.Spec.Volumes, func(v kv1.Volume) bool { return v.Name == HomeVolume })
+}
+
+// DefaultSize is the size of an agent that names none.
+func DefaultSize() v1.Size { return v1.Size{CPU: DefaultCPU, Memory: DefaultMemory, Disk: DefaultDisk} }
+
+// ClaimFor is the volume claim for an agent's home.
+func ClaimFor(a v1.Agent, uid string) *kv1.VolumeClaim {
+	return &kv1.VolumeClaim{
+		TypeMeta: meta.TypeMeta{APIVersion: "kevaso/v1", Kind: "VolumeClaim"},
+		ObjectMeta: meta.ObjectMeta{
+			Name: HomeClaim(a.Metadata.Name), Namespace: a.Metadata.Namespace,
+			Labels:          map[string]string{v1.LabelAgent: a.Metadata.Name},
+			OwnerReferences: owner(a, uid),
+		},
+		Spec: kv1.VolumeClaimSpec{Class: kv1.VolumeLocal, Size: a.Spec.Size().Or(DefaultSize()).Disk},
+	}
+}
+
+func owner(a v1.Agent, uid string) []meta.OwnerReference {
+	return []meta.OwnerReference{{APIVersion: v1.APIVersion, Kind: v1.Kind, Name: a.Metadata.Name, UID: uid, Controller: true}}
+}
+
 // HostnameLabel is the label Kevaso keeps on every Host with its name.
 const HostnameLabel = "kevaso.com/hostname"
 
 // SiloFor is the silo an Agent runs in: same name and namespace, labelled with the agent,
 // placement from spec.placement, the program's image and install steps, and the session service
-// as a daemon.
-func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
+// as a daemon. home: its home is a volume (HasHome).
+func SiloFor(a v1.Agent, uid string, sha map[string]string, home bool) *kv1.Silo {
 	image, install := "", []string(nil)
 	if p, ok := program.Get(a.Spec.Program.Kind); ok {
 		image, install = p.Image(a.Spec.Program), p.Install()
@@ -34,12 +71,10 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 	s := &kv1.Silo{
 		TypeMeta: meta.TypeMeta{APIVersion: "kevaso/v1", Kind: "Silo"},
 		ObjectMeta: meta.ObjectMeta{
-			Name:      a.Metadata.Name,
-			Namespace: a.Metadata.Namespace,
-			Labels:    map[string]string{v1.LabelAgent: a.Metadata.Name},
-			OwnerReferences: []meta.OwnerReference{{
-				APIVersion: v1.APIVersion, Kind: v1.Kind, Name: a.Metadata.Name, UID: uid, Controller: true,
-			}},
+			Name:            a.Metadata.Name,
+			Namespace:       a.Metadata.Namespace,
+			Labels:          map[string]string{v1.LabelAgent: a.Metadata.Name},
+			OwnerReferences: owner(a, uid),
 		},
 	}
 	sp := &s.Spec
@@ -52,15 +87,18 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 		}
 		sp.Runtime = "cloud-hypervisor"
 		sp.VM = &kv1.VMSource{Image: image}
-		sp.Disk = kv1.Disk{Size: DefaultDisk}
-		if a.Spec.Workspace != nil && a.Spec.Workspace.Size != "" {
-			sp.Disk.Size = a.Spec.Workspace.Size
-		}
+		sp.Disk = kv1.Disk{Size: DefaultDisk} // the system's; the agent's own is its home
 	} else {
 		sp.Runtime = "openshell-container"
 		sp.Container = &kv1.ContainerSource{Image: image}
 	}
-	sp.Resources = kv1.Resources{Requests: kv1.ResourceList{CPU: kv1.Quantity(DefaultCPU), Memory: kv1.Quantity(DefaultMemory)}}
+	size := a.Spec.Size().Or(DefaultSize())
+	sp.Resources = kv1.Resources{Requests: kv1.ResourceList{CPU: kv1.Quantity(size.CPU), Memory: kv1.Quantity(size.Memory)}}
+	homeDir := oldHome
+	if home {
+		homeDir = homePath
+		sp.Volumes = []kv1.Volume{{Name: HomeVolume, Claim: HomeClaim(a.Metadata.Name), MountPath: homePath}}
+	}
 	if p := a.Spec.Placement; p != nil {
 		sel := map[string]string{}
 		for k, v := range p.Selector {
@@ -80,7 +118,7 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 		in.Steps = append(in.Steps, kv1.InitStep{Name: "install-" + itoa(i+1), Shell: "bash", Run: cmd})
 	}
 	if w := a.Spec.Workspace; w != nil && len(w.Repos) > 0 {
-		script, err := v1.CloneScript("/root/work", w.Repos)
+		script, err := v1.CloneScript(homeDir+"/work", w.Repos)
 		if err != nil {
 			// SiloFor has no error path: the step fails with the reason, which the silo shows.
 			script = "echo " + shq("spec.workspace.repos: "+err.Error()) + " >&2; exit 1\n"
@@ -92,14 +130,16 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 	}
 	// Kevaso env vars come from secrets only, so the session service's settings (images/README.md)
 	// go on the daemon's line. It runs as root in the VM; the program's login and the sessions'
-	// work folder are on the silo's disk.
-	specJSON, _ := json.Marshal(a.Spec)
-	env := "HOME=/root" +
+	// work folder are in its home.
+	own := a.Spec
+	own.Resources = nil // not the session service's business: a new size is no new command
+	specJSON, _ := json.Marshal(own)
+	env := "HOME=" + homeDir +
 		" ASK_SHALOM_MODE=kevaso" +
 		" ASK_SHALOM_AGENT=" + shq(string(specJSON)) +
 		" ASK_SHALOM_LISTEN=127.0.0.1:" + itoa(session.Port) +
 		" ASK_SHALOM_TMUX_SOCKET=/run/ask-shalom/tmux.sock" +
-		" ASK_SHALOM_WORKDIR=/root/work"
+		" ASK_SHALOM_WORKDIR=" + homeDir + "/work"
 	for _, r := range a.Spec.Secrets {
 		sp.Secrets = append(sp.Secrets, siloSecret(r))
 	}

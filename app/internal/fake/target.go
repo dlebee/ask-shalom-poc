@@ -330,6 +330,23 @@ func (t *tgt) SetLogin(_ context.Context, ref target.AgentRef, _ string, _ []byt
 	return nil
 }
 
+func (t *tgt) DefaultSize() v1.Size {
+	if t.c.platform == "kubernetes" {
+		return v1.Size{Disk: "10Gi"}
+	}
+	return v1.Size{CPU: "2", Memory: "4Gi", Disk: "20Gi"}
+}
+
+func (t *tgt) Resize(_ context.Context, ref target.AgentRef, size v1.Size) error {
+	t.w.mu.Lock()
+	defer t.w.mu.Unlock()
+	a, ok := t.c.agents[ref.Namespace+"/"+ref.Name]
+	if !ok {
+		return fmt.Errorf("agent %s/%s not found", ref.Namespace, ref.Name)
+	}
+	return a.a.Spec.SetSize(size)
+}
+
 func (t *tgt) DeleteAgent(_ context.Context, ref target.AgentRef) error {
 	t.w.mu.Lock()
 	defer t.w.mu.Unlock()

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Tmux runs tmux against one server socket. On Kevaso (and in local mode) the service owns that
@@ -62,6 +64,8 @@ func (t Tmux) EnsureServer(ctx context.Context) error {
 }
 
 type tmuxSession struct {
+	Note       string // the agent's own, with Progress
+	Progress   *int
 	Pick       string // the session's own model, as pickText has it
 	Name       string
 	ID         string // the program's session id; "" for sessions started before ids
@@ -71,7 +75,7 @@ type tmuxSession struct {
 	DeadStatus int
 }
 
-const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}\t#{@ask_shalom_started}\t#{@ask_shalom_pick}"
+const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}\t#{@ask_shalom_started}\t#{@ask_shalom_pick}\t#{@ask_shalom_percent}\t#{@ask_shalom_note}"
 
 // List returns the sessions this service started (marked @ask_shalom).
 func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
@@ -84,8 +88,8 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 	}
 	var res []tmuxSession
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) < 9 || f[2] != "1" {
+		f := strings.SplitN(line, "\t", 11) // the note last: it is the agent's own words
+		if len(f) < 11 || f[2] != "1" {
 			continue
 		}
 		created, _ := strconv.ParseInt(f[1], 10, 64)
@@ -93,9 +97,31 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 			created = first
 		}
 		st, _ := strconv.Atoi(f[5])
-		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st, ID: f[6], Pick: f[8]})
+		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st, ID: f[6], Pick: f[8], Note: note(f[10]), Progress: percent(f[9])})
 	}
 	return res, nil
+}
+
+// note is an agent's status line, fit to show: one line, not long, nothing that isn't text.
+func note(s string) string {
+	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || unicode.Is(unicode.C, r) && r != '\u200d' {
+			return ' '
+		}
+		return r
+	}, s)), " ")
+	if r := []rune(s); len(r) > 160 {
+		s = string(r[:159]) + "…"
+	}
+	return s
+}
+
+func percent(s string) *int {
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 0 || n > 100 {
+		return nil
+	}
+	return &n
 }
 
 // New starts a session running command (a shell string) in dir.

@@ -62,8 +62,9 @@ func (Program) ResumeCommand(spec v1.ProgramSpec, name, id, prompt string) []str
 	return argv(spec, name, prompt, "--resume", id)
 }
 
-func argv(spec v1.ProgramSpec, _, prompt string, conversation ...string) []string {
+func argv(spec v1.ProgramSpec, name, prompt string, conversation ...string) []string {
 	cmd := append([]string{"grok", "--trust"}, conversation...)
+	cmd = append(cmd, "--allow", program.PaneRule, "--rules", program.Briefing(name))
 	if o := spec.Grok; o != nil {
 		if o.Model != "" {
 			cmd = append(cmd, "--model", o.Model)

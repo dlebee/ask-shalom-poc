@@ -46,7 +46,7 @@ func TestStdio(t *testing.T) {
 	for _, x := range tl.Tools {
 		names = append(names, x.Name)
 	}
-	want := "answer create_agent delete_agent list_agents list_sessions list_targets read_output read_panes send_to_session session_status show_file show_pane start_session stop_session" // the SDK lists by name
+	want := "answer create_agent delete_agent list_agents list_sessions list_targets read_output read_panes resize_agent send_to_session session_status show_file show_pane start_session stop_session" // the SDK lists by name
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("tools:\n got %s\nwant %s", got, want)
 	}

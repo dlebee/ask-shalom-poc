@@ -13,6 +13,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -85,6 +86,10 @@ func (r *Reconciler) reconcile(ctx context.Context, req ctrl.Request) error {
 		return r.setStatus(ctx, agent, v1.AgentStatus{Phase: v1.PhaseFailed, Message: err.Error()})
 	}
 
+	if err := r.growDisk(ctx, agent); err != nil {
+		log.FromContext(ctx).Error(err, "growing the workspace")
+	}
+
 	phase, message, host, podIP, err := r.observe(ctx, sts)
 	if err != nil {
 		return err
@@ -117,6 +122,24 @@ func (r *Reconciler) applyWorkload(ctx context.Context, agent *k8sapi.Agent) (*a
 	return sts, err
 }
 
+// growDisk asks for a bigger workspace when the Agent does; its storage class decides if it can grow.
+func (r *Reconciler) growDisk(ctx context.Context, agent *k8sapi.Agent) error {
+	want, err := resource.ParseQuantity(workspaceSize(agent))
+	if err != nil {
+		return err
+	}
+	pvc := &corev1.PersistentVolumeClaim{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: agent.Namespace, Name: WorkspaceClaim(agent.Name)}, pvc); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if pvc.Labels[v1.LabelAgent] != agent.Name || want.Cmp(pvc.Spec.Resources.Requests[corev1.ResourceStorage]) <= 0 {
+		return nil
+	}
+	old := pvc.DeepCopy()
+	pvc.Spec.Resources.Requests[corev1.ResourceStorage] = want
+	return r.Patch(ctx, pvc, client.MergeFrom(old))
+}
+
 // observe reads the agent's pod and says where it stands.
 func (r *Reconciler) observe(ctx context.Context, sts *appsv1.StatefulSet) (v1.Phase, string, string, string, error) {
 	pod := &corev1.Pod{}
@@ -135,6 +158,17 @@ func (r *Reconciler) observe(ctx context.Context, sts *appsv1.StatefulSet) (v1.P
 	}
 	if podReady(pod) {
 		return v1.PhaseReady, "", pod.Spec.NodeName, pod.Status.PodIP, nil
+	}
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && c.Reason == corev1.PodReasonUnschedulable {
+			if want := sts.Status.UpdateRevision; want != "" && pod.Labels[appsv1.ControllerRevisionHashLabelKey] != want {
+				// The size has changed since, but a StatefulSet waits for this pod to run before it
+				// replaces it, which it never will. Nothing runs in it.
+				err := r.Delete(ctx, pod, client.Preconditions{UID: &pod.UID, ResourceVersion: &pod.ResourceVersion})
+				return v1.PhasePending, "waiting for the pod", "", "", client.IgnoreNotFound(err)
+			}
+			return v1.PhasePending, "no node has room for it: " + c.Message, "", "", nil
+		}
 	}
 	return v1.PhasePending, "pod " + string(pod.Status.Phase), pod.Spec.NodeName, "", nil
 }

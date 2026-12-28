@@ -54,6 +54,9 @@ type Session struct {
 	Context *Context `json:"context,omitempty"`
 	// Model is the one in use, as the program names it, e.g. "Grok 4.7 (high)".
 	Model string `json:"model,omitempty"`
+	// Note is the status line the agent wrote on its pane (shalom-pane), and how far it says it is.
+	Note     string `json:"note,omitempty"`
+	Progress *int   `json:"progress,omitempty"` // percent
 }
 
 // Model is one a program can run. Windows and Efforts are the choices it has; none: nothing to choose.
@@ -129,7 +132,7 @@ type Pane struct {
 	Name     string `json:"name"` // the session name
 	State    string `json:"state"`
 	Title    string `json:"title"`
-	Message  string `json:"message,omitempty"`
+	Message  string `json:"message,omitempty"` // what it asks, else its note
 	Progress *int   `json:"progress,omitempty"`
 }
 

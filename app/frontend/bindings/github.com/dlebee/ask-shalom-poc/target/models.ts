@@ -16,6 +16,12 @@ export interface Health {
 export interface Host {
     "name": string;
     "labels"?: { [_ in string]?: string } | null;
+
+    /**
+     * What it offers agents in all, used or not; 0 is not known.
+     */
+    "cpus"?: number;
+    "memoryGiB"?: number;
 }
 
 /**

@@ -158,7 +158,9 @@ type TargetView struct {
 	Health  target.Health `json:"health"`
 	Checked string        `json:"checked"`
 	Agents  int           `json:"agents"`
-	Error   string        `json:"error,omitempty"`
+	// Size is what an agent that asks for nothing gets; an empty field is no limit.
+	Size  v1.Size `json:"size"`
+	Error string  `json:"error,omitempty"`
 }
 
 func (b *Backend) Targets() []TargetView {
@@ -185,6 +187,7 @@ func (b *Backend) targetView(ref target.Ref) TargetView {
 		v.Error = err.Error()
 		return v
 	}
+	v.Size = t.DefaultSize()
 	h, err := t.Health(ctx)
 	if err != nil {
 		v.Error = err.Error()
@@ -292,6 +295,8 @@ type CreateAgentRequest struct {
 	Label     string `json:"label,omitempty"` // key=value
 	// Pick is the model for its sessions; nil: the program's own.
 	Pick *session.ModelPick `json:"pick,omitempty"`
+	// Size: what is empty is the target's default.
+	Size v1.Size `json:"size"`
 }
 
 func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
@@ -322,6 +327,9 @@ func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
 			a.Spec.Program = prog.Use(a.Spec.Program, *req.Pick)
 		}
 	}
+	if err := a.Spec.SetSize(req.Size); err != nil {
+		return AgentView{}, err
+	}
 	switch {
 	case req.Host != "":
 		a.Spec.Placement = &v1.Placement{Host: req.Host}
@@ -339,6 +347,26 @@ func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
 		}
 	}
 	return AgentView{Target: ref.Name, Namespace: req.Namespace, Name: req.Name, Program: req.Program, ProgramLabel: ProgramLabel(req.Program)}, nil
+}
+
+// ResizeAgent changes the fields size has. The agent starts again, whatever its sessions are doing: the
+// window has asked.
+func (b *Backend) ResizeAgent(p PaneRef, size v1.Size) error {
+	ref, ok := b.ref(p.Target)
+	if !ok {
+		return fmt.Errorf("no target %q", p.Target)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	t, err := b.fl.get(ctx, ref)
+	if err != nil {
+		return err
+	}
+	if err := t.Resize(ctx, target.AgentRef{Namespace: p.Namespace, Name: p.Agent}, size); err != nil {
+		return err
+	}
+	b.refresh(ctx)
+	return nil
 }
 
 // ShalomContext is how full Shalom's own model's context was in the last turn, and how much fits.

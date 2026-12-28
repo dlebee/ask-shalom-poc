@@ -34,7 +34,7 @@ const (
 	// (images/README.md). The agent images run as uid 1000.
 	workspaceVolume = "workspace"
 	workspacePath   = "/home/agent"
-	defaultSize     = "10Gi"
+	DefaultDisk     = "10Gi"
 	agentUID        = 1000
 
 	// The tmux socket lives on a volume both containers mount: sessions run in the agent container
@@ -67,6 +67,9 @@ func statefulSet(a *k8sapi.Agent, img Images) (*appsv1.StatefulSet, error) {
 	}
 	inits, err := cloneContainers(a, agent)
 	if err != nil {
+		return nil, err
+	}
+	if agent.Resources, err = Resources(a.Spec.Resources); err != nil {
 		return nil, err
 	}
 	labels := map[string]string{v1.LabelAgent: a.Name}
@@ -174,7 +177,9 @@ func sidecarContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) 
 	for _, s := range a.Spec.Secrets {
 		mounts = append(mounts, corev1.VolumeMount{Name: secretVolumeName(s), MountPath: secretsPath + "/" + s.Name, ReadOnly: true})
 	}
-	spec, err := json.Marshal(a.Spec)
+	own := a.Spec
+	own.Resources = nil // not the session service's business
+	spec, err := json.Marshal(own)
 	if err != nil {
 		return corev1.Container{}, err
 	}
@@ -233,9 +238,33 @@ func nodeSelector(p *v1.Placement) map[string]string {
 	return sel
 }
 
+// WorkspaceClaim is the PVC the StatefulSet makes for an agent's workspace.
+func WorkspaceClaim(agent string) string { return workspaceVolume + "-" + agent + "-0" }
+
+// Resources: an agent gets the size it asks for and no more, so the request is the limit.
+func Resources(r *v1.Resources) (corev1.ResourceRequirements, error) {
+	var out corev1.ResourceRequirements
+	if r == nil {
+		return out, nil
+	}
+	l := corev1.ResourceList{}
+	for name, q := range map[corev1.ResourceName]string{corev1.ResourceCPU: r.CPU, corev1.ResourceMemory: r.Memory} {
+		if q == "" {
+			continue
+		}
+		v, err := resource.ParseQuantity(q)
+		if err != nil {
+			return out, fmt.Errorf("spec.resources.%s: %w", name, err)
+		}
+		l[name] = v
+	}
+	out.Requests, out.Limits = l, l.DeepCopy()
+	return out, nil
+}
+
 func workspaceSize(a *k8sapi.Agent) string {
 	if a.Spec.Workspace != nil && a.Spec.Workspace.Size != "" {
 		return a.Spec.Workspace.Size
 	}
-	return defaultSize
+	return DefaultDisk
 }

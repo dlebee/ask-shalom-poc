@@ -88,6 +88,12 @@ var overrides = map[string]func(*kv1.JSONSchema){
 	"spec.workspace.size": func(s *kv1.JSONSchema) {
 		s.Pattern = "^[0-9]+(Mi|Gi|Ti)$"
 	},
+	"spec.resources.memory": func(s *kv1.JSONSchema) {
+		s.Pattern = "^[0-9]+(Mi|Gi|Ti)$"
+	},
+	"spec.resources.cpu": func(s *kv1.JSONSchema) {
+		s.Pattern = "^([0-9]+(\\.[0-9]{1,3})?|[0-9]+m)$"
+	},
 	"status.phase": func(s *kv1.JSONSchema) {
 		s.Enum = []any{string(v1.PhasePending), string(v1.PhaseReady), string(v1.PhaseFailed)}
 	},

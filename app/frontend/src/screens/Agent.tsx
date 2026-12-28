@@ -4,8 +4,9 @@ import { Backend } from '../api'
 import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard, Model, ModelPick } from '../api'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
-import { ContextMeter, StateText, ago, errText, stateLabel } from './common'
+import { ContextMeter, PaneNote, StateText, ago, errText, stateLabel } from './common'
 import { ModelFields } from './Models'
+import { ResizeForm, sizeText } from './Size'
 import { Composer } from './Composer'
 
 const order = ['needs-you', 'failed', 'running', 'idle', 'done']
@@ -24,6 +25,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
   const ref: PaneRef = { target: agent.target, namespace: agent.namespace, agent: agent.name, session: '' }
   const [view, setView] = useState<AgentOverview | null>(null)
   const [adding, setAdding] = useState(false)
+  const [sizing, setSizing] = useState(false)
   const [error, setError] = useState('')
   const [text, setText] = useState('')
 
@@ -65,20 +67,20 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
       <div class="agent-head">
         <div class="middle-head">
           <h1>{agent.name}</h1>
-          <span>{agent.programLabel}{cards.length > 0 && ` · ${summary(cards)}`}</span>
+          <span>{agent.programLabel} · {sizeText(agent.size)}{cards.length > 0 && ` · ${summary(cards)}`}</span>
         </div>
-        {ready && (
-          <div class="agent-actions">
-            {!adding && <button class="btn btn-outline" onClick={() => setAdding(true)}>New session</button>}
-          </div>
-        )}
+        <div class="agent-actions">
+          {!sizing && <button class="btn btn-outline" title={`${sizeText(agent.size)}. Change its size`} onClick={() => { setSizing(true); setAdding(false) }}>Resize</button>}
+          {ready && !adding && <button class="btn btn-outline" onClick={() => { setAdding(true); setSizing(false) }}>New session</button>}
+        </div>
       </div>
       {ready && <SignInCard agent={agent} />}
+      {sizing && <ResizeForm agent={agent} agentRef={ref} working={cards.filter((c) => c.state === 'running').map((c) => c.name)} onClose={() => setSizing(false)} />}
       {adding && <NewSession agentRef={ref} onCancel={() => setAdding(false)} onStarted={onOpen} />}
       {error && <p class="form-error" role="alert">{error}</p>}
       {view?.error && ready && <p class="form-error" role="alert">Can't read its sessions: {view.error}</p>}
       <div class="overview">
-        {!ready && <p class="note">{agent.phase === 'Failed' ? `This agent failed to start. ${agent.message ?? ''}` : 'This agent is still starting.'}</p>}
+        {!ready && <p class="note">{agent.phase === 'Failed' ? `This agent failed to start. ${agent.message ?? ''}` : `This agent is starting. ${agent.message ?? ''}`}</p>}
         {ready && !view && <p class="note">Reading its sessions…</p>}
         {ready && view && !view.error && cards.length === 0 && <p class="note">No sessions yet. Start one here, or ask Shalom to give {agent.name} something to do.</p>}
         {cards.map((c) => (
@@ -94,6 +96,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
                 {c.model && <span>{c.model}</span>}
                 <ContextMeter context={c.context} />
               </span>
+              <PaneNote note={c.note} progress={c.progress} />
               {c.said ? <div class="session-said"><Markdown text={c.said} /></div> : <span class="session-preview">
                 {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}
               </span>}

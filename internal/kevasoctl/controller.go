@@ -158,12 +158,32 @@ func (r *Controller) reconcile(ctx context.Context, key informer.Key) (result, e
 			Message: "silo " + key.Name + " exists and is not this agent's"})
 	}
 	if silo == nil {
-		silo = SiloFor(a, u.UID, r.sha)
+		if wait, err := r.home(ctx, a, u.UID); err != nil || wait {
+			msg := "waiting for the disk of the agent that had this name to go"
+			if err != nil {
+				msg = "its disk: " + err.Error()
+			}
+			_ = r.setStatus(ctx, u, a, v1.AgentStatus{Phase: v1.PhasePending, Message: msg})
+			return result{RequeueAfter: 3 * time.Second}, err
+		}
+		silo = SiloFor(a, u.UID, r.sha, true)
 		if err := r.C.Create(ctx, silo); err != nil && !client.IsAlreadyExists(err) {
 			_ = r.setStatus(ctx, u, a, v1.AgentStatus{Phase: v1.PhaseFailed, Message: "create silo: " + err.Error()})
 			return result{}, err
 		}
 		log.Printf("agent %s/%s: silo created", key.Namespace, key.Name)
+	}
+
+	want := SiloFor(a, u.UID, r.sha, HasHome(silo))
+	if next := resized(silo, want, time.Now()); next != nil {
+		if err := r.C.Update(ctx, next); err != nil {
+			return result{}, err
+		}
+		log.Printf("agent %s/%s: made again with %s", key.Namespace, key.Name, a.Spec.Size().Or(DefaultSize()))
+		return result{RequeueAfter: 3 * time.Second}, r.setStatus(ctx, u, a, v1.AgentStatus{
+			Phase: v1.PhasePending, Message: "starting again with its new size", Workload: a.Status.Workload,
+			Host: silo.Status.Host, Login: a.Status.Login, Sessions: a.Status.Sessions,
+		})
 	}
 
 	st := v1.AgentStatus{
@@ -183,7 +203,15 @@ func (r *Controller) reconcile(ctx context.Context, key informer.Key) (result, e
 		return result{RequeueAfter: 10 * time.Second}, r.setStatus(ctx, u, a, st)
 	}
 
-	if next := updated(silo, SiloFor(a, u.UID, r.sha)); next != nil {
+	if HasHome(silo) {
+		if again, err := r.growHome(ctx, a, silo); err != nil {
+			log.Printf("agent %s/%s: growing its disk: %v", key.Namespace, key.Name, err)
+		} else if again {
+			st.Message = "starting again with its new disk size"
+			return result{RequeueAfter: 3 * time.Second}, r.setStatus(ctx, u, a, st)
+		}
+	}
+	if next := updated(silo, want); next != nil {
 		// A new build or spec: the session service starts again, and its sessions with it (they keep
 		// their conversations), so not while one is working.
 		if slices.ContainsFunc(a.Status.Sessions, func(s v1.SessionBrief) bool { return s.State == v1.SessionRunning }) {
@@ -234,6 +262,59 @@ func updated(silo, want *kv1.Silo) *kv1.Silo {
 	next := *silo
 	next.Spec.Daemons, next.Spec.Secrets = want.Spec.Daemons, want.Spec.Secrets
 	return &next
+}
+
+// resized is the silo with want's CPU and memory; nil when it has them, or has no home volume. A VM
+// gets its size when it is made, so its own disk is made again too (spec.reset); the volume stays.
+func resized(silo, want *kv1.Silo, now time.Time) *kv1.Silo {
+	if !HasHome(silo) || reflect.DeepEqual(silo.Spec.Resources, want.Spec.Resources) {
+		return nil
+	}
+	next := *silo
+	next.Spec.Resources, next.Spec.Daemons, next.Spec.Secrets = want.Spec.Resources, want.Spec.Daemons, want.Spec.Secrets
+	next.Spec.Reset = now.UTC().Format(time.RFC3339Nano)
+	return &next
+}
+
+// home makes the claim for a new agent's home. wait: one of an earlier agent with this name is there.
+func (r *Controller) home(ctx context.Context, a v1.Agent, uid string) (wait bool, err error) {
+	want := ClaimFor(a, uid)
+	err = r.C.Create(ctx, want)
+	if err == nil || !client.IsAlreadyExists(err) {
+		return false, err
+	}
+	var cur kv1.VolumeClaim
+	if err := r.C.Get(ctx, "VolumeClaim", want.Namespace, want.Name, &cur); err != nil {
+		return true, client.IgnoreNotFound(err)
+	}
+	if cur.Labels[v1.LabelAgent] != a.Metadata.Name {
+		return false, fmt.Errorf("volume claim %s exists and is not this agent's", want.Name)
+	}
+	if len(cur.OwnerReferences) == 1 && cur.OwnerReferences[0].UID == uid {
+		return false, nil
+	}
+	return true, client.IgnoreNotFound(r.C.Delete(ctx, "VolumeClaim", cur.Namespace, cur.Name, client.SameObject(&cur)))
+}
+
+// growHome asks for a bigger home when the spec does, and starts the silo again once its volume has
+// grown and only its filesystem is left to do (at boot).
+func (r *Controller) growHome(ctx context.Context, a v1.Agent, silo *kv1.Silo) (again bool, err error) {
+	var c kv1.VolumeClaim
+	if err := r.C.Get(ctx, "VolumeClaim", silo.Namespace, HomeClaim(a.Metadata.Name), &c); err != nil {
+		return false, err
+	}
+	want := a.Spec.Size().Or(DefaultSize()).Disk
+	if v1.Bytes(want) > v1.Bytes(c.Spec.Size) {
+		c.Spec.Size = want
+		return false, r.C.Update(ctx, &c)
+	}
+	stamp := "home-" + c.Spec.Size
+	if c.Status.ResizeNote == "" || silo.Spec.Restart == stamp {
+		return false, nil
+	}
+	next := *silo
+	next.Spec.Restart = stamp
+	return true, r.C.Update(ctx, &next)
 }
 
 // HeaderBinary is sent by the running binary on the boot port with its own sha256; the one-shot
@@ -327,7 +408,14 @@ func (r *Controller) deleteSilos(ctx context.Context, key informer.Key) error {
 			}
 		}
 	}
-	return nil
+	var c kv1.VolumeClaim
+	if err := r.C.Get(ctx, "VolumeClaim", key.Namespace, HomeClaim(key.Name), &c); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if c.Labels[v1.LabelAgent] != key.Name {
+		return nil
+	}
+	return client.IgnoreNotFound(r.C.Delete(ctx, "VolumeClaim", c.Namespace, c.Name, client.SameObject(&c))) // tried again while the silo uses it
 }
 
 // setStatus writes status if it changed (Updated aside).

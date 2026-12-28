@@ -29,6 +29,9 @@ type Health struct {
 type Host struct {
 	Name   string            `json:"name"`
 	Labels map[string]string `json:"labels,omitempty"`
+	// What it offers agents in all, used or not; 0 is not known.
+	CPUs      int `json:"cpus,omitempty"`
+	MemoryGiB int `json:"memoryGiB,omitempty"`
 }
 
 type AgentRef struct {
@@ -49,6 +52,12 @@ type Target interface {
 	GetAgent(ctx context.Context, ref AgentRef) (v1.Agent, error)
 	CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) // refuses v1.SystemNamespace
 	DeleteAgent(ctx context.Context, ref AgentRef) error           // and its workload
+
+	// DefaultSize is what an agent that names no size gets; an empty field is no limit.
+	DefaultSize() v1.Size
+	// Resize changes the fields size has. The agent starts again, its running sessions too; its
+	// workspace, conversations and login stay. A disk only grows, where the target's storage allows it.
+	Resize(ctx context.Context, ref AgentRef, size v1.Size) error
 
 	// SetLogin saves a login the owner made in the app as a secret that belongs to the agent, and
 	// the platform hands it to the agent. key is program.LoginDelivery.Key.

@@ -19,6 +19,9 @@ type Conversation struct {
 	Error     string            `json:"error,omitempty"`
 	// Files are the ones the session made or names (files.Find).
 	Files []files.File `json:"files"`
+	// Note is the status line the agent wrote on its pane; Progress its percent.
+	Note     string `json:"note,omitempty"`
+	Progress *int   `json:"progress,omitempty"`
 }
 
 func (b *Backend) Conversation(p PaneRef) Conversation {
@@ -40,6 +43,7 @@ func (b *Backend) Conversation(p PaneRef) Conversation {
 	for _, s := range ss {
 		if s.Name == p.Session {
 			out.State, out.Ask, out.Context, out.Model = s.State, s.Ask, s.Context, s.Model
+			out.Note, out.Progress = s.Note, s.Progress
 		}
 	}
 	c, err := sc.Chat(ctx, p.Session)

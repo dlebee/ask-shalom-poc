@@ -7,6 +7,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as v1$0 from "../../../api/v1/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as session$0 from "../../../session/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -163,6 +166,14 @@ export function ReadAnswer(p: $models.PaneRef): $CancellablePromise<void> {
 
 export function RemoveTarget(name: string): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2717290269, name);
+}
+
+/**
+ * ResizeAgent changes the fields size has. The agent starts again, whatever its sessions are doing: the
+ * window has asked.
+ */
+export function ResizeAgent(p: $models.PaneRef, size: v1$0.Size): $CancellablePromise<void> {
+    return $Call.ByID(1660808789, p, size);
 }
 
 /**

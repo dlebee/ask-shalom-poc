@@ -64,6 +64,7 @@ func (Program) ResumeCommand(spec v1.ProgramSpec, name, id, prompt string) []str
 
 func command(spec v1.ProgramSpec, name, prompt string, conversation ...string) []string {
 	cmd := append([]string{"claude", "--name", name}, conversation...)
+	cmd = append(cmd, "--allowed-tools", program.PaneRule, "--append-system-prompt", program.Briefing(name))
 	if o := spec.Claude; o != nil {
 		if o.Model != "" {
 			cmd = append(cmd, "--model", o.Model)

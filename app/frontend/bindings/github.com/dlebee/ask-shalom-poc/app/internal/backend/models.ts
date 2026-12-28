@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as v1$0 from "../../../api/v1/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as files$0 from "../../../files/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -36,6 +39,11 @@ export interface AgentView {
      * valid, missing, expired, unknown
      */
     "login"?: string;
+
+    /**
+     * the target's defaults included
+     */
+    "size": v1$0.Size;
     "sessions": SessionView[] | null;
     "error"?: string;
 }
@@ -117,6 +125,12 @@ export interface Conversation {
      * Files are the ones the session made or names (files.Find).
      */
     "files": files$0.File[] | null;
+
+    /**
+     * Note is the status line the agent wrote on its pane; Progress its percent.
+     */
+    "note"?: string;
+    "progress"?: number | null;
 }
 
 export interface CreateAgentRequest {
@@ -139,6 +153,11 @@ export interface CreateAgentRequest {
      * Pick is the model for its sessions; nil: the program's own.
      */
     "pick"?: session$0.ModelPick | null;
+
+    /**
+     * Size: what is empty is the target's default.
+     */
+    "size": v1$0.Size;
 }
 
 /**
@@ -256,6 +275,12 @@ export interface SessionCard {
      */
     "lines": string[] | null;
     "error"?: string;
+
+    /**
+     * Note is the status line the agent wrote on its pane; Progress its percent.
+     */
+    "note"?: string;
+    "progress"?: number | null;
 }
 
 export interface SessionView {
@@ -306,6 +331,11 @@ export interface TargetView {
     "health": target$0.Health;
     "checked": string;
     "agents": number;
+
+    /**
+     * Size is what an agent that asks for nothing gets; an empty field is no limit.
+     */
+    "size": v1$0.Size;
     "error"?: string;
 }
 

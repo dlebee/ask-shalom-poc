@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/program"
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
@@ -40,7 +41,7 @@ func TestModels(t *testing.T) {
 func TestPick(t *testing.T) {
 	p := session.ModelPick{Model: "grok-4.7", Window: "500k", Effort: "low"}
 	spec := (Program{}).Use(v1.ProgramSpec{Kind: "grok", Grok: &v1.GrokOptions{Model: "x", AutoApprove: true}}, p)
-	if got := (Program{}).SessionCommand(spec, "n", "ID", "go"); !reflect.DeepEqual(got, []string{"grok", "--trust", "--session-id", "ID", "--model", "grok-4.7[context=500k]", "--reasoning-effort", "low", "--always-approve", "--", "go"}) {
+	if got := (Program{}).SessionCommand(spec, "n", "ID", "go"); !reflect.DeepEqual(got, []string{"grok", "--trust", "--session-id", "ID", "--allow", program.PaneRule, "--rules", program.Briefing("n"), "--model", "grok-4.7[context=500k]", "--reasoning-effort", "low", "--always-approve", "--", "go"}) {
 		t.Errorf("%q", got)
 	}
 	if got := (Program{}).Switch(session.ModelPick{Model: "composer-2.5"}); got[0] != "/model composer-2.5" {

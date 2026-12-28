@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
@@ -55,6 +56,7 @@ type AgentView struct {
 	Host         string        `json:"host,omitempty"`
 	Message      string        `json:"message,omitempty"`
 	Login        string        `json:"login,omitempty"` // valid, missing, expired, unknown
+	Size         v1.Size       `json:"size"`            // the target's defaults included
 	Sessions     []SessionView `json:"sessions"`
 	Error        string        `json:"error,omitempty"`
 }
@@ -111,6 +113,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			Target: ref.Name, Namespace: a.Metadata.Namespace, Name: a.Metadata.Name,
 			Program: a.Spec.Program.Kind, ProgramLabel: ProgramLabel(a.Spec.Program.Kind),
 			Phase: string(a.Status.Phase), Host: a.Status.Host, Message: a.Status.Message,
+			Size: a.Spec.Size().Or(t.DefaultSize()),
 		}
 		if a.Status.Login != nil {
 			v.Login = a.Status.Login.State

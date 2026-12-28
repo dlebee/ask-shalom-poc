@@ -80,6 +80,13 @@ spec:
                 type: object
               remoteControl:
                 type: boolean
+              resources:
+                properties:
+                  cpu:
+                    type: string
+                  memory:
+                    type: string
+                type: object
               secrets:
                 items:
                   properties:

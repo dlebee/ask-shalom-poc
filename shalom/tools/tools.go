@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -307,10 +308,13 @@ func (s *Set) Tools() []Tool {
 	agentP := prop("string", "The agent: its name, or namespace/name, or target/namespace/name when a name is on several targets.")
 	sessionP := prop("string", "The session name inside the agent. Use the one the user names; if none, the agent's only or main session.")
 	targetP := prop("string", "Optional target name, when the user names one.")
+	cpuP := prop("string", "Optional number of CPUs, such as 4.")
+	memP := prop("string", "Optional memory, such as 8Gi.")
+	diskP := prop("string", "Optional disk size, such as 50Gi.")
 	return []Tool{
 		{Tool: shalom.Tool{Name: "list_targets", Description: "List the targets (platforms) this client knows and whether each answers.", Parameters: obj(nil)},
 			Call: s.listTargets},
-		{Tool: shalom.Tool{Name: "list_agents", Description: "List the agents on every target: name, what each is for, its program and its sessions with their states. Use it to find which agent fits a request.",
+		{Tool: shalom.Tool{Name: "list_agents", Description: "List the agents on every target: name, what each is for, its program, its size and its sessions with their states. Use it to find which agent fits a request.",
 			Parameters: obj(map[string]any{"target": targetP, "namespace": prop("string", "Optional namespace.")})},
 			Call: s.listAgents},
 		{Tool: shalom.Tool{Name: "list_sessions", Description: "List one agent's sessions and their states (ready, running, needs-you, failed).",
@@ -348,11 +352,16 @@ func (s *Set) Tools() []Tool {
 				"name": prop("string", "Agent name."), "namespace": prop("string", "Namespace; default 'default'."),
 				"program": map[string]any{"type": "string", "description": "The agent program.", "enum": []any{"claude", "grok"}},
 				"model":   prop("string", "Optional model for the program."), "role": prop("string", "Optional: what the agent is for."),
-				"target":      prop("string", "Target name; required when there is more than one target."),
-				"repo":        prop("string", "Optional public https git URL cloned into the agent's workspace."),
+				"target": prop("string", "Target name; required when there is more than one target."),
+				"repo":   prop("string", "Optional public https git URL cloned into the agent's workspace."),
+				"cpu":    cpuP, "memory": memP, "disk": diskP,
 				"autoApprove": prop("boolean", "Optional: run the agent's commands without asking (only when the user asks for it)."),
 			}, "name", "program")},
 			Terminal: true, Call: s.createAgent},
+		{Tool: shalom.Tool{Name: "resize_agent", Description: "Change an existing agent's CPUs, memory or disk. The agent restarts and keeps its files, conversations and sign-in; a disk can only grow. Only when the user asks for it. list_agents says the size it has now.",
+			Parameters: obj(map[string]any{"agent": agentP, "cpu": cpuP, "memory": memP, "disk": diskP, "target": targetP,
+				"interrupt": prop("boolean", "True only once the user has said that sessions working right now may be interrupted.")}, "agent")},
+			Terminal: true, Call: s.resizeAgent},
 		{Tool: shalom.Tool{Name: "delete_agent", Description: "Delete an agent and its workload. Only when the user asks for it by name.",
 			Parameters: obj(map[string]any{"agent": agentP, "target": targetP}, "agent")},
 			Terminal: true, Call: s.deleteAgent},
@@ -408,6 +417,8 @@ type AgentRow struct {
 	Phase     v1.Phase          `json:"phase,omitempty"`
 	Message   string            `json:"message,omitempty"` // why it isn't Ready, when it isn't
 	Sessions  []v1.SessionBrief `json:"sessions,omitempty"`
+	// Size is its CPUs, memory and disk, as far as they are set (list_agents only).
+	Size string `json:"size,omitempty"`
 	// Titles of the sessions, by name, when the session service gave them (prompts only).
 	Titles map[string]string `json:"titles,omitempty"`
 }
@@ -439,7 +450,8 @@ func (s *Set) listAgents(ctx context.Context, args map[string]any) (string, erro
 	idx, problems := s.agents(ctx, true)
 	tgt, ns := str(args, "target"), str(args, "namespace")
 	list := []AgentRow{}
-	for _, r := range rows(idx) {
+	for i, r := range rows(idx) {
+		r.Size = s.size(ctx, idx[i]).String()
 		if (tgt == "" || r.Target == tgt) && (ns == "" || r.Namespace == ns) {
 			list = append(list, r)
 		}
@@ -778,6 +790,9 @@ func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, err
 		}
 		a.Spec.Workspace = &v1.Workspace{Repos: []v1.Repo{r}}
 	}
+	if err := a.Spec.SetSize(sizeArg(args)); err != nil {
+		return "", err
+	}
 	got, err := t.CreateAgent(ctx, a)
 	if err != nil {
 		return "", err
@@ -788,6 +803,72 @@ func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, err
 		phase = "starting" // the controller hasn't seen it yet
 	}
 	return fmt.Sprintf("Created agent %s/%s on %s (%s).", got.Metadata.Namespace, got.Metadata.Name, tgt, phase), nil
+}
+
+// size is what an agent has, its target's defaults included.
+func (s *Set) size(ctx context.Context, e entry) v1.Size {
+	z := e.Agent.Spec.Size()
+	if t, err := s.target(ctx, e.Target); err == nil {
+		z = z.Or(t.DefaultSize())
+	}
+	return z
+}
+
+func (s *Set) resizeAgent(ctx context.Context, args map[string]any) (string, error) {
+	want, err := sizeArg(args).Clean()
+	if err != nil {
+		return "", err
+	}
+	if want == (v1.Size{}) {
+		return "", errors.New("say the cpu, memory or disk it should have")
+	}
+	e, err := s.resolve(ctx, str(args, "agent"), str(args, "target"))
+	if err != nil {
+		return "", err
+	}
+	if now := s.size(ctx, e); want.Or(now) == now {
+		return fmt.Sprintf("%s already has %s.", agentName(e), now), nil
+	}
+	if args["interrupt"] != true {
+		c, err := s.sessions(ctx, e)
+		if err == nil {
+			ss, err := c.List(ctx)
+			if err != nil {
+				s.dropClient(e)
+			}
+			var busy []string
+			for _, x := range ss {
+				if x.State == string(v1.SessionRunning) {
+					busy = append(busy, x.Name)
+				}
+			}
+			if len(busy) > 0 {
+				return "", fmt.Errorf("%s is working in %s right now, and a new size restarts it. Ask the user whether to interrupt it", agentName(e), strings.Join(busy, ", "))
+			}
+		}
+	}
+	t, err := s.target(ctx, e.Target)
+	if err != nil {
+		return "", err
+	}
+	m := e.Agent.Metadata
+	if err := t.Resize(ctx, target.AgentRef{Namespace: m.Namespace, Name: m.Name}, want); err != nil {
+		return "", err
+	}
+	s.dropClient(e)
+	s.invalidate()
+	return fmt.Sprintf("%s is restarting with %s. It keeps its files, conversations and sign-in.", agentName(e), want.Or(s.size(ctx, e))), nil
+}
+
+// sizeArg reads cpu, memory and disk; a model may give a number for a string.
+func sizeArg(args map[string]any) v1.Size {
+	get := func(k string) string {
+		if n, ok := args[k].(float64); ok {
+			return strconv.FormatFloat(n, 'f', -1, 64)
+		}
+		return str(args, k)
+	}
+	return v1.Size{CPU: get("cpu"), Memory: get("memory"), Disk: get("disk")}
 }
 
 func (s *Set) deleteAgent(ctx context.Context, args map[string]any) (string, error) {

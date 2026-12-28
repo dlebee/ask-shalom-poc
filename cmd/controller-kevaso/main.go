@@ -153,6 +153,9 @@ func runSession() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	service.Prepare(prog, work)
+	if err := os.WriteFile("/usr/local/bin/"+program.PaneCommand, program.PaneScript, 0o755); err != nil {
+		log.Printf("%s: %v", program.PaneCommand, err)
+	}
 	go service.KeepLogin(ctx, tm, session.LoginDir, prog.Login())
 	ready := make(chan struct{})
 	go service.KeepSessions(ctx, tm, prog, spec.Program, work, ready)

@@ -18,6 +18,7 @@ RUN sh /tmp/install.sh && rm /tmp/install.sh && HOME=/tmp/v grok --version > /et
 
 FROM cli
 COPY --from=build /out/ask-shalom-session /usr/local/bin/ask-shalom-session
+COPY --chmod=0755 program/shalom-pane.sh /usr/local/bin/shalom-pane
 ENV LANG=C.UTF-8 TERM=xterm-256color \
     ASK_SHALOM_PROGRAM=grok ASK_SHALOM_TMUX_SOCKET=/run/ask-shalom/tmux.sock
 RUN mkdir -p /run/ask-shalom && chown agent:agent /run/ask-shalom

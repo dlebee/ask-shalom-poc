@@ -190,7 +190,7 @@ func (s *Service) Get(ctx context.Context, name string) (session.Session, error)
 // read works out one session's state: a dead pane is done or failed by exit status; otherwise the
 // program reads the screen, and the service turns "idle after a turn" into done.
 func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
-	out := session.Session{Name: t.Name, Title: t.Title, Started: t.Created}
+	out := session.Session{Name: t.Name, Title: t.Title, Started: t.Created, Note: t.Note, Progress: t.Progress}
 	if t.Dead {
 		if t.DeadStatus == 0 {
 			out.State = string(v1.SessionDone)
@@ -483,7 +483,10 @@ func (s *Service) Run(ctx context.Context) {
 		} else {
 			panes := make([]session.Pane, 0, len(ss))
 			for _, x := range ss {
-				p := session.Pane{Name: x.Name, State: x.State, Title: x.Title, Message: x.Ask}
+				p := session.Pane{Name: x.Name, State: x.State, Title: x.Title, Message: x.Ask, Progress: x.Progress}
+				if p.Message == "" {
+					p.Message = x.Note
+				}
 				s.mu.Lock()
 				if tr := s.track[x.Name]; tr != nil && tr.remote != "" && p.Message == "" {
 					p.Message = tr.remote

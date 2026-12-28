@@ -13,6 +13,18 @@ export function StateText({ state }: { state: string }) {
   return <span class={`state state-${state}`}>{stateLabel[state] ?? state}</span>
 }
 
+// The status line an agent wrote on its pane.
+export function PaneNote({ note, progress }: { note?: string; progress?: number | null }) {
+  if (!note && progress == null) return null
+  return (
+    <div class="pane-note">
+      {note && <span>{note}</span>}
+      {progress != null && <span class="pane-bar" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${progress}%` }} /></span>}
+      {progress != null && <span>{progress}%</span>}
+    </div>
+  )
+}
+
 const avatarColors = [
   { bg: '#3E7CB1', fg: '#FAF7F0' },
   { bg: '#E0A93B', fg: '#1B2A41' },

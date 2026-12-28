@@ -225,6 +225,25 @@ func (t *Target) ReadFile(context.Context, target.AgentRef, string, int) ([]byte
 
 func (t *Target) SetLogin(context.Context, target.AgentRef, string, []byte) error { return nil }
 
+func (t *Target) DefaultSize() v1.Size { return v1.Size{CPU: "2", Memory: "4Gi", Disk: "20Gi"} }
+
+func (t *Target) Resize(ctx context.Context, ref target.AgentRef, size v1.Size) error {
+	if err := wait(ctx); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	a, err := t.find(ref)
+	if err != nil {
+		return err
+	}
+	if err := a.Agent.Spec.SetSize(size); err != nil {
+		return err
+	}
+	t.save()
+	return nil
+}
+
 func (t *Target) DeleteAgent(ctx context.Context, ref target.AgentRef) error {
 	if err := wait(ctx); err != nil {
 		return err
