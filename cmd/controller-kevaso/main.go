@@ -24,6 +24,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"kevaso.com/core/api/client"
 
@@ -138,16 +139,26 @@ func runSession() error {
 	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
 		return err
 	}
+	tm, work := service.Tmux{Socket: sock}, os.Getenv("ASK_SHALOM_WORKDIR")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return err
+	}
 	svc, err := service.New(service.Config{
-		Spec: spec, Program: prog, Tmux: service.Tmux{Socket: sock}, OwnServer: true,
-		Workdir: os.Getenv("ASK_SHALOM_WORKDIR"), Panes: service.NewKevasoFromEnv(),
+		Spec: spec, Program: prog, Tmux: tm, OwnServer: true,
+		Workdir: work, Panes: service.NewKevasoFromEnv(),
 	})
 	if err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	service.Prepare(prog, work)
+	go service.KeepLogin(ctx, tm, session.LoginDir, prog.Login())
+	ready := make(chan struct{})
+	go service.KeepSessions(ctx, tm, prog, spec.Program, work, ready)
+	<-ready
 	go svc.Run(ctx)
+	go func() { <-ctx.Done(); os.Exit(0) }()
 	go serveBoot(svc.ServeStatus)
 	addr := os.Getenv("ASK_SHALOM_LISTEN")
 	if addr == "" {
@@ -179,6 +190,11 @@ func serveBoot(status http.HandlerFunc) {
 		w.Header().Set(kevasoctl.HeaderBinary, sum)
 		if status != nil && r.Method == http.MethodGet && r.URL.Path == session.RouteStatus {
 			status(w, r)
+			return
+		}
+		if status != nil && r.Method == http.MethodPost && r.URL.Path == kevasoctl.RouteRestart {
+			w.WriteHeader(http.StatusNoContent)
+			time.AfterFunc(200*time.Millisecond, func() { os.Exit(0) }) // once it is answered
 			return
 		}
 		if r.Method != http.MethodGet {

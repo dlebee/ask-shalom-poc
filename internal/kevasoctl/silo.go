@@ -75,6 +75,8 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 	}
 	in := &kv1.Init{Timeout: "20m"}
 	for i, cmd := range install {
+		// Ubuntu's needrestart, after an apt install, waits for services that wait for this first boot.
+		cmd = "export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1\n" + cmd
 		in.Steps = append(in.Steps, kv1.InitStep{Name: "install-" + itoa(i+1), Shell: "bash", Run: cmd})
 	}
 	if w := a.Spec.Workspace; w != nil && len(w.Repos) > 0 {
@@ -101,6 +103,8 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string) *kv1.Silo {
 	for _, r := range a.Spec.Secrets {
 		sp.Secrets = append(sp.Secrets, siloSecret(r))
 	}
+	// The login made in the app: written into the silo as soon as the secret exists.
+	sp.Secrets = append(sp.Secrets, kv1.SiloSecret{Name: v1.LoginSecret(a.Metadata.Name), Deliver: kv1.DeliverFile, Path: session.LoginDir})
 	sp.Daemons = []kv1.Daemon{{
 		Name: kevasodef.SessionDaemon,
 		Run:  "export " + env + "\nmkdir -p /run/ask-shalom\n" + kevasodef.BootAndRun(sha, "session"),

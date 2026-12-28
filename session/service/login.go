@@ -110,3 +110,19 @@ func withLogin(cmd string) string {
 	f := `"$HOME/` + session.LoginEnv + `"`
 	return "if [ -r " + f + " ]; then . " + f + "; fi; exec " + cmd
 }
+
+// Prepare sets up the program's home in an agent. Never call it on a person's own machine: it changes
+// the program's settings there.
+func Prepare(prog program.Program, workdir string) {
+	p, ok := prog.(program.Preparer)
+	if !ok {
+		return
+	}
+	home, err := os.UserHomeDir()
+	if err == nil {
+		err = p.Prepare(home, workdir)
+	}
+	if err != nil {
+		log.Printf("preparing %s: %v", prog.Kind(), err)
+	}
+}

@@ -97,3 +97,8 @@ func Kinds() []string {
 	}
 	return out
 }
+
+// Preparer is a Program that sets up its home before its first session in an agent.
+type Preparer interface {
+	Prepare(home, workdir string) error
+}

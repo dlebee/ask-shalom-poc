@@ -174,16 +174,56 @@ func (t *Target) CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) 
 	return kevasodef.ToAgent(u)
 }
 
-// SetLogin is not built for Kevaso yet: there the token should be added to requests outside the silo
-// (a Grant with deliver: inject, E024), not placed in it.
-func (t *Target) SetLogin(context.Context, target.AgentRef, string, []byte) error {
-	return errors.New("signing in from the app does not work for agents on Kevaso yet")
+// SetLogin keeps the login in the Secret "<agent>-login", which nobody can read back. The agent's silo
+// names it (kevasoctl.SiloFor), so the host writes it into the silo's memory, now and when it changes.
+func (t *Target) SetLogin(ctx context.Context, ref target.AgentRef, key string, login []byte) error {
+	if ref.Namespace == "" || ref.Namespace == v1.SystemNamespace {
+		return fmt.Errorf("no agents in namespace %q", ref.Namespace)
+	}
+	if _, err := t.GetAgent(ctx, ref); err != nil {
+		return err
+	}
+	name, readable := v1.LoginSecret(ref.Name), false
+	s := &kv1.Secret{
+		TypeMeta:   meta.TypeMeta{APIVersion: "kevaso/v1", Kind: "Secret"},
+		ObjectMeta: meta.ObjectMeta{Namespace: ref.Namespace, Name: name, Labels: map[string]string{v1.LabelAgent: ref.Name}},
+		Spec: kv1.SecretSpec{ValueReadable: &readable, AllowedDelivery: []string{kv1.DeliverFile},
+			Data: map[string][]byte{key: login}},
+	}
+	err := t.c.Create(ctx, s)
+	if err == nil || !client.IsAlreadyExists(err) {
+		return err
+	}
+	var cur kv1.Secret
+	if err := t.c.Get(ctx, "Secret", ref.Namespace, name, &cur); err != nil {
+		return err
+	}
+	if cur.Labels[v1.LabelAgent] != ref.Name {
+		return fmt.Errorf("secret %s exists and isn't Ask Shalom's", name)
+	}
+	cur.Spec.Data = map[string][]byte{key: login}
+	return t.c.Update(ctx, &cur)
 }
 
-// DeleteAgent deletes the Agent and its silo (Kevaso doesn't cascade; the controller would too,
+// deleteLogin removes the agent's login, if it is Ask Shalom's.
+func (t *Target) deleteLogin(ctx context.Context, ref target.AgentRef) error {
+	var s kv1.Secret
+	if err := t.c.Get(ctx, "Secret", ref.Namespace, v1.LoginSecret(ref.Name), &s); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if s.Labels[v1.LabelAgent] != ref.Name {
+		return nil
+	}
+	return client.IgnoreNotFound(t.c.Delete(ctx, "Secret", s.Namespace, s.Name, client.SameObject(&s)))
+}
+
+// DeleteAgent deletes the Agent, its login and its silo (Kevaso doesn't cascade; the controller would too,
 // but the client doesn't wait for it).
 func (t *Target) DeleteAgent(ctx context.Context, ref target.AgentRef) error {
 	if err := t.c.Delete(ctx, kevasodef.Resource, ref.Namespace, ref.Name); err != nil && !client.IsNotFound(err) {
+		return err
+	}
+	if err := t.deleteLogin(ctx, ref); err != nil {
 		return err
 	}
 	l, err := t.c.List(ctx, "Silo", ref.Namespace)
@@ -306,7 +346,7 @@ func controllerObjects() []meta.Object {
 			Rules: []kv1.PolicyRule{
 				{Verbs: []string{"get", "list", "watch"}, Resources: []string{kevasodef.Resource}},
 				{Verbs: []string{"update"}, Resources: []string{kevasodef.Resource + "/status"}},
-				{Verbs: []string{"get", "list", "watch", "create", "delete"}, Resources: []string{"silos"}},
+				{Verbs: []string{"get", "list", "watch", "create", "update", "delete"}, Resources: []string{"silos"}},
 			}},
 		&kv1.ClusterRoleBinding{TypeMeta: tm("ClusterRoleBinding"), ObjectMeta: meta.ObjectMeta{Name: kevasodef.ControllerRole},
 			RoleRef:  kv1.RoleRef{Kind: "ClusterRole", Name: kevasodef.ControllerRole},

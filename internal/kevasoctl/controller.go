@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -182,6 +183,22 @@ func (r *Controller) reconcile(ctx context.Context, key informer.Key) (result, e
 		return result{RequeueAfter: 10 * time.Second}, r.setStatus(ctx, u, a, st)
 	}
 
+	if next := updated(silo, SiloFor(a, u.UID, r.sha)); next != nil {
+		// A new build or spec: the session service starts again, and its sessions with it (they keep
+		// their conversations), so not while one is working.
+		if slices.ContainsFunc(a.Status.Sessions, func(s v1.SessionBrief) bool { return s.State == v1.SessionRunning }) {
+			log.Printf("agent %s/%s: an update waits for its sessions", key.Namespace, key.Name)
+		} else {
+			if err := r.C.Update(ctx, next); err != nil {
+				return result{}, err
+			}
+			log.Printf("agent %s/%s: silo updated", key.Namespace, key.Name)
+			// Kevaso starts a daemon with its new command only once the old one ends.
+			r.restart(ctx, silo)
+			return result{RequeueAfter: 3 * time.Second}, nil
+		}
+	}
+
 	ds := daemon(silo, kevasodef.SessionDaemon)
 	if ds == nil || ds.State != "Running" {
 		st.Message = "session service " + orDash(stateOf(ds))
@@ -206,6 +223,17 @@ func (r *Controller) reconcile(ctx context.Context, key informer.Key) (result, e
 		log.Printf("agent %s/%s: session status: %v", key.Namespace, key.Name, err)
 	}
 	return result{RequeueAfter: 10 * time.Second}, r.setStatus(ctx, u, a, st)
+}
+
+// updated is the silo with what want changes and a silo takes while it runs: its session service (build
+// and spec) and its secrets. nil when there is nothing to change.
+func updated(silo, want *kv1.Silo) *kv1.Silo {
+	if reflect.DeepEqual(silo.Spec.Daemons, want.Spec.Daemons) && reflect.DeepEqual(silo.Spec.Secrets, want.Spec.Secrets) {
+		return nil
+	}
+	next := *silo
+	next.Spec.Daemons, next.Spec.Secrets = want.Spec.Daemons, want.Spec.Secrets
+	return &next
 }
 
 // HeaderBinary is sent by the running binary on the boot port with its own sha256; the one-shot
@@ -236,7 +264,10 @@ func (r *Controller) push(ctx context.Context, silo *kv1.Silo) (bool, error) {
 	arch := kevasodef.GoArch(strings.TrimSpace(string(machine)))
 	if sum := resp.Header.Get(HeaderBinary); sum != "" {
 		if sum != r.sha[arch] {
-			log.Printf("silo %s/%s runs another build (%.12s); keeping it", silo.Namespace, silo.Name, sum)
+			log.Printf("silo %s/%s runs another build (%.12s)", silo.Namespace, silo.Name, sum)
+			if len(silo.Spec.Daemons) == 1 && strings.Contains(silo.Spec.Daemons[0].Run, r.sha[arch]) {
+				r.restart(ctx, silo) // it was told to change, and hasn't
+			}
 		}
 		return true, nil
 	}
@@ -265,6 +296,25 @@ func (r *Controller) push(ctx context.Context, silo *kv1.Silo) (bool, error) {
 	}
 	log.Printf("silo %s/%s: session service binary (%s) pushed", silo.Namespace, silo.Name, arch)
 	return false, nil
+}
+
+// RouteRestart on the boot port ends the session service; its daemon starts it again. The sessions run
+// in their own tmux server, which stays.
+const RouteRestart = "/restart"
+
+func (r *Controller) restart(ctx context.Context, silo *kv1.Silo) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("http://%s:%d%s", silo.Status.SiloIP, kevasodef.BootPort, RouteRestart), nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		log.Printf("silo %s/%s: restart: %v", silo.Namespace, silo.Name, err)
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		log.Printf("silo %s/%s: restart: %s", silo.Namespace, silo.Name, resp.Status)
+	}
 }
 
 func (r *Controller) deleteSilos(ctx context.Context, key informer.Key) error {

@@ -128,8 +128,10 @@ func keeper(ctx context.Context, tm service.Tmux) error {
 	if !ok {
 		return fmt.Errorf("unknown program %q (have %v)", spec.Program.Kind, program.Kinds())
 	}
+	work := env("ASK_SHALOM_WORKDIR", os.Getenv("HOME")+"/work")
+	service.Prepare(prog, work)
 	go service.KeepLogin(ctx, tm, session.LoginDir, prog.Login())
-	service.KeepSessions(ctx, tm, prog, spec.Program, env("ASK_SHALOM_WORKDIR", os.Getenv("HOME")+"/work"), nil)
+	service.KeepSessions(ctx, tm, prog, spec.Program, work, nil)
 	return nil
 }
 
