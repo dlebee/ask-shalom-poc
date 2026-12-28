@@ -1,6 +1,8 @@
 package kevasoctl
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,5 +51,19 @@ func TestResize(t *testing.T) {
 	}
 	if c := ClaimFor(a, "u"); c.Spec.Size != "50Gi" || c.Name != old.Spec.Volumes[0].Claim {
 		t.Errorf("claim: %+v", c)
+	}
+}
+
+// Files are read from the home the agent's own process has, on both kinds of silo.
+func TestHome(t *testing.T) {
+	for _, onVolume := range []bool{true, false} {
+		s := SiloFor(v1.Agent{Metadata: v1.ObjectMeta{Name: "a", Namespace: "n"}, Spec: v1.AgentSpec{Program: v1.ProgramSpec{Kind: "claude"}}}, "u", map[string]string{"amd64": "1"}, onVolume)
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other := map[bool]string{true: oldHome, false: homePath}[onVolume]; Home(s) == other || !strings.Contains(string(b), Home(s)) {
+			t.Errorf("volume %v: %s", onVolume, Home(s))
+		}
 	}
 }

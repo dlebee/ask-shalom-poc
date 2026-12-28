@@ -32,6 +32,15 @@ const (
 // HomeClaim is the name of the claim for an agent's home.
 func HomeClaim(agent string) string { return agent + "-home" }
 
+// Home is where a silo's agent has its files: on its volume, or on the silo's own disk for one made
+// before agents had volumes.
+func Home(s *kv1.Silo) string {
+	if HasHome(s) {
+		return homePath
+	}
+	return oldHome
+}
+
 // HasHome says whether a silo has its agent's home on a volume.
 func HasHome(s *kv1.Silo) bool {
 	return slices.ContainsFunc(s.Spec.Volumes, func(v kv1.Volume) bool { return v.Name == HomeVolume })

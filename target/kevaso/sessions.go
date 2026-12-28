@@ -46,7 +46,7 @@ func (t *Target) ReadFile(ctx context.Context, ref target.AgentRef, path string,
 		return nil, err
 	}
 	var out bytes.Buffer
-	code, err := t.c.Exec(ctx, silo.Namespace, silo.Name, append([]string{"env", "HOME=/root"}, target.ReadCommand(path, limit)...), nil, &out, io.Discard)
+	code, err := t.c.Exec(ctx, silo.Namespace, silo.Name, append([]string{"env", "HOME=" + kevasoctl.Home(silo)}, target.ReadCommand(path, limit)...), nil, &out, io.Discard)
 	if err != nil {
 		return nil, err
 	}
