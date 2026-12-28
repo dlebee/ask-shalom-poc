@@ -180,6 +180,15 @@ export interface SessionCard {
      * RFC 3339
      */
     "started"?: string;
+
+    /**
+     * the agent's last words
+     */
+    "said"?: string;
+
+    /**
+     * else the end of its screen
+     */
     "lines": string[] | null;
     "error"?: string;
 }

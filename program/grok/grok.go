@@ -131,8 +131,10 @@ func (Program) State(screen []string) (v1.SessionState, string) {
 	}
 	// The bottom line is the key help; it is all that tells a running turn from a finished one.
 	bottom := ""
-	if len(lines) > 0 {
-		bottom = lines[len(lines)-1]
+	for i := len(lines) - 1; i >= 0 && bottom == ""; i-- {
+		if strings.Contains(lines[i], "Ctrl+") || strings.Contains(lines[i], ":select") {
+			bottom = lines[i]
+		}
 	}
 	if len(options(lines)) > 0 && strings.Contains(bottom, ":select") {
 		return v1.SessionNeedsYou, question(lines)
@@ -197,5 +199,33 @@ func tail(screen []string, n int) []string {
 	for end > 0 && strings.TrimSpace(screen[end-1]) == "" {
 		end--
 	}
-	return screen[max(0, end-n):end]
+	return withoutSidebar(screen[max(0, end-n):end])
+}
+
+// withoutSidebar cuts off the list of sessions Grok can show on the left when signed in: everything
+// up to a "│" that nearly every line has in the same column.
+func withoutSidebar(lines []string) []string {
+	count := map[int]int{}
+	split := make([][]rune, len(lines))
+	for i, l := range lines {
+		split[i] = []rune(l)
+		for c := 15; c < min(70, len(split[i])); c++ {
+			if split[i][c] == '│' {
+				count[c]++
+			}
+		}
+	}
+	for c, n := range count {
+		if len(lines) < 10 || n*10 < len(lines)*9 {
+			continue
+		}
+		out := make([]string, len(lines))
+		for i, r := range split {
+			if len(r) > c {
+				out[i] = string(r[c+1:])
+			}
+		}
+		return out
+	}
+	return lines
 }

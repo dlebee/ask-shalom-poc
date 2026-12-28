@@ -54,6 +54,7 @@ type tracked struct {
 	busy    bool      // a turn was asked for (prompt, send, answer) and hasn't ended
 	sawWork bool      // seen running since then
 	busyAt  time.Time // when
+	loading bool      // the program is only starting: it can sit idle a while before its first turn
 	ended   bool      // a turn has ended since the last input
 	remote  string    // remote-control note for the pane
 }
@@ -133,7 +134,7 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 		return session.Session{}, err
 	}
 	s.mu.Lock()
-	s.track[req.Name] = &tracked{busy: req.Prompt != "", busyAt: time.Now(), remote: remote}
+	s.track[req.Name] = &tracked{busy: req.Prompt != "", loading: true, busyAt: time.Now(), remote: remote}
 	s.mu.Unlock()
 	if keys != "" {
 		go func() { // type the remote-control command once the program shows its prompt
@@ -204,9 +205,13 @@ func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
 		}
 	case v1.SessionIdle, v1.SessionDone:
 		// A turn that ended: seen working, or asked for more than 3 s ago (a short turn between
-		// reads). Until then the old screen (an earlier answer) doesn't count.
-		if tr.busy && (tr.sawWork || time.Since(tr.busyAt) > 3*time.Second) {
-			tr.busy, tr.sawWork, tr.ended = false, false, true
+		// reads; 20 s when the program is starting). Until then the old screen (an earlier answer) doesn't count.
+		grace := 3 * time.Second
+		if tr.loading {
+			grace = 20 * time.Second
+		}
+		if tr.busy && (tr.sawWork || time.Since(tr.busyAt) > grace) {
+			tr.busy, tr.sawWork, tr.loading, tr.ended = false, false, false, true
 		}
 		if tr.busy {
 			st = v1.SessionRunning

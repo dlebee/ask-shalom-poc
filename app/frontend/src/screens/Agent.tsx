@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { AgentOverview, AgentView, PaneRef, SessionCard } from '../api'
+import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
 import { StateText, ago, errText, stateLabel } from './common'
 
@@ -76,9 +77,9 @@ export function AgentScreen({ agent, onOpen }: { agent: AgentView; onOpen: (p: P
                 {c.title && c.title !== c.name && <span class="session-title">{c.title}</span>}
                 {c.started && <span>started {ago(c.started, Date.now())}</span>}
               </span>
-              <span class="session-preview">
+              {c.said ? <div class="session-said"><Markdown text={c.said} /></div> : <span class="session-preview">
                 {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}
-              </span>
+              </span>}
             </button>
             {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (
               <div class="session-ask">

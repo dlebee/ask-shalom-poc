@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dlebee/ask-shalom-poc/target"
 )
 
 // previewLines is how much of each session's screen the agent overview shows.
@@ -17,7 +19,8 @@ type SessionCard struct {
 	Title   string   `json:"title,omitempty"`
 	Ask     string   `json:"ask,omitempty"`
 	Started string   `json:"started,omitempty"` // RFC 3339
-	Lines   []string `json:"lines"`
+	Said    string   `json:"said,omitempty"`    // the agent's last words
+	Lines   []string `json:"lines"`             // else the end of its screen
 	Error   string   `json:"error,omitempty"`
 }
 
@@ -53,6 +56,10 @@ func (b *Backend) Overview(p PaneRef) AgentOverview {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if said := lastSaid(ctx, sc, c.Name); said != "" {
+				c.Said = said
+				return
+			}
 			o, err := sc.Output(ctx, c.Name, 60)
 			if err != nil {
 				c.Error = err.Error()
@@ -63,6 +70,20 @@ func (b *Backend) Overview(p PaneRef) AgentOverview {
 	}
 	wg.Wait()
 	return out
+}
+
+// lastSaid is the last thing the agent said in a session, if its program keeps the conversation.
+func lastSaid(ctx context.Context, sc target.SessionClient, name string) string {
+	c, err := sc.Chat(ctx, name)
+	if err != nil || !c.Available {
+		return ""
+	}
+	for i := len(c.Messages) - 1; i >= 0; i-- {
+		if m := c.Messages[i]; m.Role == "agent" {
+			return m.Text
+		}
+	}
+	return "Nothing said yet."
 }
 
 // tail returns the last n lines that aren't blank.

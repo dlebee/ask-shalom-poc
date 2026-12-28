@@ -77,3 +77,23 @@ func TestScreens(t *testing.T) {
 		}
 	}
 }
+
+// Signed in, Grok can draw a sidebar next to all of this.
+func TestSidebar(t *testing.T) {
+	side := func(screen string) []string {
+		var out []string
+		for _, l := range append(strings.Split(screen, "\n"), make([]string, 12)...) {
+			out = append(out, "  ◇ Some other session            1mo  │"+l)
+		}
+		return out
+	}
+	for screen, want := range map[string]v1.SessionState{running: v1.SessionRunning, command: v1.SessionNeedsYou, edit: v1.SessionNeedsYou, done: v1.SessionIdle} {
+		st, ask := (Program{}).State(side(screen))
+		if _, plain := (Program{}).State(strings.Split(screen, "\n")); st != want || ask != plain {
+			t.Errorf("%s %q, want %s %q", st, ask, want, plain)
+		}
+	}
+	if k, err := (Program{}).Answer(side(command), true); k != "3" || err != nil {
+		t.Errorf("%q %v", k, err)
+	}
+}
