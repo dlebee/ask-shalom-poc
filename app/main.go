@@ -11,6 +11,7 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
+	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
 	_ "github.com/dlebee/ask-shalom-poc/program/grok"
 	"github.com/dlebee/ask-shalom-poc/shalom/memory"
@@ -26,15 +27,18 @@ var assets embed.FS
 // wiring is the one switch between fake and real data: ASKSHALOM_DATA=fake (fake targets,
 // empty), demo (fake targets with agents and sessions) or real, the default (the registered target
 // platforms, the config files on this machine, Shalom's model from shalom/models, default local
-// Qwen, or $ASK_SHALOM_MODEL, and this device's conversation memory). Voice stays a stub.
+// Qwen, or $ASK_SHALOM_MODEL, this device's conversation memory, and speech on this Mac).
 func wiring() backend.Wiring {
 	switch os.Getenv("ASKSHALOM_DATA") {
 	case "demo":
-		return fake.Wiring(true)
+		w := fake.Wiring(true)
+		if os.Getenv("ASKSHALOM_VOICE") == "local" { // demo agents, real ears
+			w.Voice = localVoice()
+		}
+		return w
 	case "fake":
 		return fake.Wiring(false)
 	default:
-		f := fake.Wiring(false)
 		spec := models.Default()
 		model, _, err := models.New(spec)
 		if err != nil {
@@ -50,10 +54,27 @@ func wiring() backend.Wiring {
 		}
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
-			Model: model, Memory: mem, Voice: f.Voice,
+			Model: model, Memory: mem, Voice: localVoice(),
 			Models: []backend.ModelChoice{{ID: spec, Label: spec + " · Shalom's model ($ASK_SHALOM_MODEL)"}},
 		}
 	}
+}
+
+// localVoice hears and speaks on this Mac. ASKSHALOM_VOICE_FILES (WAV files, 16 kHz mono) replaces the
+// microphone, and what would be spoken is then written next to the first one, for tests.
+func localVoice() *localvoice.Voice {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	dir = filepath.Join(dir, "Ask Shalom", "models")
+	if d := os.Getenv("ASKSHALOM_VOICE_MODELS"); d != "" {
+		dir = d
+	}
+	if f := filepath.SplitList(os.Getenv("ASKSHALOM_VOICE_FILES")); len(f) > 0 {
+		return localvoice.New(dir, localvoice.FileSource{Paths: f}, localvoice.FilePlayer{Dir: filepath.Dir(f[0])})
+	}
+	return localvoice.New(dir, nil, nil)
 }
 
 func settingsPath(mode string) string {

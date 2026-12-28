@@ -5,3 +5,25 @@ export interface Transcript {
     "text": string;
     "final": boolean;
 }
+
+/**
+ * VoiceSetup says what a Voice still needs before it can listen.
+ */
+export interface VoiceSetup {
+    "ready": boolean;
+
+    /**
+     * Missing are the things only the user can put right, in plain words.
+     */
+    "missing": string[] | null;
+
+    /**
+     * DownloadMB is the size of what Install fetches; 0 when there is nothing to fetch.
+     */
+    "downloadMB": number;
+
+    /**
+     * Percent is the running download's progress; -1 when none is running.
+     */
+    "percent": number;
+}

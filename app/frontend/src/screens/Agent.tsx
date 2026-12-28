@@ -1,8 +1,9 @@
 // The agent overview: every session of one agent at a glance.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { AgentOverview, AgentView, PaneRef, SessionCard } from '../api'
+import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard } from '../api'
 import { StateText, ago, errText, stateLabel } from './common'
+import { VoiceButtons } from './VoiceButtons'
 
 const order = ['needs-you', 'failed', 'running', 'idle', 'done']
 const rank = (s: string) => { const i = order.indexOf(s); return i < 0 ? order.length : i }
@@ -15,7 +16,7 @@ function summary(cards: SessionCard[]): string {
     .join(' · ')
 }
 
-export function AgentScreen({ agent, onOpen }: { agent: AgentView; onOpen: (p: PaneRef) => void }) {
+export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: AgentView; onOpen: (p: PaneRef) => void }) {
   const ref: PaneRef = { target: agent.target, namespace: agent.namespace, agent: agent.name, session: '' }
   const [view, setView] = useState<AgentOverview | null>(null)
   const [adding, setAdding] = useState(false)
@@ -54,7 +55,12 @@ export function AgentScreen({ agent, onOpen }: { agent: AgentView; onOpen: (p: P
           <h1>{agent.name}</h1>
           <span>{agent.programLabel}{cards.length > 0 && ` · ${summary(cards)}`}</span>
         </div>
-        {ready && !adding && <button class="btn btn-outline" onClick={() => setAdding(true)}>New session</button>}
+        {ready && (
+          <div class="agent-actions">
+            {!adding && <button class="btn btn-outline" onClick={() => setAdding(true)}>New session</button>}
+            <VoiceButtons info={info} to={ref} />
+          </div>
+        )}
       </div>
       {adding && <NewSession agentRef={ref} onCancel={() => setAdding(false)} onStarted={onOpen} />}
       {error && <p class="form-error" role="alert">{error}</p>}

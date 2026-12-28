@@ -64,6 +64,13 @@ export function InstallDefinition(name: string): $CancellablePromise<$models.Tar
     return $Call.ByID(4181907250, name);
 }
 
+/**
+ * InstallVoice downloads what listening needs. Its progress comes as EventVoiceSetup.
+ */
+export function InstallVoice(): $CancellablePromise<$models.VoiceSetup> {
+    return $Call.ByID(4252791043);
+}
+
 export function Models(): $CancellablePromise<$models.ModelChoice[] | null> {
     return $Call.ByID(1950421510);
 }
@@ -88,6 +95,18 @@ export function PickConfigFile(): $CancellablePromise<$models.ConfigFile> {
 
 export function Programs(): $CancellablePromise<$models.ProgramChoice[] | null> {
     return $Call.ByID(3280306937);
+}
+
+/**
+ * ReadAloud speaks text; key comes back in EventSpeaking so its button can show it. ReadAnswer does
+ * the same with a session's last answer. Both return when it is over; StopSpeaking stops them.
+ */
+export function ReadAloud(key: string, text: string): $CancellablePromise<void> {
+    return $Call.ByID(1871284255, key, text);
+}
+
+export function ReadAnswer(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(330997874, p);
 }
 
 export function RemoveTarget(name: string): $CancellablePromise<$models.Settings> {
@@ -121,11 +140,12 @@ export function SetVoice(v: $models.VoiceSettings): $CancellablePromise<$models.
 }
 
 /**
- * StartListening starts push to talk ("ptt": held until StopListening) or a live call ("call":
- * every finished sentence goes to Shalom and its answer is spoken, until StopListening).
+ * StartListening starts push to talk ("ptt": until StopListening) or a live call ("call": every
+ * finished sentence is sent and its answer spoken, until StopVoice). to is who hears it: nil is
+ * Shalom, a session gets your words straight, an agent without a session picks the one that fits.
  */
-export function StartListening(mode: string): $CancellablePromise<void> {
-    return $Call.ByID(2762148421, mode);
+export function StartListening(mode: string, to: $models.PaneRef | null): $CancellablePromise<void> {
+    return $Call.ByID(2762148421, mode, to);
 }
 
 export function StartSession(p: $models.PaneRef, prompt: string): $CancellablePromise<$models.PaneRef> {
@@ -133,14 +153,19 @@ export function StartSession(p: $models.PaneRef, prompt: string): $CancellablePr
 }
 
 /**
- * StopListening ends listening. In push to talk, what you said goes to Shalom as a message.
+ * StopListening ends listening. In push to talk, what you said is sent. Messages to Shalom return
+ * their chat entries, which are emitted too.
  */
 export function StopListening(): $CancellablePromise<$models.ChatEntry[] | null> {
     return $Call.ByID(567132545);
 }
 
+export function StopSpeaking(): $CancellablePromise<void> {
+    return $Call.ByID(90615542);
+}
+
 /**
- * StopVoice drops whatever is being heard, sending nothing ("never mind", Esc).
+ * StopVoice hangs up, or drops what is being heard, sending nothing ("never mind", Esc).
  */
 export function StopVoice(): $CancellablePromise<void> {
     return $Call.ByID(3643652342);
@@ -148,4 +173,8 @@ export function StopVoice(): $CancellablePromise<void> {
 
 export function Targets(): $CancellablePromise<$models.TargetView[] | null> {
     return $Call.ByID(3763900730);
+}
+
+export function VoiceSetup(): $CancellablePromise<$models.VoiceSetup> {
+    return $Call.ByID(531296731);
 }

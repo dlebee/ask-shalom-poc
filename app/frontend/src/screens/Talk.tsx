@@ -2,6 +2,8 @@ import { useEffect, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { AgentView, AppInfo, Transcript, VoiceState } from '../api'
 import { Logo } from '../icons'
+import { errText } from './common'
+import { whoName } from './VoiceButtons'
 
 const heights = [18, 34, 26, 42, 22, 30, 16]
 const delays = [0, .15, .3, .1, .25, .05, .2]
@@ -31,24 +33,31 @@ export function Talk({ voice, info, agents }: { voice: VoiceState; info: AppInfo
   const call = voice.mode === 'call'
   const switchMode = async (m: 'ptt' | 'call') => {
     if (m === voice.mode) return
-    await Backend.StopVoice()
-    await Backend.StartListening(m)
+    setHeard({ text: '', final: false })
+    try { await Backend.StartListening(m, voice.to) } catch (e) { console.warn(errText(e)) }
   }
-  const dest = destination(heard.text, agents)
+  const who = whoName(voice.to)
+  const direct = !!voice.to?.session
+  const dest = direct ? who : voice.to ? voice.to.agent : destination(heard.text, agents)
   const listening = voice.phase === 'listening'
-  const steps = [['listening', 'Listening'], ['sending', 'Sending to the agent'], ['answering', 'Shalom answers']]
+  const steps = [['listening', 'Listening'], ['sending', voice.to ? 'Sending' : 'Shalom is on it'],
+    ...(voice.to && call ? [['working', `${voice.to.agent} is working`]] : []),
+    ...(call ? [['answering', `${voice.to?.agent ?? 'Shalom'} answers`]] : [])]
 
   return (
-    <div class="talk" role="dialog" aria-label="Talking to Shalom">
+    <div class="talk" role="dialog" aria-label={`Talking to ${who}`}>
       <div class="talk-top">
         <div>
           <div class="seg" role="group" aria-label="Talk mode">
             <button aria-pressed={!call} disabled={!info.settings.voice.pushToTalk} onClick={() => switchMode('ptt')}>Push to talk</button>
             <button aria-pressed={call} disabled={!info.settings.voice.liveCall} onClick={() => switchMode('call')}>Live call</button>
           </div>
-          <span class="muted" style={{ fontSize: '14px' }}>{call ? 'On a call' : 'Listening'} · Shalom on {info.modelName}</span>
+          <span class="muted" style={{ fontSize: '14px' }}>{call ? 'On a call with' : 'Talking to'} <b class="talk-who">{who}</b>{!voice.to && ` on ${info.modelName}`}</span>
         </div>
-        <button class="btn btn-outline" onClick={() => Backend.StopVoice()}>{call ? 'Esc · hang up' : 'Esc · stop listening'}</button>
+        <div>
+          {!call && <button class="btn btn-dawn" onClick={() => Backend.StopListening().catch((e) => console.warn(errText(e)))}>Send it</button>}
+          <button class="btn btn-outline" onClick={() => Backend.StopVoice()}>{call ? 'Esc · hang up' : 'Esc · never mind'}</button>
+        </div>
       </div>
 
       <div class="talk-orb">
@@ -57,6 +66,7 @@ export function Talk({ voice, info, agents }: { voice: VoiceState; info: AppInfo
       </div>
 
       <p class="heard" aria-live="polite">{heard.text || ' '}{!heard.final && <span class="dots">…</span>}</p>
+      {voice.note && <p class="talk-note" role="status">{voice.note}</p>}
 
       <div class={`bars${listening ? '' : ' still'}`} aria-hidden="true">
         {heights.map((h, i) => <div key={i} style={{ height: `${h}px`, animationDelay: `${delays[i]}s` }} />)}
@@ -70,7 +80,7 @@ export function Talk({ voice, info, agents }: { voice: VoiceState; info: AppInfo
         <ol class="steps">
           {steps.map(([id, label], i) => <li key={id} class={voice.phase === id ? 'on' : ''}>{i + 1} · {label}</li>)}
         </ol>
-        <span class="talk-hint">Name another agent to send it somewhere else, or press Esc to drop it.</span>
+        <span class="talk-hint">{voice.to ? (call ? 'Talk over an answer to stop it. Press Esc to hang up.' : 'Press Esc to drop it.') : 'Name another agent to send it somewhere else, or press Esc to drop it.'}</span>
       </div>
     </div>
   )

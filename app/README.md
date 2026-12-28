@@ -20,11 +20,19 @@ wails3 build && ./bin/ask-shalom
 - `fake`: fake targets with nothing on them, sample config files, fake Shalom model and voice.
 - `demo`: the same, with agents and sessions already running.
 - `real` (default): `target.Open` (the platforms registered by `target/kevaso`, `target/kubernetes` once they land)
-  and the real config files in `~/.kevaso` and `~/.kube`. Shalom's model and voice stay stubs until
-  the `shalom` package ships them.
+  and the real config files in `~/.kevaso` and `~/.kube`. Voice runs on this Mac (see below).
 
 Settings live in `~/Library/Application Support/Ask Shalom/settings[-fake|-demo].json`
 (`ASKSHALOM_SETTINGS` overrides). They hold only target refs, theme and voice choices.
+
+## Voice
+
+`internal/localvoice` listens with the microphone, finds pauses (0.6 s), turns speech into text with
+whisper.cpp and speaks with the system's voice. It needs `brew install whisper-cpp`; the app downloads the
+speech model (191 MB) into `~/Library/Application Support/Ask Shalom/models` when you first use it.
+Without a microphone: `ASKSHALOM_DATA=demo ASKSHALOM_VOICE=local ASKSHALOM_VOICE_FILES=a.wav:b.wav` (16 kHz
+mono) hears those files and writes what it would say next to the first one. The hearing tests run with
+`SHALOM_VOICE_MODELS=<folder with the models> go test ./internal/localvoice`.
 
 ## Layout
 
@@ -34,7 +42,8 @@ internal/backend/         the one service the UI calls; talks only to target and
   backend.go              targets, agents, chat, live pane, refresh loop and "it's done" notices
   assistant.go            Shalom's tool loop over shalom.Model, with the MCP tool names
   fleet.go                open targets, agents and sessions read live
-  voice.go                push to talk and live call over shalom.Voice
+  voice.go                push to talk, live calls and reading aloud, for Shalom, an agent or a session
+  spoken.go               what is said aloud: a session's last answer, shortened
   wiring.go, store.go     the switch's types, real config discovery, settings file
 internal/fake/            fake target platform, keyword-routing model, memory, stub voice
 frontend/src/             Preact screens: Empty, Settings (Targets, Voice), CreateAgent, Main, Talk

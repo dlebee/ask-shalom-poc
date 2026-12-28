@@ -24,6 +24,7 @@ type VoiceSettings struct {
 	WakePhrase string `json:"wakePhrase"`
 	PushToTalk bool   `json:"pushToTalk"`
 	LiveCall   bool   `json:"liveCall"`
+	ReadAloud  bool   `json:"readAloud"` // speak every answer, not only in a call
 }
 
 func defaultSettings() Settings {

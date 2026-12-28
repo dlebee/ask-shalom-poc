@@ -6,7 +6,7 @@ import * as Ev from '../bindings/events'
 export { Backend }
 export type {
   AgentOverview, AgentView, AppInfo, AskView, ChatEntry, ConfigFile, CreateAgentRequest, ModelChoice, PaneOutput,
-  PaneRef, ProgramChoice, Route, SessionCard, SessionView, Settings, TargetView, Transcript, VoiceSettings, VoiceState,
+  PaneRef, ProgramChoice, Route, SessionCard, SessionView, Settings, TargetView, Transcript, VoiceSettings, VoiceSetup, VoiceState,
 } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/backend'
 export type { Health, Host, Ref } from '../bindings/github.com/dlebee/ask-shalom-poc/target'
 
