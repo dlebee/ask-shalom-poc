@@ -21,6 +21,8 @@
             <string>appicon</string>
         <key>LSMinimumSystemVersion</key>
             <string>12.0.0</string>
+        <key>NSMicrophoneUsageDescription</key>
+            <string>Ask Shalom listens while you hold the mic or are on a call. What you say is turned into text on this Mac.</string>
         <key>NSHighResolutionCapable</key>
             <string>true</string>
         <key>NSHumanReadableCopyright</key>

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { AgentView, AppInfo, ChatEntry, PaneOutput, PaneRef } from '../api'
-import { Brand, Logo, MicIcon, PhoneIcon, SlidersIcon } from '../icons'
+import { Brand, Logo, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
 import { Avatar, ModeBadge, StateText, errText } from './common'
+import { SpeakerButton, VoiceButtons, readSession } from './VoiceButtons'
 
 type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onNewAgent: () => void }
 
@@ -47,11 +48,11 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
       <div class="main">
         <Sidebar agents={agents} selected={selected} onSelect={setSelected} onNewAgent={onNewAgent} />
         {open ? (
-          <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} agent={open} onOpen={setSelected} />
+          <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} info={info} agent={open} onOpen={setSelected} />
         ) : selected && !selected.session ? (
           <section class="middle"><p class="note">{selected.agent} isn't there any more.</p></section>
         ) : selected ? (
-          <Direct agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
+          <Direct info={info} agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
         ) : (
           <>
             <ShalomChat info={info} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
@@ -110,7 +111,6 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
 }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const [held, setHeld] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [chat.length])
 
@@ -122,18 +122,6 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
     setBusy(true)
     merge(await Backend.Send(t))
     setBusy(false)
-  }
-
-  const pressMic = async () => {
-    if (!info.settings.voice.pushToTalk) return
-    setHeld(true)
-    await Backend.StartListening('ptt')
-    const up = async () => {
-      removeEventListener('pointerup', up)
-      setHeld(false)
-      merge(await Backend.StopListening())
-    }
-    addEventListener('pointerup', up)
   }
 
   const answer = async (id: string, approve: boolean) => {
@@ -172,6 +160,7 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
           <div class="shalom-says" key={e.id}>
             {e.route && tag(e.route)}
             <span>{e.text}</span>
+            <SpeakerButton id={e.id} read={() => Backend.ReadAloud(e.id, e.text)} />
             {e.ask && (e.ask.answered ? (
               <span class="small muted">{e.ask.answered === 'approved' ? 'You approved.' : 'You said not yet.'}</span>
             ) : e.ask.question.startsWith('sign in:') ? (
@@ -191,12 +180,8 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
       </div>
       <form class="composer" onSubmit={send}>
         <label for="sh-msg" class="sr-only">Message Shalom</label>
-        <input id="sh-msg" class="input" value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder="Message Shalom, or say “Hey Shalom”" autoComplete="off" />
-        {info.settings.voice.liveCall && (
-          <button type="button" class="call-btn" aria-label="Start a live call with Shalom" title="Live call" onClick={() => Backend.StartListening('call')}><PhoneIcon /></button>
-        )}
-        <button type="button" class={`mic${held ? ' held' : ''}`} aria-label="Hold to talk to Shalom" title={info.settings.voice.pushToTalk ? 'Hold to talk' : 'Push to talk is off in Settings › Voice'}
-          disabled={!info.settings.voice.pushToTalk} onPointerDown={pressMic}><MicIcon /></button>
+        <input id="sh-msg" class="input" value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder="Message Shalom" autoComplete="off" />
+        <VoiceButtons info={info} to={null} />
       </form>
     </section>
   )
@@ -246,7 +231,7 @@ function Live({ focus }: { focus: PaneRef | null }) {
   )
 }
 
-function Direct({ pane, agent, onAgent }: { pane: PaneRef; agent?: AgentView; onAgent: () => void }) {
+function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; agent?: AgentView; onAgent: () => void }) {
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
@@ -277,7 +262,7 @@ function Direct({ pane, agent, onAgent }: { pane: PaneRef; agent?: AgentView; on
       <div class="agent-head">
         <div class="middle-head">
           <button class="back-btn" onClick={onAgent}>← All of {pane.agent}'s sessions</button>
-          <h1>{pane.agent} · {pane.session} {talk?.state && <StateText state={talk.state} />}</h1>
+          <h1>{pane.agent} · {pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
           <span>Straight to this session, without Shalom.</span>
         </div>
         <div class="seg" role="group" aria-label="View">
@@ -293,6 +278,7 @@ function Direct({ pane, agent, onAgent }: { pane: PaneRef; agent?: AgentView; on
       <form class="composer" onSubmit={send}>
         <label for="direct-msg" class="sr-only">Message {pane.agent}</label>
         <input id="direct-msg" class="input" value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder={`Message ${pane.agent} · ${pane.session}`} autoComplete="off" />
+        <VoiceButtons info={info} to={pane} />
       </form>
     </section>
   )

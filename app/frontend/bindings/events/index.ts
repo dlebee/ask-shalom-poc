@@ -29,6 +29,11 @@ export const Focus = "focus";
 export const SignIn = "sign-in";
 
 /**
+ * Name of the custom event "speaking".
+ */
+export const Speaking = "speaking";
+
+/**
  * Name of the custom event "transcript".
  */
 export const Transcript = "transcript";
@@ -37,4 +42,9 @@ export const Transcript = "transcript";
  * Name of the custom event "voice".
  */
 export const Voice = "voice";
+
+/**
+ * Name of the custom event "voiceSetup".
+ */
+export const VoiceSetup = "voiceSetup";
 

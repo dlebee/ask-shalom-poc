@@ -212,6 +212,9 @@ func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
 		}
 		if tr.busy && (tr.sawWork || time.Since(tr.busyAt) > grace) {
 			tr.busy, tr.sawWork, tr.loading, tr.ended = false, false, false, true
+			if c := s.chats[t.Name]; c != nil {
+				c.ended.Store(true)
+			}
 		}
 		if tr.busy {
 			st = v1.SessionRunning

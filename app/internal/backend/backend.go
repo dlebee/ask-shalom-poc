@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dlebee/ask-shalom-poc/shalom/router"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,8 @@ const (
 	EventTranscript = "transcript" // Transcript
 	EventSignIn     = "sign-in"    // SignInState
 	EventVoice      = "voice"      // VoiceState
+	EventVoiceSetup = "voiceSetup" // VoiceSetup, while its model downloads
+	EventSpeaking   = "speaking"   // string: the key given to ReadAloud, "" when it is quiet
 )
 
 func init() {
@@ -34,6 +37,8 @@ func init() {
 	application.RegisterEvent[Transcript](EventTranscript)
 	application.RegisterEvent[SignInState](EventSignIn)
 	application.RegisterEvent[VoiceState](EventVoice)
+	application.RegisterEvent[VoiceSetup](EventVoiceSetup)
+	application.RegisterEvent[string](EventSpeaking)
 }
 
 type Backend struct {
@@ -45,8 +50,10 @@ type Backend struct {
 	chat   []ChatEntry
 	seq    int
 	focus  *PaneRef
-	last   map[string]string // agent/session -> state, for "it's done" notices
-	voice  voiceRun
+	last   map[string]string  // agent/session -> state, for "it's done" notices
+	voice  *voiceRun          // nil: not listening
+	speak  context.CancelFunc // stops what is being read aloud
+	speakN int
 	emit   func(name string, data any)
 	cancel context.CancelFunc
 	signIn context.CancelFunc // the sign-in under way (signin.go)
@@ -76,6 +83,11 @@ func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 func (b *Backend) ServiceShutdown() error {
 	if b.cancel != nil {
 		b.cancel()
+	}
+	b.StopVoice()
+	b.StopSpeaking()
+	if c, ok := b.w.Voice.(io.Closer); ok {
+		return c.Close()
 	}
 	return nil
 }
@@ -349,6 +361,7 @@ func (b *Backend) Send(text string) ([]ChatEntry, error) {
 		reply = b.entry("shalom", "Something went wrong: "+err.Error(), nil, nil)
 	}
 	go b.refresh(context.Background())
+	b.aloud(reply.ID, func() string { return reply.Text })
 	return []ChatEntry{me, reply}, nil
 }
 
@@ -362,6 +375,16 @@ func (b *Backend) SendDirect(p PaneRef, text string) error {
 	b.setFocus(p)
 	err = sc.Send(context.Background(), p.Session, text)
 	go b.refresh(context.Background())
+	if err == nil {
+		b.aloud(paneKey(p), func() string {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			defer cancel()
+			if s, err := b.waitTurn(ctx, p); err != nil || s.State != "done" && s.State != "idle" {
+				return ""
+			}
+			return b.lastAnswer(ctx, p)
+		})
+	}
 	return err
 }
 

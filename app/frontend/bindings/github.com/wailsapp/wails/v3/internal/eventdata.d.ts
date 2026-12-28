@@ -16,8 +16,10 @@ declare module "@wailsio/runtime" {
             "chat": backend$0.ChatEntry;
             "focus": backend$0.PaneRef;
             "sign-in": backend$0.SignInState;
+            "speaking": string;
             "transcript": backend$0.Transcript;
             "voice": backend$0.VoiceState;
+            "voiceSetup": backend$0.VoiceSetup;
         }
     }
 }

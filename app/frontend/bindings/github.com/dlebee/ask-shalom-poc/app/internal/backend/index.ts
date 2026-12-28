@@ -27,5 +27,6 @@ export type {
     TargetView,
     Transcript,
     VoiceSettings,
+    VoiceSetup,
     VoiceState
 } from "./models.js";

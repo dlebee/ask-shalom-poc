@@ -1,0 +1,223 @@
+package backend_test
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
+	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
+	"github.com/dlebee/ask-shalom-poc/shalom"
+)
+
+// voice is one the test talks through: say what is heard, read what is spoken.
+type voice struct {
+	mu     sync.Mutex
+	in     chan shalom.Transcript
+	spoken []string
+	cut    []string
+	slow   time.Duration
+}
+
+func (v *voice) Listen(ctx context.Context) (<-chan shalom.Transcript, error) {
+	out, in := make(chan shalom.Transcript), make(chan shalom.Transcript, 16)
+	v.mu.Lock()
+	v.in = in
+	v.mu.Unlock()
+	go func() {
+		defer close(out)
+		for {
+			select {
+			case t := <-in:
+				out <- t
+			case <-ctx.Done():
+				for len(in) > 0 {
+					out <- <-in
+				}
+				return
+			}
+		}
+	}()
+	return out, nil
+}
+
+func (v *voice) hear(text string, final bool) { v.in <- shalom.Transcript{Text: text, Final: final} }
+
+func (v *voice) Speak(ctx context.Context, text string) error {
+	v.mu.Lock()
+	v.spoken = append(v.spoken, text)
+	d := v.slow
+	v.mu.Unlock()
+	select {
+	case <-time.After(d):
+	case <-ctx.Done():
+		v.mu.Lock()
+		v.cut = append(v.cut, text)
+		v.mu.Unlock()
+	}
+	return ctx.Err()
+}
+
+func (v *voice) wait(t *testing.T, n int) string {
+	t.Helper()
+	for range 300 {
+		v.mu.Lock()
+		if len(v.spoken) >= n {
+			defer v.mu.Unlock()
+			return v.spoken[n-1]
+		}
+		v.mu.Unlock()
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("only heard %q", v.spoken)
+	return ""
+}
+
+func setup(t *testing.T) (*backend.Backend, *voice, func(agent, session string) string) {
+	w, v := fake.Wiring(true), &voice{}
+	w.Voice = v
+	b, err := backend.New(w, filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"personal", "gluwa"} { // fake clusters
+		if _, err := b.AddTarget(backend.ConfigFile{Path: "fake", Platform: "kevaso"}, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return b, v, func(agent, session string) string {
+		for _, a := range b.Agents() {
+			for _, s := range a.Sessions {
+				if a.Name == agent && s.Name == session {
+					return s.State
+				}
+			}
+		}
+		return "?"
+	}
+}
+
+func ref(t *testing.T, b *backend.Backend, agent, session string) *backend.PaneRef {
+	for _, a := range b.Agents() {
+		if a.Name == agent {
+			return &backend.PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: agent, Session: session}
+		}
+	}
+	t.Fatalf("no agent %s", agent)
+	return nil
+}
+
+// A call to an agent whose only session needs you: the question is said first, only a plain yes to
+// that question approves it, and then the answer is spoken.
+func TestCallApproves(t *testing.T) {
+	b, v, state := setup(t)
+	if err := b.StartListening("call", ref(t, b, "reviewer", "")); err != nil {
+		t.Fatal(err)
+	}
+	defer b.StopVoice()
+	if q := v.wait(t, 1); !strings.HasPrefix(q, "reviewer needs you. Merge PR #12?") || !strings.HasSuffix(q, "Yes or no?") {
+		t.Fatalf("%q", q)
+	}
+	v.hear("Yes, but wait for the docs", true)
+	if q := v.wait(t, 2); !strings.HasPrefix(q, "I didn't send that") || state("reviewer", "pr-12") != "needs-you" {
+		t.Fatalf("%q, %s", q, state("reviewer", "pr-12"))
+	}
+	v.hear("Yes.", true)
+	if a := v.wait(t, 3); !strings.Contains(a, "Merged into main.") {
+		t.Fatalf("%q", a)
+	}
+}
+
+// Push to talk must not approve a question you hadn't seen when you started talking.
+func TestPushToTalkSession(t *testing.T) {
+	b, v, state := setup(t)
+	to := ref(t, b, "builder", "docs")
+	talk := func(text string) error {
+		if err := b.StartListening("ptt", to); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+		v.hear("", false)
+		v.hear(text, true)
+		_, err := b.StopListening()
+		return err
+	}
+	if err := talk("open a pr for it"); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if state("builder", "docs") == "needs-you" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := talk("Hmm, maybe."); err == nil || state("builder", "docs") != "needs-you" {
+		t.Fatalf("unclear answer: %v, %s", err, state("builder", "docs"))
+	}
+	if err := talk("No."); err != nil || state("builder", "docs") == "needs-you" {
+		t.Fatalf("no: %v, %s", err, state("builder", "docs"))
+	}
+	if len(v.spoken) != 0 {
+		t.Fatalf("push to talk spoke %q", v.spoken)
+	}
+}
+
+func TestDropSendsNothing(t *testing.T) {
+	b, v, state := setup(t)
+	_ = b.StartListening("ptt", ref(t, b, "builder", "docs"))
+	v.hear("delete everything", true)
+	b.StopVoice()
+	if e, err := b.StopListening(); e != nil || err != nil || state("builder", "docs") != "idle" {
+		t.Fatalf("%v %v %s", e, err, state("builder", "docs"))
+	}
+}
+
+// Talking over an answer stops it at once, and your next sentence is the one that counts.
+func TestInterrupt(t *testing.T) {
+	b, v, _ := setup(t)
+	v.slow = 20 * time.Second
+	if err := b.StartListening("call", nil); err != nil {
+		t.Fatal(err)
+	}
+	defer b.StopVoice()
+	v.hear("anything waiting on me?", true)
+	first := v.wait(t, 1)
+	v.hear("", false)
+	time.Sleep(100 * time.Millisecond)
+	v.mu.Lock()
+	cut := slices.Clone(v.cut)
+	v.mu.Unlock()
+	if !slices.Equal(cut, []string{first}) {
+		t.Fatalf("cut %q, said %q", cut, first)
+	}
+	v.hear("show me builder's test output", true)
+	v.wait(t, 2)
+}
+
+func TestReadAloudSetting(t *testing.T) {
+	b, v, _ := setup(t)
+	if _, err := b.Send("anything waiting on me?"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if len(v.spoken) != 0 {
+		t.Fatalf("spoke %q with the setting off", v.spoken)
+	}
+	s := b.Info().Settings.Voice
+	s.ReadAloud = true
+	if _, err := b.SetVoice(s); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := b.Send("anything waiting on me?")
+	if got := v.wait(t, 1); got == "" || !strings.Contains(e[1].Text, strings.Split(got, "\n")[0]) {
+		t.Fatalf("%q", got)
+	}
+	_ = b.SendDirect(*ref(t, b, "builder", "docs"), "fix the typo")
+	if got := v.wait(t, 2); !strings.Contains(got, "Waiting for your next message") {
+		t.Fatalf("%q", got)
+	}
+}

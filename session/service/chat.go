@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -27,9 +28,10 @@ const (
 type chatCache struct {
 	mu      sync.Mutex
 	id      string
-	read    time.Time // last read; zero: never
-	screen  string    // screen last seen
-	changed time.Time // when it changed
+	read    time.Time   // last read; zero: never
+	screen  string      // screen last seen
+	changed time.Time   // when it changed
+	ended   atomic.Bool // a turn just ended: read again now, not a cached half answer
 	msgs    []session.Message
 }
 
@@ -78,7 +80,7 @@ func (s *Service) Chat(ctx context.Context, name string) (session.Chat, error) {
 	if scr := strings.Join(lines, "\n"); scr != c.screen || c.changed.IsZero() {
 		c.screen, c.changed = scr, time.Now()
 	}
-	if c.stale(time.Now()) {
+	if c.ended.Swap(false) || c.stale(time.Now()) {
 		rc, out, err := s.runThere(ctx, argv)
 		if err != nil {
 			return session.Chat{}, fmt.Errorf("transcript: %w", err)

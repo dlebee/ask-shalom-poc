@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { AppInfo, ConfigFile, ModelChoice, Settings, TargetView, VoiceSettings } from '../api'
+import type { AppInfo, ConfigFile, ModelChoice, Settings, TargetView, VoiceSettings, VoiceSetup } from '../api'
+import { VoiceSetupBody } from './VoiceButtons'
 import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
@@ -185,7 +186,7 @@ function Controller({ t, now }: { t: TargetView; now: number }) {
 }
 
 const engines = [
-  { id: 'local-parts', title: 'Local, in parts', text: 'Wake phrase, then Whisper hears you, a local model decides, and a local voice answers.' },
+  { id: 'local-parts', title: 'Local, in parts', text: 'Whisper hears you, a local model decides, and this Mac\'s own voice answers.' },
   { id: 'combined', title: 'One combined speech model', text: 'A single model hears and speaks, when that works better than separate parts.' },
   { id: 'mcp-app', title: 'A voice app you already use', text: 'It connects to Ask Shalom through MCP. No wake phrase here; that app listens.' },
 ]
@@ -196,6 +197,13 @@ const toolList: [string, string][] = [
   ['send_to_session', 'your words, to one session'], ['start_session', 'a new session on an agent'],
   ['show_pane', 'bring a pane into focus'], ['answer', 'approve or decline'],
 ]
+
+function SpeechModel() {
+  const [s, setS] = useState<VoiceSetup | null>(null)
+  useEffect(() => { Backend.VoiceSetup().then(setS) }, [])
+  if (!s || s.ready) return null
+  return <div class="voice-setup" role="status"><b>Voice isn't ready on this Mac yet</b><VoiceSetupBody setup={s} onReady={() => Backend.VoiceSetup().then(setS)} /></div>
+}
 
 function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) => void }) {
   const [v, setV] = useState<VoiceSettings>(info.settings.voice)
@@ -215,6 +223,7 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
             <h1>Voice</h1>
             <p>One voice for all your agents and sessions. Pick how it works; it always runs on this Mac and reaches your agents only through Ask Shalom.</p>
           </div>
+          <SpeechModel />
           <fieldset>
             <legend>How it hears and speaks</legend>
             {engines.map((e) => (
@@ -233,8 +242,8 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
               <span class="hint">Hosted or local. It needs a long context and good compaction to follow everything you've said.</span>
             </div>
             <div class="field">
-              <label for="vx-wake">Wake phrase</label>
-              <select id="vx-wake" class="select" value={v.wakePhrase} disabled={v.engine === 'mcp-app'} onChange={(e) => save({ wakePhrase: e.currentTarget.value })}>
+              <label for="vx-wake">Wake phrase (not built yet)</label>
+              <select id="vx-wake" class="select" value={v.wakePhrase} disabled onChange={(e) => save({ wakePhrase: e.currentTarget.value })}>
                 <option value="hey-shalom">“Hey Shalom” or “Ask Shalom”</option>
               </select>
             </div>
@@ -250,6 +259,10 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
             <label class="choice small-choice">
               <input type="checkbox" checked={v.liveCall} onChange={(e) => save({ liveCall: e.currentTarget.checked })} />
               <span class="choice-text"><b>Live call</b><span>Talk back and forth, like a phone call, until you hang up.</span></span>
+            </label>
+            <label class="choice small-choice">
+              <input type="checkbox" checked={v.readAloud} onChange={(e) => save({ readAloud: e.currentTarget.checked })} />
+              <span class="choice-text"><b>Read answers aloud</b><span>Also when you type. A call always answers aloud.</span></span>
             </label>
           </fieldset>
           <h2 class="h2" style={{ paddingTop: '6px' }}>What the voice can do</h2>

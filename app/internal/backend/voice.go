@@ -3,123 +3,533 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 )
 
-type Transcript = shalom.Transcript
+type (
+	Transcript = shalom.Transcript
+	VoiceSetup = shalom.VoiceSetup
+)
 
 // VoiceState is what the talk overlay shows.
 type VoiceState struct {
 	Mode  string `json:"mode"`  // "", ptt, call
-	Phase string `json:"phase"` // listening, sending, answering
+	Phase string `json:"phase"` // listening, sending, working, answering
+	// To is who you're talking to: nil is Shalom, no session is the agent.
+	To   *PaneRef `json:"to"`
+	Note string   `json:"note,omitempty"` // something that went wrong, or that it waits for
 }
 
 type voiceRun struct {
-	cancel context.CancelFunc
-	mode   string
-	phase  string
-	heard  string
-	done   chan struct{}
+	cancel  context.CancelFunc
+	mode    string
+	phase   string
+	note    string
+	to      *PaneRef
+	heard   string // finished sentences
+	partial string // the one being said
+	dropped bool
+	done    chan struct{}
+	// asked is the question each session had when you could first see or hear it: a yes answers
+	// that question and no later one.
+	asked map[PaneRef]string
+}
+
+func (r *voiceRun) state() VoiceState {
+	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note}
 }
 
 func (b *Backend) voiceState() VoiceState {
-	return VoiceState{Mode: b.voice.mode, Phase: b.voice.phase}
+	if b.voice == nil {
+		return VoiceState{}
+	}
+	return b.voice.state()
 }
 
-func (b *Backend) setPhase(phase string) {
+// setPhase moves run on, if it is still the running one.
+func (b *Backend) setPhase(run *voiceRun, phase, note string) {
 	b.mu.Lock()
-	b.voice.phase = phase
-	st := b.voiceState()
+	if b.voice != run {
+		b.mu.Unlock()
+		return
+	}
+	run.phase, run.note = phase, note
+	st := run.state()
 	b.mu.Unlock()
 	b.emit(EventVoice, st)
 }
 
-// StartListening starts push to talk ("ptt": held until StopListening) or a live call ("call":
-// every finished sentence goes to Shalom and its answer is spoken, until StopListening).
-func (b *Backend) StartListening(mode string) error {
+// ---- setting up ----
+
+func (b *Backend) VoiceSetup() VoiceSetup {
+	if p, ok := b.w.Voice.(shalom.VoicePreparer); ok {
+		return p.Setup()
+	}
+	return VoiceSetup{Ready: true, Missing: []string{}, Percent: -1}
+}
+
+// InstallVoice downloads what listening needs. Its progress comes as EventVoiceSetup.
+func (b *Backend) InstallVoice() (VoiceSetup, error) {
+	p, ok := b.w.Voice.(shalom.VoicePreparer)
+	if !ok {
+		return b.VoiceSetup(), nil
+	}
+	err := p.Install(context.Background(), func(int) { b.emit(EventVoiceSetup, p.Setup()) })
+	s := p.Setup()
+	b.emit(EventVoiceSetup, s)
+	return s, err
+}
+
+// ---- listening ----
+
+// StartListening starts push to talk ("ptt": until StopListening) or a live call ("call": every
+// finished sentence is sent and its answer spoken, until StopVoice). to is who hears it: nil is
+// Shalom, a session gets your words straight, an agent without a session picks the one that fits.
+func (b *Backend) StartListening(mode string, to *PaneRef) error {
 	if mode != "ptt" && mode != "call" {
 		return errors.New("mode is ptt or call")
 	}
 	b.StopVoice()
+	b.StopSpeaking()
+	if h, ok := b.w.Voice.(shalom.VoiceHinter); ok {
+		h.Hint(b.names())
+	}
 	ctx, cancel := context.WithCancel(context.Background())
+	run := &voiceRun{cancel: cancel, mode: mode, phase: "listening", to: to, done: make(chan struct{}), asked: map[PaneRef]string{}}
 	ch, err := b.w.Voice.Listen(ctx)
 	if err != nil {
 		cancel()
 		return err
 	}
-	done := make(chan struct{})
 	b.mu.Lock()
-	b.voice = voiceRun{cancel: cancel, mode: mode, phase: "listening", done: done}
-	st := b.voiceState()
+	b.voice = run
+	st := run.state()
 	b.mu.Unlock()
 	b.emit(EventVoice, st)
 	go func() {
-		defer close(done)
-		for tr := range ch {
-			b.mu.Lock()
-			b.voice.heard = tr.Text
-			b.mu.Unlock()
-			b.emit(EventTranscript, tr)
-			if mode == "call" && tr.Final && tr.Text != "" {
-				b.setPhase("sending")
-				entries, _ := b.Send(tr.Text)
-				for _, e := range entries {
-					b.emit(EventChat, e)
-				}
-				if len(entries) == 2 {
-					b.setPhase("answering")
-					_ = b.w.Voice.Speak(ctx, entries[1].Text)
-				}
-				if ctx.Err() == nil {
-					b.setPhase("listening")
-				}
+		defer close(run.done)
+		if mode == "call" {
+			b.call(ctx, run, ch)
+			return
+		}
+		if to != nil { // what waits for an answer is on the screen you're looking at
+			if p, s, err := b.pick(ctx, *to); err == nil && s.State == "needs-you" {
+				b.mu.Lock()
+				run.asked[p] = s.Ask
+				b.mu.Unlock()
 			}
+		}
+		for tr := range ch {
+			b.hear(run, tr)
 		}
 	}()
 	return nil
 }
 
-// StopListening ends listening. In push to talk, what you said goes to Shalom as a message.
+// names are what people say that a speech model can't guess.
+func (b *Backend) names() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := []string{"Shalom"}
+	for k := range b.last { // target/namespace/agent/session
+		if p := strings.Split(k, "/"); len(p) == 4 {
+			out = append(out, p[2], p[3])
+		}
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	return out[:min(len(out), 40)]
+}
+
+func (b *Backend) hear(run *voiceRun, tr Transcript) {
+	b.mu.Lock()
+	if run.dropped {
+		b.mu.Unlock()
+		return
+	}
+	run.partial = tr.Text
+	if tr.Final {
+		run.heard, run.partial = strings.TrimSpace(run.heard+" "+tr.Text), ""
+	}
+	if run.mode == "ptt" {
+		tr.Text = strings.TrimSpace(run.heard + " " + run.partial)
+	} else {
+		run.heard = ""
+	}
+	b.mu.Unlock()
+	b.emit(EventTranscript, tr)
+}
+
+// letGo is how much longer push to talk listens: people let go on their last word.
+const letGo = 250 * time.Millisecond
+
+// StopListening ends listening. In push to talk, what you said is sent. Messages to Shalom return
+// their chat entries, which are emitted too.
 func (b *Backend) StopListening() ([]ChatEntry, error) {
 	b.mu.Lock()
 	run := b.voice
 	b.mu.Unlock()
-	if run.cancel == nil {
+	if run == nil {
 		return nil, nil
 	}
+	if run.mode == "call" {
+		b.StopVoice()
+		return nil, nil
+	}
+	time.Sleep(letGo)
 	run.cancel()
 	<-run.done
+	defer b.endVoice(run)
 	b.mu.Lock()
-	heard := b.voice.heard
+	heard := strings.TrimSpace(run.heard + " " + run.partial)
+	dropped := run.dropped
 	b.mu.Unlock()
-	var out []ChatEntry
-	var err error
-	if run.mode == "ptt" && heard != "" {
-		b.setPhase("sending")
-		out, err = b.Send(heard)
+	if heard == "" || dropped {
+		return nil, nil
 	}
-	b.mu.Lock()
-	b.voice = voiceRun{}
-	st := b.voiceState()
-	b.mu.Unlock()
-	b.emit(EventVoice, st)
-	return out, err
+	b.setPhase(run, "sending", "")
+	d, err := b.deliver(context.Background(), run, heard)
+	if err != nil {
+		return nil, err
+	}
+	if d.unanswered != "" {
+		return d.entries, errors.New(d.unanswered)
+	}
+	return d.entries, nil
 }
 
-// StopVoice drops whatever is being heard, sending nothing ("never mind", Esc).
+func (b *Backend) endVoice(run *voiceRun) {
+	b.mu.Lock()
+	if b.voice != run {
+		b.mu.Unlock()
+		return
+	}
+	b.voice = nil
+	b.mu.Unlock()
+	b.emit(EventVoice, VoiceState{})
+}
+
+// StopVoice hangs up, or drops what is being heard, sending nothing ("never mind", Esc).
 func (b *Backend) StopVoice() {
 	b.mu.Lock()
 	run := b.voice
-	b.voice = voiceRun{}
-	st := b.voiceState()
-	b.mu.Unlock()
-	if run.cancel != nil {
-		run.cancel()
-		<-run.done
-		b.emit(EventVoice, st)
+	if run != nil {
+		run.dropped = true
 	}
+	b.mu.Unlock()
+	if run != nil {
+		run.cancel()
+		b.endVoice(run)
+	}
+}
+
+// ---- a call ----
+
+// call runs turns while it keeps listening: a sound from you stops the answer being spoken, and a
+// new sentence replaces the wait for the last one's answer. The agent itself keeps working.
+func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript) {
+	type turn struct {
+		cancel context.CancelFunc
+		sent   chan struct{} // your words have been delivered
+	}
+	sent := make(chan struct{})
+	close(sent)
+	cur := turn{cancel: func() {}, sent: sent}
+	start := func(text string) {
+		cur.cancel()
+		before := cur.sent
+		tctx, cancel := context.WithCancel(ctx)
+		cur = turn{cancel: cancel, sent: make(chan struct{})}
+		go func(t turn) {
+			<-before // one message at a time, in the order you said them
+			b.turn(tctx, run, text, t.sent)
+		}(cur)
+	}
+	if run.to != nil {
+		start("") // a question already waiting is said first
+	}
+	for tr := range ch {
+		b.hear(run, tr)
+		if !tr.Final {
+			b.mu.Lock()
+			speaking := run.phase == "answering"
+			b.mu.Unlock()
+			if speaking {
+				cur.cancel()
+			}
+			continue
+		}
+		b.mu.Lock()
+		dropped := run.dropped
+		b.mu.Unlock()
+		if tr.Text != "" && !dropped {
+			start(tr.Text)
+		}
+	}
+	cur.cancel()
+}
+
+// turn delivers text and speaks what comes back. With no text it only says what is waiting.
+func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, sent chan struct{}) {
+	say := func(s, note string) {
+		if s = spoken(s); s != "" && ctx.Err() == nil {
+			b.setPhase(run, "answering", note)
+			if err := b.w.Voice.Speak(ctx, s); err != nil && ctx.Err() == nil {
+				note = "It can't speak: " + err.Error()
+			}
+		}
+		if ctx.Err() == nil || b.isAnswering(run) {
+			b.setPhase(run, "listening", note)
+		}
+	}
+	if text == "" {
+		close(sent)
+		if p, s, err := b.pick(ctx, *run.to); err == nil && s.State == "needs-you" {
+			say(b.question(run, p, s), s.Ask)
+		}
+		return
+	}
+	b.setPhase(run, "sending", "")
+	d, err := b.deliver(ctx, run, text)
+	close(sent)
+	switch {
+	case err != nil:
+		say("That didn't work.", err.Error())
+	case d.unanswered != "":
+		say(d.unanswered, d.unanswered)
+	case d.pane == nil:
+		say(d.reply, "")
+	default:
+		b.setPhase(run, "working", "")
+		s, err := b.waitTurn(ctx, *d.pane)
+		switch {
+		case ctx.Err() != nil:
+		case err != nil:
+			say("I lost the connection to "+d.pane.Agent+".", err.Error())
+		case s.State == "needs-you":
+			say(b.question(run, *d.pane, s), s.Ask)
+		case s.State == "failed":
+			say(d.pane.Agent+" failed.", s.Ask)
+		default:
+			say(b.lastAnswer(ctx, *d.pane), "")
+		}
+	}
+}
+
+func (b *Backend) isAnswering(run *voiceRun) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return run.phase == "answering"
+}
+
+const signIn = "sign in:"
+
+// question is what a waiting session asks, said aloud, and remembers that you heard it.
+func (b *Backend) question(run *voiceRun, p PaneRef, s SessionView) string {
+	if strings.HasPrefix(s.Ask, signIn) {
+		return p.Agent + " has to be signed in first."
+	}
+	b.mu.Lock()
+	run.asked[p] = s.Ask
+	b.mu.Unlock()
+	return p.Agent + " needs you. " + strings.ReplaceAll(s.Ask, " · ", ". ") + ". Yes or no?"
+}
+
+// delivery is where your words went.
+type delivery struct {
+	entries    []ChatEntry // Shalom's chat
+	reply      string      // Shalom's answer
+	pane       *PaneRef    // or the session now working on it
+	unanswered string      // or why a waiting question is still open
+}
+
+func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string) (delivery, error) {
+	toShalom := func(text string) (delivery, error) {
+		entries, err := b.Send(text)
+		for _, e := range entries {
+			b.emit(EventChat, e)
+		}
+		d := delivery{entries: entries}
+		if len(entries) == 2 {
+			d.reply = entries[1].Text
+		}
+		return d, err
+	}
+	if run.to == nil {
+		return toShalom(text)
+	}
+	p, s, err := b.pick(ctx, *run.to)
+	if errors.Is(err, errNoOneSession) {
+		return toShalom("Ask " + run.to.Agent + ": " + text)
+	}
+	if err != nil {
+		return delivery{}, err
+	}
+	if s.State != "needs-you" {
+		return delivery{pane: &p}, b.SendDirect(p, text)
+	}
+	b.mu.Lock()
+	asked, known := run.asked[p]
+	b.mu.Unlock()
+	if strings.HasPrefix(s.Ask, signIn) || !known || asked != s.Ask {
+		return delivery{unanswered: b.question(run, p, s)}, nil
+	}
+	yes, clear := yesNo(text)
+	if !clear {
+		return delivery{unanswered: "I didn't send that: " + p.Agent + " is waiting for a yes or a no. " + strings.ReplaceAll(s.Ask, " · ", ". ")}, nil
+	}
+	return delivery{pane: &p}, b.AnswerSession(p, yes)
+}
+
+var errNoOneSession = errors.New("no single session fits")
+
+// pick finds the session a voice target means: the one named, or the agent's only one, else the one
+// that needs you, else the one that is running.
+func (b *Backend) pick(ctx context.Context, to PaneRef) (PaneRef, SessionView, error) {
+	sc, err := b.sessions(to)
+	if err != nil {
+		return to, SessionView{}, err
+	}
+	defer sc.Close()
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	list, err := sc.List(ctx)
+	if err != nil {
+		return to, SessionView{}, err
+	}
+	found := func(s session.Session) (PaneRef, SessionView, error) {
+		to.Session = s.Name
+		return to, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask}, nil
+	}
+	if to.Session != "" {
+		for _, s := range list {
+			if s.Name == to.Session {
+				return found(s)
+			}
+		}
+		return to, SessionView{}, fmt.Errorf("%s has no session %s any more", to.Agent, to.Session)
+	}
+	if len(list) == 1 {
+		return found(list[0])
+	}
+	for _, state := range []string{"needs-you", "running"} {
+		if i := slices.IndexFunc(list, func(s session.Session) bool { return s.State == state }); i >= 0 {
+			return found(list[i])
+		}
+	}
+	return to, SessionView{}, errNoOneSession
+}
+
+// waitTurn waits until the session has stopped working. The session service calls a session running
+// from the moment it gets a message.
+func (b *Backend) waitTurn(ctx context.Context, p PaneRef) (SessionView, error) {
+	failed := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return SessionView{}, ctx.Err()
+		case <-time.After(600 * time.Millisecond):
+		}
+		_, s, err := b.pick(ctx, p)
+		switch {
+		case err != nil:
+			if failed++; failed >= 5 {
+				return s, err
+			}
+		case s.State != "running":
+			return s, nil
+		default:
+			failed = 0
+		}
+	}
+}
+
+// yesNo reads a spoken answer to a question that lets an agent act. Only a plain yes is a yes:
+// "yes, but …" or anything longer is not clear.
+func yesNo(text string) (yes, clear bool) {
+	t := strings.Join(strings.FieldsFunc(strings.ToLower(strings.ReplaceAll(text, "’", "'")), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r == '\'')
+	}), " ")
+	switch t {
+	case "yes", "yeah", "yep", "yes please", "yes yes", "yes approve", "yes approve it", "approve", "approve it", "approved",
+		"yes go ahead", "go ahead", "yes do it", "do it", "yes allow it", "allow it", "allow", "yes it may", "yes you can":
+		return true, true
+	case "no", "nope", "no no", "no thanks", "no thank you", "not yet", "no not yet", "no don't", "don't", "do not", "don't do it", "no don't do it",
+		"decline", "decline it", "reject", "reject it", "no stop", "stop":
+		return false, true
+	}
+	return false, false
+}
+
+// ---- reading aloud ----
+
+// ReadAloud speaks text; key comes back in EventSpeaking so its button can show it. ReadAnswer does
+// the same with a session's last answer. Both return when it is over; StopSpeaking stops them.
+func (b *Backend) ReadAloud(key, text string) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b.mu.Lock()
+	if b.speak != nil {
+		b.speak()
+	}
+	b.speakN++
+	n := b.speakN
+	b.speak = cancel
+	b.mu.Unlock()
+	b.emit(EventSpeaking, key)
+	err := b.w.Voice.Speak(ctx, plain(text))
+	b.mu.Lock()
+	mine := b.speakN == n
+	if mine {
+		b.speak = nil
+	}
+	b.mu.Unlock()
+	if mine {
+		b.emit(EventSpeaking, "")
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+func (b *Backend) ReadAnswer(p PaneRef) error {
+	t := b.lastAnswer(context.Background(), p)
+	if t == "" {
+		return fmt.Errorf("%s hasn't answered anything there yet", p.Agent)
+	}
+	return b.ReadAloud(paneKey(p), t)
+}
+
+func paneKey(p PaneRef) string { return p.Target + "/" + p.Namespace + "/" + p.Agent + "/" + p.Session }
+
+func (b *Backend) StopSpeaking() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.speak != nil {
+		b.speak()
+	}
+}
+
+// aloud reads an answer by itself when "read answers aloud" is on. A call speaks for itself.
+func (b *Backend) aloud(key string, text func() string) {
+	b.mu.Lock()
+	call := b.voice != nil && b.voice.mode == "call"
+	b.mu.Unlock()
+	if call || !b.st.get().Voice.ReadAloud {
+		return
+	}
+	go func() {
+		if t := spoken(text()); t != "" {
+			_ = b.ReadAloud(key, t)
+		}
+	}()
 }
 
 func sessionStart(name, prompt string) session.StartRequest {

@@ -43,7 +43,7 @@ export function App() {
   const [route, setRoute] = useState<Route>('empty')
   const [createOpen, setCreateOpen] = useState(false)
   const [agents, setAgents] = useState<AgentView[]>([])
-  const [voice, setVoice] = useState<VoiceState>({ mode: '', phase: '' })
+  const [voice, setVoice] = useState<VoiceState>({ mode: '', phase: '', to: null })
   useTheme(info?.settings.theme)
 
   useEffect(() => {
@@ -52,7 +52,7 @@ export function App() {
       const start = routeFromHash()
       setRoute(start.route ?? (i.firstRun ? 'empty' : 'main'))
       if (start.create) setCreateOpen(true)
-      if (start.talk) setTimeout(() => Backend.StartListening(start.talk!), 600)
+      if (start.talk) setTimeout(() => Backend.StartListening(start.talk!, null), 600)
     })
     Backend.Agents().then((a) => setAgents(a ?? []))
     const offs = [

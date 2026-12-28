@@ -248,7 +248,14 @@ export interface VoiceSettings {
     "wakePhrase": string;
     "pushToTalk": boolean;
     "liveCall": boolean;
+
+    /**
+     * speak every answer, not only in a call
+     */
+    "readAloud": boolean;
 }
+
+export type VoiceSetup = shalom$0.VoiceSetup;
 
 /**
  * VoiceState is what the talk overlay shows.
@@ -260,7 +267,17 @@ export interface VoiceState {
     "mode": string;
 
     /**
-     * listening, sending, answering
+     * listening, sending, working, answering
      */
     "phase": string;
+
+    /**
+     * To is who you're talking to: nil is Shalom, no session is the agent.
+     */
+    "to": PaneRef | null;
+
+    /**
+     * something that went wrong, or that it waits for
+     */
+    "note"?: string;
 }
