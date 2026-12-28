@@ -2,7 +2,6 @@ package localvoice
 
 import (
 	"context"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,16 +27,6 @@ func saidBy(t *testing.T, voice, text string) []float32 {
 }
 
 func quietFor(seconds float64) []float32 { return noise(int(seconds*50), 0.0005) }
-
-// level brings x to the loudness of ref, db above it.
-func level(x, ref []float32, db float64) []float32 {
-	g := float32(math.Pow(10, (loudness(ref)-loudness(x)+db)/20))
-	out := make([]float32, len(x))
-	for i := range x {
-		out[i] = x[i] * g
-	}
-	return out
-}
 
 type soundSource struct{ x []float32 }
 

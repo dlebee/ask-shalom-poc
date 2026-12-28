@@ -65,3 +65,13 @@ func elsewhere(x []float32) [][]float32 {
 	// No livelier than this: at 1.14 women and children start to sound like him.
 	return [][]float32{room(x, rng, 20), room(x, rng, 10), room(stretch(x, 1.08), rng, 15)}
 }
+
+// level brings x to the loudness of ref, db above it.
+func level(x, ref []float32, db float64) []float32 {
+	g := float32(math.Pow(10, (loudness(ref)-loudness(x)+db)/20))
+	out := make([]float32, len(x))
+	for i := range x {
+		out[i] = x[i] * g
+	}
+	return out
+}
