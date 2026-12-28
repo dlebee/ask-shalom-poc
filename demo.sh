@@ -64,7 +64,7 @@ shalom() {
 }
 
 step "add target personal (kevaso)"  "$S" targets add personal --platform kevaso --config "$KEVASO_CONFIG" --context "$KEVASO_CONTEXT"
-step "add target kind (kubernetes)"  "$S" targets add kind --platform kubernetes --config "$HOME/.kube/config" --context "$KUBE_CONTEXT"
+step "add target kind (kubernetes)"  "$S" targets add kind --platform kubernetes --config "${KUBECONFIG:-$HOME/.kube/config}" --context "$KUBE_CONTEXT"
 step "install on personal"           "$S" targets install personal
 step "install on kind"               "$S" targets install kind
 
