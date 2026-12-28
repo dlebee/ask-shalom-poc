@@ -11,6 +11,8 @@ FROM debian:trixie-slim AS cli
 RUN apt-get update && apt-get install -y --no-install-recommends \
       tmux ca-certificates curl git ripgrep less procps \
     && rm -rf /var/lib/apt/lists/*
+COPY program/toolchains.sh /tmp/toolchains.sh
+RUN sh /tmp/toolchains.sh && rm /tmp/toolchains.sh
 RUN useradd --create-home --uid 1000 --shell /bin/bash agent \
     && install -d -o agent -g agent /opt/claude
 # The official installer, latest channel. Binaries are moved out of $HOME: the agent's home is its

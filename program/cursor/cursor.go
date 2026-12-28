@@ -40,6 +40,7 @@ func (Program) Image(v1.ProgramSpec) string { return Image }
 func (Program) Install() []string {
 	return []string{
 		"apt-get update && apt-get install -y --no-install-recommends tmux ca-certificates curl git ripgrep procps",
+		program.ToolchainsScript,
 		"curl -fsSL https://cursor.com/install | bash",
 		`cp -a "$(dirname "$(readlink -f "$HOME/.local/bin/cursor-agent")")" /opt/cursor-agent && ln -sf /opt/cursor-agent/cursor-agent /usr/local/bin/cursor-agent`,
 	}

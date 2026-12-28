@@ -48,6 +48,7 @@ func (Program) Image(v1.ProgramSpec) string { return Image }
 func (Program) Install() []string {
 	return []string{
 		"apt-get update && apt-get install -y --no-install-recommends tmux ca-certificates curl git ripgrep procps",
+		program.ToolchainsScript,
 		"curl -fsSL https://claude.ai/install.sh | bash -s -- latest",
 		`install -m 0755 "$(readlink -f "$HOME/.local/bin/claude")" /usr/local/bin/claude`,
 	}
