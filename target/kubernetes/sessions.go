@@ -117,6 +117,11 @@ func (s *sessions) Output(ctx context.Context, name string, lines int) (session.
 	return out, s.do(ctx, http.MethodGet, path, nil, &out)
 }
 
+func (s *sessions) Chat(ctx context.Context, name string) (session.Chat, error) {
+	var out session.Chat
+	return out, s.do(ctx, http.MethodGet, route(session.RouteChat, name), nil, &out)
+}
+
 func (s *sessions) Stop(ctx context.Context, name string) error {
 	return s.do(ctx, http.MethodDelete, route(session.RouteSession, name), nil, nil)
 }

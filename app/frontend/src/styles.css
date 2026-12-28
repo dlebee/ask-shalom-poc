@@ -206,7 +206,7 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 
 .live { width: 380px; flex: none; padding: 20px 20px 20px 0; display: flex; flex-direction: column; gap: 10px; }
 .live-label { font: 500 12px var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.term { flex: 1; min-height: 0; background: var(--term); border-radius: 14px; padding: 16px; font: 400 12px/1.7 var(--font-mono); color: var(--term-fg); overflow: auto; box-shadow: inset 0 0 0 1px var(--line); white-space: pre-wrap; word-break: break-word; }
+.term { flex: 1; min-height: 0; background: var(--term); border-radius: 14px; padding: 16px; font: 400 12px/1.7 var(--font-mono); color: var(--term-fg); overflow: auto; box-shadow: inset 0 0 0 1px var(--line); white-space: pre; }
 .term .cmd { color: var(--sky-text); }
 .term .wait { color: var(--warn); }
 .term .good { color: var(--ok); }
@@ -215,6 +215,28 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 
 .direct { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
 .direct .term { font-size: 13px; }
+
+/* ---- a session as a chat ---- */
+.talklog { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; font-size: 15px; line-height: 1.6; padding: 4px 8px 4px 0; }
+.talklog > * { flex: none; }
+.talklog .bubble-me { white-space: pre-wrap; overflow-wrap: anywhere; max-width: min(560px, 85%); }
+.talklog .bubble-me.sending { opacity: .65; }
+.tools-used { font-size: 13px; color: var(--muted); max-width: 760px; }
+.tools-used summary { cursor: pointer; width: fit-content; }
+.tools-used summary:hover { color: var(--fg); }
+.tools-used ul { margin: 6px 0 0; padding: 10px 12px; list-style: none; border-radius: 10px; background: var(--term); color: var(--term-fg); box-shadow: inset 0 0 0 1px var(--line); font: 400 12px/1.7 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.working { color: var(--muted); font-size: 14px; animation: glow 1.1s ease-in-out infinite alternate; }
+.ask-card { max-width: 760px; padding: 14px 16px; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 2px var(--dawn); display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.md { max-width: 760px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 10px; }
+.md p, .md ul, .md ol, .md h3, .md pre { margin: 0; }
+.md h3 { font: 600 16px/1.4 var(--font-display); }
+.md ul, .md ol { padding-left: 22px; }
+.md code { font: 400 13px var(--font-mono); background: var(--chip); border-radius: 5px; padding: 1px 5px; }
+.md pre { padding: 12px 14px; border-radius: 10px; background: var(--term); color: var(--term-fg); box-shadow: inset 0 0 0 1px var(--line); overflow-x: auto; }
+.md pre code { background: none; padding: 0; font-size: 12px; line-height: 1.6; }
+.md blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
+.md a { color: var(--sky-text); }
+@media (prefers-reduced-motion: reduce) { .working { animation: none; } }
 
 /* ---- agent overview ---- */
 .agent-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }

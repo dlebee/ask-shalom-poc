@@ -15,6 +15,7 @@ const (
 	RouteSession  = "/v1/sessions/{name}"        // GET one, DELETE stop
 	RouteSend     = "/v1/sessions/{name}/send"   // POST {text}
 	RouteOutput   = "/v1/sessions/{name}/output" // GET ?lines=N: recent screen text
+	RouteChat     = "/v1/sessions/{name}/chat"   // GET: the conversation
 	RouteAnswer   = "/v1/sessions/{name}/answer" // POST {approve bool}: a needs-you prompt
 	RoutePanes    = "/v1/panes"                  // GET: current panes (one per session)
 	RouteHealth   = "/v1/health"                 // GET: service + program login state
@@ -62,6 +63,26 @@ type AnswerRequest struct {
 type Output struct {
 	Lines []string `json:"lines"`
 }
+
+// Chat is a session's conversation. Where it comes from (a program's record, a structured engine) is
+// the service's business; what the session is doing and asks is in Session.
+type Chat struct {
+	// Available is false when this session has no conversation to show, only its terminal.
+	Available bool      `json:"available"`
+	Messages  []Message `json:"messages"`
+}
+
+type Message struct {
+	ID   string `json:"id"`   // stable while the session lives; a message keeps it as its text grows
+	Role string `json:"role"` // you, agent, tool
+	Text string `json:"text"` // Markdown for agent; one line saying what was used for tool
+}
+
+const (
+	RoleYou   = "you"
+	RoleAgent = "agent"
+	RoleTool  = "tool"
+)
 
 // Pane follows Kevaso's status pane shape, so Kevaso silos push it natively and the sidecar serves
 // the same thing on Kubernetes.

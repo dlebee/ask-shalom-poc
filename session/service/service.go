@@ -41,6 +41,7 @@ type Service struct {
 
 	mu     sync.Mutex
 	track  map[string]*tracked
+	chats  map[string]*chatCache
 	panes  []session.Pane
 	login  string
 	loginT time.Time
@@ -74,7 +75,7 @@ func New(cfg Config) (*Service, error) {
 	if cfg.Panes == nil {
 		cfg.Panes = &Served{}
 	}
-	return &Service{cfg: cfg, track: map[string]*tracked{}, login: "unknown"}, nil
+	return &Service{cfg: cfg, track: map[string]*tracked{}, chats: map[string]*chatCache{}, login: "unknown"}, nil
 }
 
 var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
@@ -108,8 +109,8 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 	if _, err := s.Get(ctx, req.Name); err == nil {
 		return session.Session{}, ErrExists
 	}
-	spec := s.cfg.Spec.Program
-	cmd := s.cfg.Program.SessionCommand(spec, req.Name, req.Prompt)
+	spec, id := s.cfg.Spec.Program, newID()
+	cmd := s.cfg.Program.SessionCommand(spec, req.Name, id, req.Prompt)
 	var keys, remote string
 	if s.cfg.Spec.RemoteControl {
 		newCmd, k, err := s.cfg.Program.RemoteControl(spec, req.Name, cmd)
@@ -128,7 +129,7 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 		title = req.Name
 	}
 	env := map[string]string{"SHALOM_SESSION": req.Name}
-	if err := s.cfg.Tmux.New(ctx, req.Name, s.cfg.Workdir, title, withLogin(Quote(cmd)), env); err != nil {
+	if err := s.cfg.Tmux.New(ctx, req.Name, id, s.cfg.Workdir, title, withLogin(Quote(cmd)), env); err != nil {
 		return session.Session{}, err
 	}
 	s.mu.Lock()
@@ -289,6 +290,7 @@ func (s *Service) Stop(ctx context.Context, name string) error {
 	}
 	s.mu.Lock()
 	delete(s.track, name)
+	delete(s.chats, name)
 	s.mu.Unlock()
 	return nil
 }
@@ -341,24 +343,37 @@ func (s *Service) askingLogin() bool {
 	return false
 }
 
-// resumeSignedOut restarts the sessions that stopped at a sign-in screen, with the command (and
-// first task) they were started with, once the login is there.
+// resumeSignedOut restarts the sessions that stopped at a sign-in screen once the login is there: one
+// with a conversation goes on with it; one without gets the command and first task it began with.
 func (s *Service) resumeSignedOut(ctx context.Context) {
-	ss, err := s.List(ctx)
+	ts, err := s.cfg.Tmux.List(ctx)
 	if err != nil {
 		return
 	}
-	for _, x := range ss {
+	for _, t := range ts {
+		x := s.read(ctx, t)
 		if x.State != string(v1.SessionNeedsYou) || !strings.HasPrefix(x.Ask, LoginAsk) {
 			continue
 		}
-		if err := s.cfg.Tmux.Respawn(ctx, x.Name); err != nil {
+		if err := s.cfg.Tmux.Respawn(ctx, x.Name, s.resumeCommand(ctx, x.Name, t.ID)); err != nil {
 			log.Printf("session %s: restart after sign-in: %v", x.Name, err)
 			continue
 		}
 		s.input(x.Name)
 		log.Printf("session %s: restarted after sign-in", x.Name)
 	}
+}
+
+// resumeCommand is how to go on with a session's conversation, or empty when it has none yet.
+func (s *Service) resumeCommand(ctx context.Context, name, id string) string {
+	argv := s.cfg.Program.Transcript(id)
+	if id == "" || argv == nil {
+		return ""
+	}
+	if rc, out, err := s.runThere(ctx, argv); err != nil || rc != 0 || len(s.cfg.Program.ParseTranscript(out)) == 0 {
+		return ""
+	}
+	return withLogin(Quote(s.cfg.Program.ResumeCommand(s.cfg.Spec.Program, name, id)))
 }
 
 // loginCheck runs the program's login check where the program runs: right here when this service

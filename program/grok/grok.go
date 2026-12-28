@@ -53,8 +53,16 @@ func (Program) Install() []string {
 }
 
 // SessionCommand: --trust skips the folder trust screen (the agent's workspace is its own).
-func (Program) SessionCommand(spec v1.ProgramSpec, name, prompt string) []string {
-	cmd := []string{"grok", "--trust"}
+func (Program) SessionCommand(spec v1.ProgramSpec, name, id, prompt string) []string {
+	return argv(spec, name, prompt, "--session-id", id)
+}
+
+func (Program) ResumeCommand(spec v1.ProgramSpec, name, id string) []string {
+	return argv(spec, name, "", "--resume", id)
+}
+
+func argv(spec v1.ProgramSpec, _, prompt string, conversation ...string) []string {
+	cmd := append([]string{"grok", "--trust"}, conversation...)
 	if o := spec.Grok; o != nil {
 		if o.Model != "" {
 			cmd = append(cmd, "--model", o.Model)

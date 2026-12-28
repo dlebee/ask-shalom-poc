@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/session"
 )
 
 type Program interface {
@@ -19,8 +20,16 @@ type Program interface {
 	Image(spec v1.ProgramSpec) string
 	Install() []string
 
-	// SessionCommand is the command run in a new tmux session; prompt may be empty.
-	SessionCommand(spec v1.ProgramSpec, name, prompt string) []string
+	// SessionCommand is the command run in a new tmux session; id is a fresh UUID the program must
+	// file the conversation under (see Transcript); prompt may be empty.
+	SessionCommand(spec v1.ProgramSpec, name, id, prompt string) []string
+	// ResumeCommand continues the conversation filed under id.
+	ResumeCommand(spec v1.ProgramSpec, name, id string) []string
+
+	// Transcript is a command that prints the conversation filed under id, read only, run where the
+	// program runs; nil when the program keeps none. ParseTranscript reads what it printed.
+	Transcript(id string) []string
+	ParseTranscript(out string) []session.Message
 
 	// State reads a session's recent screen and says what it's doing, and what it asks if it needs you.
 	State(screen []string) (state v1.SessionState, ask string)

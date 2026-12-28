@@ -48,6 +48,10 @@ export function ConfigFiles(): $CancellablePromise<$models.ConfigFile[] | null> 
     return $Call.ByID(2811579221);
 }
 
+export function Conversation(p: $models.PaneRef): $CancellablePromise<$models.Conversation> {
+    return $Call.ByID(906356851, p);
+}
+
 export function CreateAgent(req: $models.CreateAgentRequest): $CancellablePromise<$models.AgentView> {
     return $Call.ByID(2157760401, req);
 }

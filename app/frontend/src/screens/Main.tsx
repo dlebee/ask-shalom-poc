@@ -3,6 +3,8 @@ import { Backend, EV, on } from '../api'
 import type { AgentView, AppInfo, ChatEntry, PaneOutput, PaneRef } from '../api'
 import { Brand, Logo, MicIcon, PhoneIcon, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
+import { SessionChat, useConversation } from './Chat'
+import { SignInCard } from './SignIn'
 import { Avatar, ModeBadge, StateText, errText } from './common'
 
 type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onNewAgent: () => void }
@@ -49,7 +51,7 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
         ) : selected && !selected.session ? (
           <section class="middle"><p class="note">{selected.agent} isn't there any more.</p></section>
         ) : selected ? (
-          <Direct pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
+          <Direct agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
         ) : (
           <>
             <ShalomChat info={info} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
@@ -228,7 +230,7 @@ function Term({ out, empty }: { out: PaneOutput | null; empty: string }) {
     <div class="term selectable" ref={ref}>
       {!out && <span class="term-empty">{empty}</span>}
       {out?.error && <span class="err">{out.error}</span>}
-      {(out?.lines ?? []).map((l, i) => <div key={i} class={lineClass(l)}>{l}</div>)}
+      {(out?.lines ?? []).map((l, i) => <div key={i} class={lineClass(l)}>{l || ' '}</div>)}
     </div>
   )
 }
@@ -244,31 +246,59 @@ function Live({ focus }: { focus: PaneRef | null }) {
   )
 }
 
-function Direct({ pane, onAgent }: { pane: PaneRef; onAgent: () => void }) {
-  const out = usePane(pane, 200)
+function Direct({ pane, agent, onAgent }: { pane: PaneRef; agent?: AgentView; onAgent: () => void }) {
   const [text, setText] = useState('')
   const [error, setError] = useState('')
+  const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
+  const [choice, setChoice] = useState<'chat' | 'term' | null>(null)
+  const talk = useConversation(pane)
+  // A session the program keeps no record of only has its terminal.
+  const noChat = !!talk && !talk.error && !talk.available
+  const view = noChat ? 'term' : choice ?? 'chat'
   const send = async (e: Event) => {
     e.preventDefault()
-    if (!text.trim()) return
+    const t = text.trim()
+    if (!t) return
     setError('')
-    try { await Backend.SendDirect(pane, text); setText('') } catch (err) { setError(errText(err)) }
+    setText('')
+    if (!t.startsWith('/')) setSent((s) => [...s, t]) // the program's own commands aren't part of the chat
+    try { await Backend.SendDirect(pane, t) } catch (err) {
+      setError(errText(err))
+      setText(t)
+      setSent((s) => s.filter((x) => x !== t))
+    }
+  }
+  const answer = async (approve: boolean) => {
+    setError('')
+    try { await Backend.AnswerSession(pane, approve) } catch (err) { setError(errText(err)) }
   }
   return (
     <section class="middle" aria-label={`${pane.agent} · ${pane.session}`}>
-      <div class="middle-head">
-        <button class="back-btn" onClick={onAgent}>← All of {pane.agent}'s sessions</button>
-        <h1>{pane.agent} · {pane.session} {out?.state && <StateText state={out.state} />}</h1>
-        <span>Straight to this session, without Shalom. On {pane.target}, namespace {pane.namespace}.</span>
+      <div class="agent-head">
+        <div class="middle-head">
+          <button class="back-btn" onClick={onAgent}>← All of {pane.agent}'s sessions</button>
+          <h1>{pane.agent} · {pane.session} {talk?.state && <StateText state={talk.state} />}</h1>
+          <span>Straight to this session, without Shalom.</span>
+        </div>
+        <div class="seg" role="group" aria-label="View">
+          <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => setChoice('chat')}>Chat</button>
+          <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>
+        </div>
       </div>
-      <div class="direct">
-        <Term out={out} empty="Connecting…" />
-      </div>
-      {error && <p class="form-error">{error}</p>}
+      {agent && <SignInCard agent={agent} />}
+      {view === 'chat'
+        ? <SessionChat talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />
+        : <DirectTerm pane={pane} />}
+      {error && <p class="form-error" role="alert">{error}</p>}
       <form class="composer" onSubmit={send}>
         <label for="direct-msg" class="sr-only">Message {pane.agent}</label>
         <input id="direct-msg" class="input" value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder={`Message ${pane.agent} · ${pane.session}`} autoComplete="off" />
       </form>
     </section>
   )
+}
+
+function DirectTerm({ pane }: { pane: PaneRef }) {
+  const out = usePane(pane, 200)
+  return <div class="direct"><Term out={out} empty="Connecting…" /></div>
 }

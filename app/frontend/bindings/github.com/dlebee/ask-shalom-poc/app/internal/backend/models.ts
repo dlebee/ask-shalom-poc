@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as session$0 from "../../../session/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as shalom$0 from "../../../shalom/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -85,6 +88,20 @@ export interface ConfigFile {
     "path": string;
     "platform": string;
     "contexts": string[] | null;
+    "error"?: string;
+}
+
+/**
+ * Conversation is one session as a chat: what was said, what it's doing and what it asks.
+ */
+export interface Conversation {
+    /**
+     * false: only its terminal can be shown
+     */
+    "available": boolean;
+    "messages": session$0.Message[] | null;
+    "state": string;
+    "ask"?: string;
     "error"?: string;
 }
 

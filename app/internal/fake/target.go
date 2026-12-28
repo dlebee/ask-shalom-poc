@@ -13,6 +13,7 @@ import (
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
+	basefake "github.com/dlebee/ask-shalom-poc/target/fake"
 )
 
 // World is every fake cluster, shared by all the Targets opened on it.
@@ -39,6 +40,7 @@ type agent struct {
 
 type fsession struct {
 	session.Session
+	said  []session.Message // the conversation before lines
 	lines []string
 	queue []string
 	then  string // state once the queue is empty
@@ -71,6 +73,11 @@ func NewWorld(seed bool) *World {
 		b := w.seedAgent(personal, "kevaso", "builder", "claude", "personal-w1")
 		b.addSession("fix-login", "Fix the login redirect", "running", testScript(), "done", "", 8)
 		b.sessions["fix-login"].lines = []string{"> run the tests on the login fix", "$ go test ./internal/auth/..."}
+		b.sessions["fix-login"].said = []session.Message{
+			{Role: "you", Text: "The login redirect loops after a password reset. Can you find out why?"},
+			{Role: "tool", Text: "Grep: redirect_to"}, {Role: "tool", Text: "Read: internal/auth/session.go"}, {Role: "tool", Text: "Execute: go test ./internal/auth/ -run Redirect"},
+			{Role: "agent", Text: "Found it. `Redirect` runs **before** the new session is saved:\n\n1. The reset signs you out\n2. The redirect checks the *old* session\n3. It sends you back to `/login`\n\n```go\nif err := store.Save(ctx, s); err != nil {\n\treturn err\n}\nhttp.Redirect(w, r, next, http.StatusSeeOther)\n```\n\n## What changes\n\n- `session.go`: save first, then redirect\n- `session_test.go`: a test for the reset path\n\nSee https://go.dev/doc/ for the handler rules."},
+		}
 		b.addSession("docs", "Write the setup docs", "idle", nil, "", "", 1)
 		b.sessions["docs"].lines = []string{"✓ Drafted docs/setup.md (3 sections).", "Waiting for your next message."}
 		r := w.seedAgent(personal, "kevaso", "reviewer", "grok", "personal-w2")
@@ -409,6 +416,21 @@ func (s *sessions) Output(_ context.Context, name string, lines int) (session.Ou
 		l = l[len(l)-lines:]
 	}
 	return session.Output{Lines: append([]string(nil), l...)}, nil
+}
+
+// Chat is what was said before plus what the screen says. "wake-words" keeps no record, to show the
+// terminal fallback.
+func (s *sessions) Chat(_ context.Context, name string) (session.Chat, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return session.Chat{}, err
+	}
+	if name == "wake-words" {
+		return session.Chat{Messages: []session.Message{}}, nil
+	}
+	return session.Chat{Available: true, Messages: basefake.Number(append(append([]session.Message{}, fs.said...), basefake.Conversation(fs.lines)...))}, nil
 }
 
 func (s *sessions) Answer(_ context.Context, name string, approve bool) error {

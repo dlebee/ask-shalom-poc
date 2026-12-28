@@ -13,6 +13,7 @@ export type {
     AskView,
     ChatEntry,
     ConfigFile,
+    Conversation,
     CreateAgentRequest,
     ModelChoice,
     PaneOutput,

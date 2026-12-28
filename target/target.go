@@ -64,6 +64,7 @@ type SessionClient interface {
 	Start(ctx context.Context, req session.StartRequest) (session.Session, error)
 	Send(ctx context.Context, name, text string) error
 	Output(ctx context.Context, name string, lines int) (session.Output, error)
+	Chat(ctx context.Context, name string) (session.Chat, error)
 	Answer(ctx context.Context, name string, approve bool) error
 	// Stop ends a session (its tmux session is killed).
 	Stop(ctx context.Context, name string) error

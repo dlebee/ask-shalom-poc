@@ -54,8 +54,16 @@ func (Program) Install() []string {
 	}
 }
 
-func (Program) SessionCommand(spec v1.ProgramSpec, name, prompt string) []string {
-	cmd := []string{"claude", "--name", name}
+func (Program) SessionCommand(spec v1.ProgramSpec, name, id, prompt string) []string {
+	return command(spec, name, prompt, "--session-id", id)
+}
+
+func (Program) ResumeCommand(spec v1.ProgramSpec, name, id string) []string {
+	return command(spec, name, "", "--resume", id)
+}
+
+func command(spec v1.ProgramSpec, name, prompt string, conversation ...string) []string {
+	cmd := append([]string{"claude", "--name", name}, conversation...)
 	if o := spec.Claude; o != nil {
 		if o.Model != "" {
 			cmd = append(cmd, "--model", o.Model)
