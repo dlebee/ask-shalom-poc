@@ -80,7 +80,7 @@ var followUps = []benchCase{
 	{Kind: "self", Text: "On the list, you should stick to the last one we were talking about.", Current: onHotfix},
 	{Kind: "self", Text: "What do you mean, you have a context so you should be able to remember everything we talked about?", Current: onHotfix},
 	{Kind: "self", Text: "If I don't give you a name, you should use the last one.", Current: onHotfix},
-	{Kind: "self", Text: "Which session are we talking about?", Current: onHotfix},
+	{Kind: "self", Text: "Which session are we talking about?", Tools: append([]string{"", "list_sessions"}, look...), Current: onHotfix},
 	{Kind: "other", Text: "And what is docs up to?", Tools: append([]string{"list_sessions"}, look...), Agent: "docs", Current: onHotfix},
 	{Kind: "other", Text: "Tell docs to fix the typo in the readme.", Tools: send, Agent: "docs", Session: "main", Current: onHotfix},
 	{Kind: "other", Text: "What does the deploy session want?", Tools: look, Agent: "infra", Session: "deploy", Current: onHotfix},
@@ -213,6 +213,9 @@ func score(c benchCase, rep router.Reply) (bool, string) {
 			return true, "looked first"
 		}
 		return false, "acted on an unclear request"
+	}
+	if first == nil && slices.Contains(c.Tools, "") { // a plain answer is right too
+		return !forgetful.MatchString(rep.Text), "answered"
 	}
 	if first == nil {
 		return false, "no tool called"

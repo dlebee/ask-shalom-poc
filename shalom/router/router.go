@@ -175,7 +175,7 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 			if !acted && !nudged && promise.MatchString(m.Content) {
 				nudged = true
 				msgs = append(msgs, shalom.Message{Role: "assistant", Content: m.Content},
-					shalom.Message{Role: "user", Content: "You called no tool, so nothing was sent. Call the tool now."})
+					shalom.Message{Role: "user", Content: "You called no tool, so nothing was sent. Only if I asked for work to be done just now, call the tool. If I was telling you how to behave, or you need something from me first, call no tool and give me your answer again."})
 				continue
 			}
 			rep.Text = m.Content
