@@ -28,6 +28,8 @@ static BOOL tapMic(NSError **err) {
     *err = [NSError errorWithDomain:@"shalom" code:1 userInfo:@{NSLocalizedDescriptionKey : @"no microphone is connected"}];
     return NO;
   }
+  AVAudioFormat *out = [engine.outputNode outputFormatForBus:0];
+  if (out.sampleRate == 0 || out.channelCount == 0) out = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:f.sampleRate channels:2];
   AVAudioFormat *mono = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:f.sampleRate channels:1];
   AVAudioFormat *want = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:16000 channels:1];
   AVAudioConverter *conv = [[AVAudioConverter alloc] initFromFormat:mono toFormat:want];
@@ -48,16 +50,20 @@ static BOOL tapMic(NSError **err) {
     }];
     if (o.frameLength > 0) shalomHeard(o.floatChannelData[0], (int)o.frameLength);
   }];
+  // Echo cancelling changes the speakers' format too. Left to itself the engine keeps the old one and
+  // won't start (-10875), so connect them in the format they have now. Asked for any later than this,
+  // that format is empty.
+  [engine connect:engine.mainMixerNode to:engine.outputNode format:out];
   [engine prepare];
   return [engine startAndReturnError:err];
 }
 
-char *shalom_engine_start(void) {
+// startEngine opens the microphone and the speakers as one engine.
+static BOOL startEngine(BOOL cancelEcho, NSError **err) {
   @try {
     engine = [AVAudioEngine new];
-    NSError *err = nil;
-    // Echo cancelling, so a call works without headphones. Without it the call still works.
-    if ([engine.inputNode setVoiceProcessingEnabled:YES error:&err]) {
+    if (cancelEcho) {
+      if (![engine.inputNode setVoiceProcessingEnabled:YES error:err]) return NO;
       if (@available(macOS 14.0, *)) {
         AVAudioVoiceProcessingOtherAudioDuckingConfiguration d = {.enableAdvancedDucking = NO, .duckingLevel = AVAudioVoiceProcessingOtherAudioDuckingLevelMin};
         engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration = d;
@@ -66,11 +72,26 @@ char *shalom_engine_start(void) {
     player = [AVAudioPlayerNode new];
     [engine attachNode:player];
     [engine connect:player to:engine.mainMixerNode format:[[AVAudioFormat alloc] initStandardFormatWithSampleRate:22050 channels:1]];
-    err = nil;
-    if (!tapMic(&err)) {
-      char *why = strdup(err.localizedDescription.UTF8String ?: "it would not start");
+    return tapMic(err);
+  } @catch (NSException *x) {
+    *err = [NSError errorWithDomain:@"shalom" code:2 userInfo:@{NSLocalizedDescriptionKey : x.reason ?: @"it would not start"}];
+    return NO;
+  }
+}
+
+char *shalom_engine_start(void) {
+  @try {
+    NSError *err = nil;
+    // With echo cancelling a call works without headphones. Some devices refuse it: then without.
+    if (!startEngine(YES, &err)) {
+      NSLog(@"voice: no echo cancelling: %@", err);
       shalom_engine_stop();
-      return why;
+      err = nil;
+      if (!startEngine(NO, &err)) {
+        char *why = strdup(err.localizedDescription.UTF8String ?: "it would not start");
+        shalom_engine_stop();
+        return why;
+      }
     }
     // Headphones plugged in or out: the engine stops itself, so tap the new microphone.
     changed = [NSNotificationCenter.defaultCenter addObserverForName:AVAudioEngineConfigurationChangeNotification object:engine queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
