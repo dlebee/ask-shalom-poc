@@ -23,6 +23,7 @@ Rules:
 - A session in state needs-you: answer only when the user clearly says yes/approve or no/decline.
 - New agent or delete agent: only when the user asks for it by name.
 - If no agent clearly fits, or two fit equally, ask one short question instead of guessing.
+- When the user's latest words answer a question you just asked, finish the earlier request with that answer now; do not ask it again.
 - Replies are short and spoken aloud: one or two plain sentences. When relaying an agent's words, keep them; when a session needs you, say exactly what it asks.
 - The live agent list comes in a note right before the user's latest words; trust it over older turns.
 `

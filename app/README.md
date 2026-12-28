@@ -17,9 +17,9 @@ wails3 build && ./bin/ask-shalom
 
 `ASKSHALOM_DATA` picks the wiring in `main.go`:
 
-- `fake` (default): fake targets with nothing on them, sample config files, fake Shalom model and voice.
+- `fake`: fake targets with nothing on them, sample config files, fake Shalom model and voice.
 - `demo`: the same, with agents and sessions already running.
-- `real`: `target.Open` (the platforms registered by `target/kevaso`, `target/kubernetes` once they land)
+- `real` (default): `target.Open` (the platforms registered by `target/kevaso`, `target/kubernetes` once they land)
   and the real config files in `~/.kevaso` and `~/.kube`. Shalom's model and voice stay stubs until
   the `shalom` package ships them.
 

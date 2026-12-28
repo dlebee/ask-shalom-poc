@@ -23,15 +23,17 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// wiring is the one switch between fake and real data: ASKSHALOM_DATA=fake (default: fake
-// targets, empty), demo (fake targets with agents and sessions) or real (the registered target
+// wiring is the one switch between fake and real data: ASKSHALOM_DATA=fake (fake targets,
+// empty), demo (fake targets with agents and sessions) or real, the default (the registered target
 // platforms, the config files on this machine, Shalom's model from shalom/models, default local
 // Qwen, or $ASK_SHALOM_MODEL, and this device's conversation memory). Voice stays a stub.
 func wiring() backend.Wiring {
 	switch os.Getenv("ASKSHALOM_DATA") {
 	case "demo":
 		return fake.Wiring(true)
-	case "real":
+	case "fake":
+		return fake.Wiring(false)
+	default:
 		f := fake.Wiring(false)
 		spec := models.Default()
 		model, _, err := models.New(spec)
@@ -52,7 +54,6 @@ func wiring() backend.Wiring {
 			Models: []backend.ModelChoice{{ID: spec, Label: spec + " · Shalom's model ($ASK_SHALOM_MODEL)"}},
 		}
 	}
-	return fake.Wiring(false)
 }
 
 func settingsPath(mode string) string {
