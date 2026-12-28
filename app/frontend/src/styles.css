@@ -170,7 +170,9 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 .shalom-item span span { font-size: 12px; color: var(--muted); }
 .side-label { display: flex; justify-content: space-between; align-items: center; padding: 18px 10px 6px; }
 .side-label span { font: 500 12px var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.agent-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-top: 4px; }
+.agent-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; margin-top: 4px; border: 0; border-radius: 10px; background: transparent; text-align: left; width: 100%; }
+.agent-row:hover { background: var(--chip); }
+.agent-row[aria-current="true"] { background: var(--active); }
 .avatar { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 600 14px var(--font-display); flex: none; }
 .agent-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .agent-name b { font: 600 15px var(--font-display); }
@@ -213,6 +215,29 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 
 .direct { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
 .direct .term { font-size: 13px; }
+
+/* ---- agent overview ---- */
+.agent-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.back-btn { align-self: flex-start; border: 0; background: transparent; padding: 0 0 4px; font-size: 13px; color: var(--muted); }
+.back-btn:hover { color: var(--fg); }
+.overview { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-content: start; padding: 2px; }
+.overview > .note { grid-column: 1 / -1; }
+.session-card { min-width: 0; background: var(--panel); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); display: flex; flex-direction: column; overflow: hidden; }
+.session-card.needs { box-shadow: inset 0 0 0 2px var(--dawn); }
+.session-open { flex: 1; min-width: 0; border: 0; background: transparent; text-align: left; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.session-open:hover b { text-decoration: underline; }
+.session-open:focus-visible { outline-offset: -2px; border-radius: 14px; }
+.session-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.session-top b { font: 600 16px var(--font-display); overflow: hidden; text-overflow: ellipsis; }
+.session-top .state { font-size: 13px; flex: none; }
+.session-sub { display: flex; gap: 10px; font-size: 13px; color: var(--muted); }
+.session-sub > :last-child { flex: none; }
+.session-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-preview { margin-top: 8px; height: 196px; padding: 10px 12px; border-radius: 10px; background: var(--term); color: var(--term-fg); box-shadow: inset 0 0 0 1px var(--line); font: 400 11px/1.6 var(--font-mono); white-space: pre; overflow: hidden; }
+.session-ask { padding: 0 16px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.new-session { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 16px; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.new-session .grow { flex: 1; min-width: 220px; }
+.new-session .form-error { flex-basis: 100%; margin: 0; }
 
 /* ---- talk overlay ---- */
 .talk { position: absolute; inset: 0; z-index: 20; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; }

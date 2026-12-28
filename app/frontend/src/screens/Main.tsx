@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { AgentView, AppInfo, ChatEntry, PaneOutput, PaneRef } from '../api'
 import { Brand, Logo, MicIcon, PhoneIcon, SlidersIcon } from '../icons'
+import { AgentScreen } from './Agent'
 import { Avatar, ModeBadge, StateText, errText } from './common'
 
 type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onNewAgent: () => void }
@@ -10,7 +11,7 @@ const same = (a?: PaneRef | null, b?: PaneRef | null) =>
   !!a && !!b && a.target === b.target && a.namespace === b.namespace && a.agent === b.agent && a.session === b.session
 
 export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
-  const [selected, setSelected] = useState<PaneRef | null>(null) // null = Shalom
+  const [selected, setSelected] = useState<PaneRef | null>(null) // null = Shalom; no session = the agent's overview
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
 
@@ -31,6 +32,10 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
     return () => offs.forEach((f) => f())
   }, [])
 
+  const open = selected && !selected.session
+    ? agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)
+    : undefined
+
   return (
     <>
       <header class="topbar">
@@ -39,8 +44,12 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
       </header>
       <div class="main">
         <Sidebar agents={agents} selected={selected} onSelect={setSelected} onNewAgent={onNewAgent} />
-        {selected ? (
-          <Direct pane={selected} />
+        {open ? (
+          <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} agent={open} onOpen={setSelected} />
+        ) : selected && !selected.session ? (
+          <section class="middle"><p class="note">{selected.agent} isn't there any more.</p></section>
+        ) : selected ? (
+          <Direct pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
         ) : (
           <>
             <ShalomChat info={info} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} />
@@ -69,13 +78,15 @@ function Sidebar({ agents, selected, onSelect, onNewAgent }: {
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
       {agents.map((a, i) => (
         <div key={`${a.target}/${a.namespace}/${a.name}`}>
-          <div class="agent-row">
+          <button class="agent-row" title={`See all of ${a.name}'s sessions`}
+            aria-current={same(selected, { target: a.target, namespace: a.namespace, agent: a.name, session: '' })}
+            onClick={() => onSelect({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })}>
             <Avatar name={a.name} index={i} />
             <span class="agent-name">
               <b>{a.name}</b>
               <span>{a.programLabel}{targets.size > 1 ? ` · ${a.target}` : ''}{a.phase !== 'Ready' ? ` · ${a.phase === 'Pending' ? 'starting…' : a.phase.toLowerCase()}` : ''}</span>
             </span>
-          </div>
+          </button>
           <div class="sessions">
             {(a.sessions ?? []).map((s) => {
               const p = { target: a.target, namespace: a.namespace, agent: a.name, session: s.name }
@@ -222,7 +233,7 @@ function Live({ focus }: { focus: PaneRef | null }) {
   )
 }
 
-function Direct({ pane }: { pane: PaneRef }) {
+function Direct({ pane, onAgent }: { pane: PaneRef; onAgent: () => void }) {
   const out = usePane(pane, 200)
   const [text, setText] = useState('')
   const [error, setError] = useState('')
@@ -235,6 +246,7 @@ function Direct({ pane }: { pane: PaneRef }) {
   return (
     <section class="middle" aria-label={`${pane.agent} · ${pane.session}`}>
       <div class="middle-head">
+        <button class="back-btn" onClick={onAgent}>← All of {pane.agent}'s sessions</button>
         <h1>{pane.agent} · {pane.session} {out?.state && <StateText state={out.state} />}</h1>
         <span>Straight to this session, without Shalom. On {pane.target}, namespace {pane.namespace}.</span>
       </div>

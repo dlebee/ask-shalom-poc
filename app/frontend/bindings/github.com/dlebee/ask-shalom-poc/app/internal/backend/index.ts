@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    AgentOverview,
     AgentView,
     AppInfo,
     AskView,
@@ -18,6 +19,7 @@ export type {
     PaneRef,
     ProgramChoice,
     Route,
+    SessionCard,
     SessionView,
     Settings,
     TargetView,

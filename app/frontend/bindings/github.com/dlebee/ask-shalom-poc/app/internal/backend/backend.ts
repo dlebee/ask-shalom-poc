@@ -28,6 +28,14 @@ export function Answer(entryID: string, approve: boolean): $CancellablePromise<$
     return $Call.ByID(3677576470, entryID, approve);
 }
 
+/**
+ * AnswerSession approves or declines what a session asks, from the agent overview. An open card for
+ * it in Shalom's chat is marked answered too.
+ */
+export function AnswerSession(p: $models.PaneRef, approve: boolean): $CancellablePromise<void> {
+    return $Call.ByID(476126378, p, approve);
+}
+
 export function Chat(): $CancellablePromise<$models.ChatEntry[] | null> {
     return $Call.ByID(3526563330);
 }
@@ -62,6 +70,13 @@ export function Models(): $CancellablePromise<$models.ModelChoice[] | null> {
 
 export function Output(p: $models.PaneRef, lines: number): $CancellablePromise<$models.PaneOutput> {
     return $Call.ByID(1638188713, p, lines);
+}
+
+/**
+ * Overview reads every session of one agent live, over one connection. p.Session is ignored.
+ */
+export function Overview(p: $models.PaneRef): $CancellablePromise<$models.AgentOverview> {
+    return $Call.ByID(1584595367, p);
 }
 
 /**

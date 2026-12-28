@@ -8,6 +8,11 @@ import * as shalom$0 from "../../../shalom/models.js";
 // @ts-ignore: Unused imports
 import * as target$0 from "../../../target/models.js";
 
+export interface AgentOverview {
+    "sessions": SessionCard[] | null;
+    "error"?: string;
+}
+
 /**
  * AgentView is one agent as the UI and Shalom's tools see it.
  */
@@ -138,6 +143,23 @@ export interface Route {
     "namespace": string;
     "agent": string;
     "session": string;
+}
+
+/**
+ * SessionCard is one session in the agent overview: what it's doing and the end of its screen.
+ */
+export interface SessionCard {
+    "name": string;
+    "state": string;
+    "title"?: string;
+    "ask"?: string;
+
+    /**
+     * RFC 3339
+     */
+    "started"?: string;
+    "lines": string[] | null;
+    "error"?: string;
 }
 
 export interface SessionView {

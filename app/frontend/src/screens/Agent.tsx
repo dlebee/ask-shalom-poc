@@ -1,0 +1,127 @@
+// The agent overview: every session of one agent at a glance.
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { Backend } from '../api'
+import type { AgentOverview, AgentView, PaneRef, SessionCard } from '../api'
+import { StateText, ago, errText, stateLabel } from './common'
+
+const order = ['needs-you', 'failed', 'running', 'idle', 'done']
+const rank = (s: string) => { const i = order.indexOf(s); return i < 0 ? order.length : i }
+
+function summary(cards: SessionCard[]): string {
+  return order
+    .map((st) => ({ st, n: cards.filter((c) => c.state === st).length }))
+    .filter((x) => x.n > 0)
+    .map((x) => `${x.n} ${x.st === 'needs-you' && x.n > 1 ? 'need you' : stateLabel[x.st]}`)
+    .join(' · ')
+}
+
+export function AgentScreen({ agent, onOpen }: { agent: AgentView; onOpen: (p: PaneRef) => void }) {
+  const ref: PaneRef = { target: agent.target, namespace: agent.namespace, agent: agent.name, session: '' }
+  const [view, setView] = useState<AgentOverview | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    let timer = 0
+    // The next read starts after the last one ends, so a slow target never piles them up.
+    const tick = async () => {
+      const v = await Backend.Overview(ref).catch((e) => ({ sessions: [], error: errText(e) }) as AgentOverview)
+      if (!alive) return
+      setView(v)
+      timer = window.setTimeout(tick, 2000)
+    }
+    tick()
+    return () => { alive = false; clearTimeout(timer) }
+  }, [])
+
+  const answer = async (session: string, approve: boolean) => {
+    setError('')
+    try {
+      await Backend.AnswerSession({ ...ref, session }, approve)
+      setView(await Backend.Overview(ref))
+    } catch (e) { setError(errText(e)) }
+  }
+
+  const cards = [...(view?.sessions ?? [])].sort((a, b) =>
+    rank(a.state) - rank(b.state) || (b.started ?? '').localeCompare(a.started ?? ''))
+  const ready = agent.phase === 'Ready'
+
+  return (
+    <section class="middle" aria-label={`${agent.name}: sessions`}>
+      <div class="agent-head">
+        <div class="middle-head">
+          <h1>{agent.name}</h1>
+          <span>{agent.programLabel}{cards.length > 0 && ` · ${summary(cards)}`}</span>
+        </div>
+        {ready && !adding && <button class="btn btn-outline" onClick={() => setAdding(true)}>New session</button>}
+      </div>
+      {adding && <NewSession agentRef={ref} onCancel={() => setAdding(false)} onStarted={onOpen} />}
+      {error && <p class="form-error" role="alert">{error}</p>}
+      {view?.error && ready && <p class="form-error" role="alert">Can't read its sessions: {view.error}</p>}
+      <div class="overview">
+        {!ready && <p class="note">{agent.phase === 'Failed' ? `This agent failed to start. ${agent.message ?? ''}` : 'This agent is still starting.'}</p>}
+        {ready && !view && <p class="note">Reading its sessions…</p>}
+        {ready && view && !view.error && cards.length === 0 && <p class="note">No sessions yet. Start one here, or ask Shalom to give {agent.name} something to do.</p>}
+        {cards.map((c) => (
+          <article key={c.name} class={`session-card${c.state === 'needs-you' ? ' needs' : ''}`}>
+            <button class="session-open" onClick={() => onOpen({ ...ref, session: c.name })} aria-label={`Open ${c.name}`}>
+              <span class="session-top">
+                <b>{c.name}</b>
+                <StateText state={c.state} />
+              </span>
+              <span class="session-sub">
+                {c.title && c.title !== c.name && <span class="session-title">{c.title}</span>}
+                {c.started && <span>started {ago(c.started, Date.now())}</span>}
+              </span>
+              <span class="session-preview">
+                {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}
+              </span>
+            </button>
+            {c.state === 'needs-you' && (
+              <div class="session-ask">
+                <span>{c.ask || 'It is waiting for your answer.'}</span>
+                <div class="ask-actions">
+                  <button class="btn btn-dawn" onClick={() => answer(c.name, true)}>Approve</button>
+                  <button class="btn btn-outline" onClick={() => answer(c.name, false)}>Not yet</button>
+                </div>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function NewSession({ agentRef, onCancel, onStarted }: { agentRef: PaneRef; onCancel: () => void; onStarted: (p: PaneRef) => void }) {
+  const [name, setName] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const first = useRef<HTMLInputElement>(null)
+  useEffect(() => first.current?.focus(), [])
+  const start = async (e: Event) => {
+    e.preventDefault()
+    if (!name.trim() || busy) return
+    setBusy(true)
+    setError('')
+    try { onStarted(await Backend.StartSession({ ...agentRef, session: name.trim() }, prompt.trim())) }
+    catch (err) { setError(errText(err)); setBusy(false) }
+  }
+  return (
+    <form class="new-session" onSubmit={start}>
+      <div class="field">
+        <label for="ns-name">Session name</label>
+        <input id="ns-name" ref={first} class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} placeholder="docs" autoComplete="off" />
+      </div>
+      <div class="field grow">
+        <label for="ns-prompt">First task (optional)</label>
+        <input id="ns-prompt" class="input" value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} placeholder="Run the tests and fix what fails" autoComplete="off" />
+      </div>
+      <button class="btn btn-primary" disabled={!name.trim() || busy}>{busy ? 'Starting…' : 'Start'}</button>
+      <button type="button" class="btn btn-outline" onClick={onCancel}>Cancel</button>
+      {error && <p class="form-error" role="alert">{error}</p>}
+    </form>
+  )
+}
