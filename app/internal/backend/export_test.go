@@ -1,0 +1,13 @@
+package backend
+
+import "context"
+
+// Answered is deliver for a call that has just heard to's question; it says why nothing was answered.
+func (b *Backend) Answered(ctx context.Context, to PaneRef, text string, doubt bool) (string, error) {
+	p, s, err := b.pick(ctx, to)
+	if err != nil {
+		return "", err
+	}
+	d, err := b.deliver(ctx, &voiceRun{to: &to, asked: map[PaneRef]string{p: s.Ask}}, text, doubt)
+	return d.unanswered, err
+}

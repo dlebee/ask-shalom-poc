@@ -3,5 +3,7 @@
 
 export type {
     Transcript,
+    VoiceExtras,
+    VoiceName,
     VoiceSetup
 } from "./models.js";

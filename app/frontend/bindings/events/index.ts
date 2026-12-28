@@ -54,6 +54,16 @@ export const Transcript = "transcript";
 export const Voice = "voice";
 
 /**
+ * Name of the custom event "voiceLearn".
+ */
+export const VoiceLearn = "voiceLearn";
+
+/**
+ * Name of the custom event "voiceLoad".
+ */
+export const VoiceLoad = "voiceLoad";
+
+/**
  * Name of the custom event "voiceSetup".
  */
 export const VoiceSetup = "voiceSetup";

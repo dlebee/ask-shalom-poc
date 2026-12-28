@@ -63,6 +63,10 @@ export function Focus(): $CancellablePromise<$models.PaneRef | null> {
     return $Call.ByID(4099357420);
 }
 
+export function ForgetVoice(): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(2447452905);
+}
+
 export function Hosts(name: string): $CancellablePromise<target$0.Host[] | null> {
     return $Call.ByID(1418050527, name);
 }
@@ -80,6 +84,21 @@ export function InstallDefinition(name: string): $CancellablePromise<$models.Tar
  */
 export function InstallVoice(): $CancellablePromise<$models.VoiceSetup> {
     return $Call.ByID(4252791043);
+}
+
+/**
+ * InstallVoiceExtra downloads "mine" or "speakers"; its progress comes as EventVoiceLoad.
+ */
+export function InstallVoiceExtra(id: string): $CancellablePromise<$models.VoiceExtras> {
+    return $Call.ByID(3667805087, id);
+}
+
+/**
+ * LearnVoice listens to the owner reading, and from then on hears only them. Progress (0 to 1) comes as
+ * EventVoiceLearn. StopLearning ends it early, with nothing learned.
+ */
+export function LearnVoice(): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(1969427084);
 }
 
 export function Models(): $CancellablePromise<$models.ModelChoice[] | null> {
@@ -206,6 +225,10 @@ export function StartSession(p: $models.PaneRef, prompt: string): $CancellablePr
     return $Call.ByID(2118136468, p, prompt);
 }
 
+export function StopLearning(): $CancellablePromise<void> {
+    return $Call.ByID(2768351518);
+}
+
 /**
  * StopListening ends click to talk and returns what you said. Nothing is sent: that is yours to do.
  */
@@ -229,10 +252,21 @@ export function Targets(): $CancellablePromise<$models.TargetView[] | null> {
 }
 
 /**
+ * TrySpeaker lets you hear a speaker without choosing it.
+ */
+export function TrySpeaker(id: string): $CancellablePromise<void> {
+    return $Call.ByID(116124970, id);
+}
+
+/**
  * TypeInTerminal types into a session as it is, for someone looking at its terminal.
  */
 export function TypeInTerminal(p: $models.PaneRef, text: string): $CancellablePromise<void> {
     return $Call.ByID(2927568799, p, text);
+}
+
+export function VoiceExtras(): $CancellablePromise<$models.VoiceExtras> {
+    return $Call.ByID(3147731653);
 }
 
 export function VoiceSetup(): $CancellablePromise<$models.VoiceSetup> {

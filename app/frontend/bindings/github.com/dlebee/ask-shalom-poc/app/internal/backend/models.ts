@@ -300,6 +300,16 @@ export interface TargetView {
 
 export type Transcript = shalom$0.Transcript;
 
+export type VoiceExtras = shalom$0.VoiceExtras;
+
+/**
+ * VoiceLoad is how far a voice download is: ID is "mine" or "speakers", Percent -1 when it is over.
+ */
+export interface VoiceLoad {
+    "id": string;
+    "percent": number;
+}
+
 export interface VoiceSettings {
     /**
      * local-parts, combined, mcp-app
@@ -314,6 +324,16 @@ export interface VoiceSettings {
      * speak every answer, not only in a call
      */
     "readAloud": boolean;
+
+    /**
+     * hear the learned voice alone
+     */
+    "onlyMe": boolean;
+
+    /**
+     * who speaks: "" is the Mac's own voice
+     */
+    "speaker": string;
 }
 
 export type VoiceSetup = shalom$0.VoiceSetup;

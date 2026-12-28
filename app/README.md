@@ -30,6 +30,12 @@ Settings live in `~/Library/Application Support/Ask Shalom/settings[-fake|-demo]
 `internal/localvoice` listens with the microphone, finds pauses (0.6 s), turns speech into text with
 whisper.cpp and speaks with the system's voice. The bundle carries its own Whisper (`build/darwin/whisper.sh`); the app downloads the
 speech model (191 MB) into `~/Library/Application Support/Ask Shalom/models` when you first use it.
+It can listen to one person only (experiment E025): `person.go` learns a voice from 20 s of reading and keeps 384
+numbers in `~/Library/Application Support/Ask Shalom/my-voice.json`, never the sound. Each sentence is checked
+against them (ERes2Net, through sherpa-onnx); when someone talks over the owner, a second model (REAL-TSE BSRNN, Core
+ML) pulls their voice out first. That model's checkpoint has no clear licence: settle it before shipping. Kokoro 82M
+gives the natural speakers. Both are downloads in Settings › Voice (85 and 350 MB).
+
 Without a microphone: `ASKSHALOM_DATA=demo ASKSHALOM_VOICE=local ASKSHALOM_VOICE_FILES=a.wav:b.wav` (16 kHz
 mono) hears those files and writes what it would say next to the first one. The hearing tests run with
 `SHALOM_VOICE_MODELS=<folder with the models> go test ./internal/localvoice`.

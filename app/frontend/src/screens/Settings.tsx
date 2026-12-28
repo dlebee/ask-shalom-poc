@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { AppInfo, ConfigFile, ModelChoice, Settings, TargetView, VoiceSettings, VoiceSetup } from '../api'
 import { VoiceSetupBody } from './VoiceButtons'
+import { VoiceTuning } from './VoiceTuning'
 import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
@@ -186,7 +187,7 @@ function Controller({ t, now }: { t: TargetView; now: number }) {
 }
 
 const engines = [
-  { id: 'local-parts', title: 'Local, in parts', text: 'Whisper hears you, a local model decides, and this Mac\'s own voice answers.' },
+  { id: 'local-parts', title: 'Local, in parts', text: 'Whisper hears you, a local model decides, and the voice you pick above answers.' },
   { id: 'combined', title: 'One combined speech model', text: 'A single model hears and speaks, when that works better than separate parts.' },
   { id: 'mcp-app', title: 'A voice app you already use', text: 'It connects to Ask Shalom through MCP. No wake phrase here; that app listens.' },
 ]
@@ -224,6 +225,7 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
             <p>One voice for all your agents and sessions. Pick how it works; it always runs on this Mac and reaches your agents only through Ask Shalom.</p>
           </div>
           <SpeechModel />
+          <VoiceTuning v={v} save={save} onSettings={(s) => { setV(s.voice); onSettings(s) }} />
           <fieldset>
             <legend>How it hears and speaks</legend>
             {engines.map((e) => (

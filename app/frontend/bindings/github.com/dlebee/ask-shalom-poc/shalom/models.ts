@@ -4,6 +4,34 @@
 export interface Transcript {
     "text": string;
     "final": boolean;
+
+    /**
+     * Doubt: too short or too noisy to be sure it is the owner's voice. Not good enough for a yes.
+     */
+    "doubt"?: boolean;
+}
+
+/**
+ * VoiceExtras is what a Voice can do beyond hearing and speaking, and what that still needs.
+ */
+export interface VoiceExtras {
+    /**
+     * MineMB and SpeakersMB are downloads left before a voice can be learned, and before the natural
+     * speakers work; 0 when they are there.
+     */
+    "mineMB": number;
+    "speakersMB": number;
+
+    /**
+     * when the owner's voice was learned, RFC 3339; "" not yet
+     */
+    "learned": string;
+    "speakers": VoiceName[] | null;
+}
+
+export interface VoiceName {
+    "id": string;
+    "label": string;
 }
 
 /**

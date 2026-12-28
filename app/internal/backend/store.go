@@ -25,6 +25,8 @@ type VoiceSettings struct {
 	PushToTalk bool   `json:"pushToTalk"`
 	LiveCall   bool   `json:"liveCall"`
 	ReadAloud  bool   `json:"readAloud"` // speak every answer, not only in a call
+	OnlyMe     bool   `json:"onlyMe"`    // hear the learned voice alone
+	Speaker    string `json:"speaker"`   // who speaks: "" is the Mac's own voice
 }
 
 func defaultSettings() Settings {
