@@ -27,13 +27,13 @@ func (b *Backend) lastAnswer(ctx context.Context, p PaneRef) string {
 		if n := len(c.Messages); n > 0 && c.Messages[n-1].Role == "agent" {
 			return c.Messages[n-1].Text
 		}
-		if try == 4 {
+		if try == 16 {
 			return ""
 		}
 		select {
 		case <-ctx.Done():
 			return ""
-		case <-time.After(time.Second):
+		case <-time.After(250 * time.Millisecond):
 		}
 	}
 	o, err := sc.Output(ctx, p.Session, 200)

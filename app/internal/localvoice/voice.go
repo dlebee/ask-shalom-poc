@@ -38,6 +38,9 @@ func New(dir string, src Source, play Player) *Voice {
 	return &Voice{src: src, play: play, w: &whisper{dir: dir}, percent: -1}
 }
 
+// Warm wakes the synthesizer: its first words take most of a second, later ones a tenth of that.
+func (v *Voice) Warm() { _ = v.toWAV(context.Background(), "Hi.", os.DevNull) }
+
 func (v *Voice) Close() error { v.w.close(); return nil }
 
 func (v *Voice) Hint(names []string) {
@@ -119,8 +122,8 @@ func (v *Voice) Listen(ctx context.Context) (<-chan shalom.Transcript, error) {
 	if err != nil {
 		return nil, err
 	}
-	go func() { _, _ = v.w.start(context.Background()) }()               // load the model while the first words are said
-	go func() { _ = v.toWAV(context.Background(), "Hi.", os.DevNull) }() // and wake the synthesizer
+	go func() { _, _ = v.w.start(context.Background()) }() // load the model while the first words are said
+	go v.Warm()
 	out := make(chan shalom.Transcript, 16)
 	go v.listen(frames, out)
 	return out, nil

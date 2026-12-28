@@ -413,12 +413,12 @@ func (b *Backend) waitTurn(ctx context.Context, p PaneRef) (SessionView, error) 
 		select {
 		case <-ctx.Done():
 			return SessionView{}, ctx.Err()
-		case <-time.After(600 * time.Millisecond):
+		case <-time.After(200 * time.Millisecond):
 		}
 		_, s, err := b.pick(ctx, p)
 		switch {
 		case err != nil:
-			if failed++; failed >= 5 {
+			if failed++; failed >= 15 {
 				return s, err
 			}
 		case s.State != "running":

@@ -84,6 +84,12 @@ func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	}
 	ctx, b.cancel = context.WithCancel(ctx)
 	go b.watch(ctx)
+	if w, ok := b.w.Voice.(interface{ Warm() }); ok {
+		go func() { // once the window is up
+			time.Sleep(2 * time.Second)
+			w.Warm()
+		}()
+	}
 	return nil
 }
 
