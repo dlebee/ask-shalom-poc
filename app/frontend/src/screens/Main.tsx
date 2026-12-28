@@ -5,7 +5,7 @@ import { Brand, Logo, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
-import { Avatar, ContextMeter, ModeBadge, StateText, errText } from './common'
+import { Avatar, ContextMeter, ModeBadge, StateText, errText, stateLabel } from './common'
 import { Composer } from './Composer'
 import { SpeakerButton, readSession } from './VoiceButtons'
 
@@ -57,7 +57,7 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
         ) : (
           <>
             <ShalomChat info={info} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
-            <Live focus={focus} />
+            <Live agents={agents} focus={focus} onOpen={setSelected} />
           </>
         )}
       </div>
@@ -72,11 +72,11 @@ function Sidebar({ agents, selected, onSelect, onNewAgent }: {
   return (
     <nav class="sidebar" aria-label="Shalom and your agents">
       <button class="shalom-item" aria-current={selected === null} onClick={() => onSelect(null)}>
-        <Logo size={36} label="" />
-        <span><b>Shalom</b><span>Talks to all your agents</span></span>
+        <Logo size={28} label="" />
+        <b>Shalom</b>
       </button>
       <div class="side-label">
-        <span>Or talk to one directly</span>
+        <span>Agents</span>
         <button class="icon-btn" aria-label="New agent" title="New agent" onClick={onNewAgent}>+</button>
       </div>
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
@@ -96,7 +96,8 @@ function Sidebar({ agents, selected, onSelect, onNewAgent }: {
               const p = { target: a.target, namespace: a.namespace, agent: a.name, session: s.name }
               return (
                 <button key={s.name} class={`session-btn${s.state === 'needs-you' ? ' needs' : ''}`} aria-current={same(selected, p)} onClick={() => onSelect(p)} title={s.title}>
-                  <span>{s.name}</span><StateText state={s.state} />
+                  <span class={`dot dot-${s.state}`} title={stateLabel[s.state] ?? s.state} /><span class="session-name">{s.name}</span>
+                  <span class="sr-only">{stateLabel[s.state] ?? s.state}</span>
                 </button>
               )
             })}
@@ -236,25 +237,46 @@ function Term({ out, empty }: { out: PaneOutput | null; empty: string }) {
   )
 }
 
-function Live({ focus }: { focus: PaneRef | null }) {
+const refKey = (p: PaneRef) => `${p.target}/${p.namespace}/${p.agent}/${p.session}`
+
+// The other half: the session being worked in. That is the one you picked here or Shalom last used,
+// else the one that needs you, is running, or was started last. The tabs switch between them all.
+function Live({ agents, focus, onOpen }: { agents: AgentView[]; focus: PaneRef | null; onOpen: (p: PaneRef) => void }) {
+  const all = agents.flatMap((a) => (a.sessions ?? []).map((s) => ({ s, p: { target: a.target, namespace: a.namespace, agent: a.name, session: s.name } as PaneRef })))
+  const at = (state: string) => all.find((x) => x.s.state === state)
+  const now = (focus && all.find((x) => same(x.p, focus))) || at('needs-you') || at('running') || all[all.length - 1]
   return (
-    <aside class="live" aria-label="Live pane">
-      <span class="live-label">{focus ? `Live · ${focus.agent} / ${focus.session}` : 'Live'}</span>
-      {focus ? <LiveSession key={`${focus.target}/${focus.namespace}/${focus.agent}/${focus.session}`} pane={focus} />
-        : <Term out={null} empty="Nothing live yet. Whatever Shalom sends shows here." />}
-      <span class="live-note">Whatever Shalom just sent shows here, live. Ask for any pane (“show me builder's test output”) and Shalom brings it here.</span>
+    <aside class="live" aria-label="The agent at work">
+      {all.length > 1 && (
+        <div class="pane-tabs" role="tablist" aria-label="Sessions">
+          {all.map((x) => (
+            <button key={refKey(x.p)} role="tab" aria-selected={x === now} class={x.s.state === 'needs-you' ? 'needs' : ''} onClick={() => Backend.SetFocus(x.p)}>
+              <span class={`dot dot-${x.s.state}`} />{x.p.agent} · {x.p.session}
+            </button>
+          ))}
+        </div>
+      )}
+      {now ? <LiveSession key={refKey(now.p)} pane={now.p} onOpen={() => onOpen(now.p)} />
+        : <div class="pane pane-empty"><span class="muted">No agent is working yet. Ask Shalom to start something, and you'll see it here.</span></div>}
     </aside>
   )
 }
 
 // The conversation, or the terminal for a session that keeps none.
-function LiveSession({ pane }: { pane: PaneRef }) {
+function LiveSession({ pane, onOpen }: { pane: PaneRef; onOpen: () => void }) {
   const talk = useConversation(pane)
-  if (talk && !talk.error && !talk.available) return <LiveTerm pane={pane} />
   return (
-    <div class="live-chat">
-      <SessionChat talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
-        onAnswer={(yes) => { Backend.AnswerSession(pane, yes).catch((e) => console.warn(errText(e))) }} />
+    <div class="pane">
+      <div class="pane-head">
+        <h2>{pane.agent} · {pane.session}</h2>
+        {talk?.state && <StateText state={talk.state} />}
+        <span class="grow" />
+        <ContextMeter context={talk?.context} />
+        <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
+      </div>
+      {talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
+        : <SessionChat talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
+            onAnswer={(yes) => { Backend.AnswerSession(pane, yes).catch((e) => console.warn(errText(e))) }} />}
     </div>
   )
 }
