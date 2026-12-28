@@ -26,6 +26,8 @@ type Wiring struct {
 	Voice    shalom.Voice
 	Programs func() []ProgramChoice
 	Models   []ModelChoice
+	// NewModel makes the model of a choice in Models; nil when there is only Model.
+	NewModel func(id string) (shalom.Model, error)
 }
 
 // ConfigFile is a kvo config or kubeconfig and the contexts in it.

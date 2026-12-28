@@ -241,7 +241,7 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
               <select id="vx-model" class="select" value={model} onChange={(e) => save({ model: e.currentTarget.value })}>
                 {models.map((m) => <option value={m.id} key={m.id}>{m.label}</option>)}
               </select>
-              <span class="hint">Hosted or local. It needs a long context and good compaction to follow everything you've said.</span>
+              <span class="hint">The one on this Mac is private but gets mixed up more often. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic.</span>
             </div>
             <div class="field">
               <label for="vx-wake">Wake phrase (not built yet)</label>

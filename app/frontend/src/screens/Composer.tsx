@@ -30,17 +30,30 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
   const onCall = voice.mode === 'call'
   const dictating = voice.mode === 'dictate'
   const hears = dictating || (onCall && key(voice.to) === key(to))
-  const shown = !hears ? text : dictating ? join(text, live) : live || text
+  const holding = onCall && hears && voice.phase === 'holding'
+  const shown = !hears ? text : dictating ? join(text, live) : live || voice.text || text
 
-  useEffect(() => on<Transcript>(EV.Transcript, (t) => setLive(t.text)), [])
-  // On a call the words leave the box once they are sent.
-  useEffect(() => { if (voice.phase !== 'sending') setLive('') }, [voice.mode, voice.phase])
+  const [dropped, setDropped] = useState<{ id: number; text: string }[]>([]) // said by somebody else
+  useEffect(() => on<Transcript>(EV.Transcript, (t) => {
+    if (!t.dropped) return setLive(t.text)
+    const d = { id: Date.now() + Math.random(), text: t.dropped }
+    setDropped((l) => [...l.slice(-2), d])
+    setTimeout(() => setDropped((l) => l.filter((x) => x.id !== d.id)), 8000)
+  }), [])
+  // On a call the words stay in the box while they are held, and leave it once they are sent.
+  useEffect(() => { if (voice.phase !== 'sending' && voice.phase !== 'holding') setLive('') }, [voice.mode, voice.phase])
   useEffect(() => {
     if (!dictating) return
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') Backend.StopVoice() }
     addEventListener('keydown', esc)
     return () => removeEventListener('keydown', esc)
   }, [dictating])
+  useEffect(() => {
+    if (!holding) return
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') Backend.TakeBack() }
+    addEventListener('keydown', esc)
+    return () => removeEventListener('keydown', esc)
+  }, [holding])
   // Leaving the page drops a dictation; a call goes on.
   const now = useRef(voice.mode)
   now.current = voice.mode
@@ -53,7 +66,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
     b.style.height = 'auto'
     b.style.height = `${Math.min(b.scrollHeight + 2, 170)}px`
     if (hears) b.scrollTop = b.scrollHeight
-  }, [shown])
+  }, [shown, holding, onCall])
 
   const begin = async (mode: 'dictate' | 'call') => {
     setError('')
@@ -89,12 +102,19 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
   return (
     <div class="compose">
       {onCall && <CallBar voice={voice} />}
+      {hears && dropped.length > 0 && (
+        <div class="not-you" aria-label="Left out, not your voice">
+          <span>Not you</span>
+          <div>{dropped.map((d) => <s key={d.id}>{d.text}</s>)}</div>
+        </div>
+      )}
       {error && <p class="voice-error" role="alert">{error} <button type="button" class="icon-btn" aria-label="Dismiss" onClick={() => setError('')}>×</button></p>}
       <form class="composer" onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <textarea ref={box} rows={1} class={`input${hears ? ' hearing' : ''}`} aria-label={`Message ${who}`} value={shown} readOnly={hears}
+        <textarea ref={box} rows={1} class={`input${hears ? ' hearing' : ''}${holding ? ' holding' : ''}`} aria-label={`Message ${who}`} value={shown} readOnly={hears}
           placeholder={dictating ? 'Listening…' : hears ? 'Just talk…' : placeholder} autoComplete="off"
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }} />
+        {holding && <button type="button" class="btn btn-outline take-back" onClick={() => Backend.TakeBack()}>Don't send</button>}
         {!onCall && liveCall && !dictating && (
           <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={`Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
         )}
@@ -112,7 +132,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
 
 export function CallBar({ voice }: { voice: VoiceState }) {
   const name = voice.to?.agent ?? 'Shalom'
-  const doing: Record<string, string> = { listening: 'Listening', sending: 'Sending', working: `${name} is working`, answering: `${name} is speaking` }
+  const doing: Record<string, string> = { listening: 'Listening', holding: 'About to send', sending: 'Sending', working: `${name} is working`, answering: `${name} is speaking` }
   return (
     <div class="callbar" role="status">
       <span class={`call-dot ${voice.phase}`} aria-hidden="true" />

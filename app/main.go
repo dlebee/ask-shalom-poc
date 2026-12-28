@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -14,6 +15,8 @@ import (
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
 	_ "github.com/dlebee/ask-shalom-poc/program/grok"
+	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 	"github.com/dlebee/ask-shalom-poc/shalom/memory"
 	"github.com/dlebee/ask-shalom-poc/shalom/models"
 	"github.com/dlebee/ask-shalom-poc/target"
@@ -55,9 +58,29 @@ func wiring() backend.Wiring {
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
 			Model: model, Memory: mem, Voice: localVoice(),
-			Models: []backend.ModelChoice{{ID: spec, Label: spec + " · Shalom's model ($ASK_SHALOM_MODEL)"}},
+			Models: modelChoices(spec, model.Name()),
+			NewModel: func(id string) (shalom.Model, error) {
+				if id == spec {
+					return model, nil
+				}
+				m, _, err := models.New(id)
+				return m, err
+			},
 		}
 	}
+}
+
+// modelChoices are what Shalom can think with: the default, and Claude where its CLI is installed.
+func modelChoices(spec, name string) []backend.ModelChoice {
+	label := name
+	if strings.HasPrefix(name, "ollama:") {
+		label = strings.TrimPrefix(name, "ollama:") + ", on this Mac"
+	}
+	out := []backend.ModelChoice{{ID: spec, Label: label}}
+	if cli.Installed(cli.Claude) && !strings.HasPrefix(spec, "claude") {
+		out = append(out, backend.ModelChoice{ID: "claude:haiku", Label: "Claude Haiku, with your Claude sign-in"})
+	}
+	return out
 }
 
 // localVoice hears and speaks on this Mac. ASKSHALOM_VOICE_FILES (WAV files, 16 kHz mono) replaces the

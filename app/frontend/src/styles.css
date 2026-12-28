@@ -321,6 +321,15 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 .signin span { font-size: 14px; overflow-wrap: anywhere; }
 .signin .btn { flex: none; }
 
+.not-you { display: flex; gap: 10px; align-items: baseline; padding: 0 18px; font-size: 14px; color: var(--muted); }
+.not-you > span { flex: none; font: 500 11px var(--font-body); letter-spacing: .05em; text-transform: uppercase; }
+.not-you div { display: flex; flex-direction: column; min-width: 0; }
+.not-you s { overflow-wrap: anywhere; opacity: .8; }
+.composer .holding { background-image: linear-gradient(var(--hi-soft), var(--hi-soft)); background-repeat: no-repeat; animation: hold 1.2s linear both; }
+@keyframes hold { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
+@media (prefers-reduced-motion: reduce) { .composer .holding { animation: none; } }
+.take-back { flex: none; min-height: 48px; }
+
 /* ---- voice settings ---- */
 .tune { display: flex; flex-direction: column; gap: 12px; }
 .tune-row { display: flex; gap: 8px; }

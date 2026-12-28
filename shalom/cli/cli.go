@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -45,15 +46,38 @@ func New(kind Kind, model string) (*Model, error) {
 	default:
 		return nil, fmt.Errorf("unknown CLI model %q (claude, cursor)", kind)
 	}
-	if _, err := exec.LookPath(m.Bin); err != nil {
-		return nil, fmt.Errorf("%s not found on PATH: %w", m.Bin, err)
+	bin, err := find(m.Bin)
+	if err != nil {
+		return nil, fmt.Errorf("%s is not installed: %w", m.Bin, err)
 	}
+	m.Bin = bin
 	d, err := os.MkdirTemp("", "ask-shalom-cli-")
 	if err != nil {
 		return nil, err
 	}
 	m.Workdir = d
 	return m, nil
+}
+
+// find also looks where CLIs install themselves: an app opened from the Dock has a bare PATH.
+func find(name string) (string, error) {
+	p, err := exec.LookPath(name)
+	if err == nil {
+		return p, nil
+	}
+	home, _ := os.UserHomeDir()
+	for _, d := range []string{filepath.Join(home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"} {
+		if p, e := exec.LookPath(filepath.Join(d, name)); e == nil {
+			return p, nil
+		}
+	}
+	return "", err
+}
+
+// Installed tells whether the CLI of kind is on this machine.
+func Installed(kind Kind) bool {
+	_, err := find(map[Kind]string{Claude: "claude", Cursor: "cursor-agent"}[kind])
+	return err == nil
 }
 
 func (m *Model) Name() string {

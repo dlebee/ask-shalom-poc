@@ -348,9 +348,14 @@ export interface VoiceState {
     "mode": string;
 
     /**
-     * listening, sending, working, answering
+     * listening, holding (what you said, just before it goes), sending, working, answering
      */
     "phase": string;
+
+    /**
+     * what is held
+     */
+    "text"?: string;
 
     /**
      * To is who you're talking to: nil is Shalom, no session is the agent.

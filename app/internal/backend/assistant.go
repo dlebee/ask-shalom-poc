@@ -59,9 +59,10 @@ type turnResult struct {
 // Its tools are the MCP server's (shalom/tools), opened through the wiring's Opener.
 func (b *Backend) router() *router.Router {
 	refs := b.st.get().Targets
-	key := jsonOut(refs)
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	model := b.model()
+	key := model.Name() + jsonOut(refs)
 	if b.rt != nil && b.rtKey == key {
 		return b.rt
 	}
@@ -78,7 +79,14 @@ func (b *Backend) router() *router.Router {
 		b.setFocus(p)
 		b.emit(EventFile, FileAt{PaneRef: p, Path: path})
 	}
-	b.rt, b.rtKey = router.New(b.w.Model, set, b.w.Memory), key
+	b.rt, b.rtKey = router.New(model, set, b.w.Memory), key
+	b.rt.Current = func() (string, string, bool) { // the session in the pane next to Shalom
+		f := b.Focus()
+		if f == nil {
+			return "", "", false
+		}
+		return f.Target + "/" + f.Namespace + "/" + f.Agent, f.Session, true
+	}
 	return b.rt
 }
 

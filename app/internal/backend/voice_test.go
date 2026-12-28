@@ -78,6 +78,7 @@ func (v *voice) wait(t *testing.T, n int) string {
 }
 
 func setup(t *testing.T) (*backend.Backend, *voice, func(agent, session string) string) {
+	backend.SetHold(300 * time.Millisecond)
 	w, v := fake.Wiring(true), &voice{}
 	w.Voice = v
 	b, err := backend.New(w, filepath.Join(t.TempDir(), "settings.json"))
@@ -237,4 +238,35 @@ func TestDoubtfulYes(t *testing.T) {
 	if why, err := b.Answered(t.Context(), *to, "Yes.", false); err != nil || why != "" || state("builder", "docs") == "needs-you" {
 		t.Fatalf("%q %v %s", why, err, state("builder", "docs"))
 	}
+}
+
+// On a call your words are held: more of them join in, and TakeBack sends nothing.
+func TestHold(t *testing.T) {
+	b, v, state := setup(t)
+	defer b.StopVoice()
+	if err := b.StartListening("call", ref(t, b, "builder", "docs")); err != nil {
+		t.Fatal(err)
+	}
+	v.hear("delete it", true)
+	time.Sleep(100 * time.Millisecond)
+	b.TakeBack()
+	time.Sleep(700 * time.Millisecond)
+	if s := state("builder", "docs"); s != "idle" {
+		t.Fatalf("taken back, but %s", s)
+	}
+	v.hear("write the", true)
+	time.Sleep(100 * time.Millisecond)
+	v.hear("", false)
+	time.Sleep(600 * time.Millisecond) // still talking, past the hold
+	if s := state("builder", "docs"); s != "idle" {
+		t.Fatalf("sent half a sentence: %s", s)
+	}
+	v.hear("changelog", true)
+	for range 40 {
+		if state("builder", "docs") != "idle" {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("never sent")
 }

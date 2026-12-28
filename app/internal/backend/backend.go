@@ -17,6 +17,7 @@ import (
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -52,9 +53,10 @@ func init() {
 }
 
 type Backend struct {
-	w  Wiring
-	st *store
-	fl *fleet
+	models map[string]shalom.Model // made so far, by choice
+	w      Wiring
+	st     *store
+	fl     *fleet
 
 	mu       sync.Mutex
 	chat     []ChatEntry
@@ -136,6 +138,26 @@ func (b *Backend) modelLabel(id string) string {
 		}
 	}
 	return b.w.Model.Name()
+}
+
+// model is the one picked in Settings, made when first needed. Call with b.mu held.
+func (b *Backend) model() shalom.Model {
+	id := b.st.get().Voice.Model
+	if b.w.NewModel == nil || !slices.ContainsFunc(b.w.Models, func(m ModelChoice) bool { return m.ID == id }) {
+		return b.w.Model
+	}
+	if m := b.models[id]; m != nil {
+		return m
+	}
+	m, err := b.w.NewModel(id)
+	if err != nil {
+		return b.w.Model
+	}
+	if b.models == nil {
+		b.models = map[string]shalom.Model{}
+	}
+	b.models[id] = m
+	return m
 }
 
 func (b *Backend) SetTheme(theme string) (Settings, error) {
@@ -342,7 +364,7 @@ func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
 func (b *Backend) ShalomContext() session.Context {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return session.Context{Used: b.tokens, Max: b.w.Model.Capabilities().ContextTokens}
+	return session.Context{Used: b.tokens, Max: b.model().Capabilities().ContextTokens}
 }
 
 func (b *Backend) Agents() []AgentView {

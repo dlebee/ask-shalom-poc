@@ -9,6 +9,12 @@ export interface Transcript {
      * Doubt: too short or too noisy to be sure it is the owner's voice. Not good enough for a yes.
      */
     "doubt"?: boolean;
+
+    /**
+     * Dropped is what somebody else said, left out on purpose. It comes alone, after the final transcript
+     * it was cut from, and is only for showing.
+     */
+    "dropped"?: string;
 }
 
 /**
