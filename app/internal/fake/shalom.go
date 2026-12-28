@@ -47,7 +47,7 @@ func (m *Model) call(name string, args map[string]any) shalom.Message {
 
 func say(text string) shalom.Message { return shalom.Message{Role: "assistant", Content: text} }
 
-func (m *Model) Chat(_ context.Context, msgs []shalom.Message, _ []shalom.Tool) (shalom.Message, error) {
+func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, _ []shalom.Tool) (shalom.Message, error) {
 	var user string
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == "user" {
@@ -56,6 +56,13 @@ func (m *Model) Chat(_ context.Context, msgs []shalom.Message, _ []shalom.Tool) 
 		}
 	}
 	last := msgs[len(msgs)-1]
+	if strings.Contains(strings.ToLower(user), "take your time") { // to see what waiting looks like
+		select {
+		case <-ctx.Done():
+			return shalom.Message{}, ctx.Err()
+		case <-time.After(15 * time.Second):
+		}
+	}
 	if last.Role != "tool" {
 		return m.call("list_agents", nil), nil
 	}

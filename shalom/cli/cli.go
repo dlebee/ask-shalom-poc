@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
 )
@@ -31,6 +32,8 @@ type Model struct {
 	Bin   string // default "claude" or "cursor-agent"
 	// Workdir is an empty folder the CLI runs in, so it sees no project.
 	Workdir string
+
+	live *live // Cursor, kept open
 }
 
 func New(kind Kind, model string) (*Model, error) {
@@ -56,6 +59,10 @@ func New(kind Kind, model string) (*Model, error) {
 		return nil, err
 	}
 	m.Workdir = d
+	if m.canLive() {
+		m.live = &live{bin: m.Bin, model: m.Model, dir: d}
+		go m.live.warm()
+	}
 	return m, nil
 }
 
@@ -86,14 +93,19 @@ func (m *Model) Capabilities() shalom.Capabilities {
 	return shalom.Capabilities{Audio: false, ToolCalls: true, ContextTokens: 200000}
 }
 
-// Close removes the empty work folder.
-func (m *Model) Close() error { return os.RemoveAll(m.Workdir) }
+// Close stops the CLI if it is kept open, and removes the empty work folder.
+func (m *Model) Close() error {
+	if m.live != nil {
+		m.live.close()
+	}
+	return os.RemoveAll(m.Workdir)
+}
 
 const protocol = `
 You can call tools. Answer with exactly ONE JSON object and nothing else, no code fences:
   {"tool": "<tool name>", "arguments": {...}}   to call one tool, or
   {"reply": "<text for the user>"}              to answer the user.
-After a tool call you will see its result and answer again.`
+After a tool call you will see its result and answer again. These are your only tools: never use one of your own, and don't look at files.`
 
 func render(msgs []shalom.Message, tools []shalom.Tool) (system, prompt string) {
 	var sys, conv strings.Builder
@@ -125,8 +137,69 @@ func render(msgs []shalom.Message, tools []shalom.Tool) (system, prompt string) 
 	return sys.String(), conv.String()
 }
 
+// These CLIs mostly answer in 2 to 5 seconds, but now and then one takes twenty, or never comes back.
+var (
+	hedgeAfter = 8 * time.Second  // then a second one is asked the same, and the first answer counts
+	giveUp     = 45 * time.Second // for both
+)
+
+// Chat asks the CLI. Asking twice is safe: it only writes text, the tools are run by the caller.
 func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.Tool) (shalom.Message, error) {
 	system, prompt := render(msgs, tools)
+	actx, cancel := context.WithTimeout(ctx, giveUp)
+	defer cancel() // stops the slower one
+	type answer struct {
+		msg shalom.Message
+		err error
+	}
+	got := make(chan answer, 2)
+	ask := func() {
+		a, err := m.once(actx, system, prompt)
+		got <- answer{a, err}
+	}
+	if m.live != nil {
+		go func() {
+			a, err := m.live.ask(actx, system, prompt)
+			if err != nil && actx.Err() == nil { // asked the ordinary way, it may still answer
+				a, err = m.once(actx, system, prompt)
+			}
+			got <- answer{a, err}
+		}()
+	} else {
+		go ask()
+	}
+	running := 1
+	second := time.NewTimer(hedgeAfter)
+	defer second.Stop()
+	for {
+		select {
+		case <-second.C:
+			running++
+			go ask()
+		case a := <-got:
+			if running--; a.err == nil || running == 0 {
+				return a.msg, m.why(ctx, actx, a.err)
+			}
+		case <-actx.Done():
+			return shalom.Message{}, m.why(ctx, actx, actx.Err())
+		}
+	}
+}
+
+// why says it plainly when the model was too slow; err as it is otherwise.
+func (m *Model) why(ctx, actx context.Context, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case actx.Err() != nil:
+		return fmt.Errorf("%s didn't answer within %d seconds. Try again, or pick another model for Shalom", m.Name(), int(giveUp.Seconds()))
+	}
+	return err
+}
+
+func (m *Model) once(ctx context.Context, system, prompt string) (shalom.Message, error) {
 	var cmd *exec.Cmd
 	switch m.Kind {
 	case Claude:
@@ -147,9 +220,10 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 		cmd = exec.CommandContext(ctx, m.Bin, args...)
 	}
 	cmd.Dir = m.Workdir
+	cmd.WaitDelay = time.Second // a process it leaves behind may hold its output open
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); err != nil && !(errors.Is(err, exec.ErrWaitDelay) && json.Valid(out.Bytes())) {
 		return shalom.Message{}, fmt.Errorf("%s: %w: %s", m.Bin, err, strings.TrimSpace(tail(stderr.String()+out.String())))
 	}
 	var res struct {

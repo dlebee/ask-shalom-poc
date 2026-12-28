@@ -279,6 +279,13 @@ export function StopListening(): $CancellablePromise<string> {
     return $Call.ByID(567132545);
 }
 
+/**
+ * StopShalom gives up on what Shalom is thinking about. What it already passed on to an agent stays.
+ */
+export function StopShalom(): $CancellablePromise<void> {
+    return $Call.ByID(1578848046);
+}
+
 export function StopSpeaking(): $CancellablePromise<void> {
     return $Call.ByID(90615542);
 }

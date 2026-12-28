@@ -1,7 +1,9 @@
 package program
 
 import (
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"os"
 )
 
@@ -17,6 +19,12 @@ const PaneRule = "Bash(" + PaneCommand + ":*)"
 
 // AgentNameEnv holds the agent's own name, where sessions are started.
 const AgentNameEnv = "ASK_SHALOM_AGENT_NAME"
+
+// BriefingID changes when the briefing does, so sessions started with an older one can be told.
+func BriefingID() string {
+	h := sha256.Sum256([]byte(Briefing("")))
+	return hex.EncodeToString(h[:6])
+}
 
 // Briefing tells a program who and where it is, at the end of its own instructions.
 func Briefing(session string) string {
@@ -34,5 +42,5 @@ The user sees this conversation in the app, and a pane for each session: a card 
 
 The number is optional: percent done. An empty text ("") clears the line, and the command alone prints what your pane says now. During a longer task, write it when you move to a new stage and when you finish: under 80 characters, never a secret. A quick answer needs none. It is only a status line; your answer still goes in the conversation.
 
-When the user says "pane" they mean this one, unless they clearly mean something else. The user may be hearing your answers read aloud, so begin them with the outcome.`
+When the user says "pane", "the pane protocol" or "Kevaso panes" they mean this, unless they clearly mean something else: it is how you tell Ask Shalom what you are doing. To send an answer back to Shalom you need nothing special: just answer here. The user may be hearing your answers read aloud, so begin them with the outcome.`
 }

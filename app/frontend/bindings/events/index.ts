@@ -44,6 +44,11 @@ export const SignIn = "sign-in";
 export const Speaking = "speaking";
 
 /**
+ * Name of the custom event "thinking".
+ */
+export const Thinking = "thinking";
+
+/**
  * Name of the custom event "transcript".
  */
 export const Transcript = "transcript";

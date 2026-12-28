@@ -277,7 +277,7 @@ func (s *Service) Send(ctx context.Context, name, text string) error {
 	if i < 0 {
 		return ErrNotFound
 	}
-	if t := ts[i]; t.Dead && t.ID != "" {
+	if t := ts[i]; t.ID != "" && (t.Dead || s.outdated(ctx, t, text)) {
 		cmd := continueCommand(ctx, s.cfg.Program, picked(s.cfg.Program, s.cfg.Spec.Program, t.Pick), name, t.ID, text, s.runThere)
 		if t.Pick != "" {
 			if err := s.settings.hold(ctx); err != nil {
@@ -299,6 +299,23 @@ func (s *Service) Send(ctx context.Context, name, text string) error {
 	}
 	s.input(name)
 	return nil
+}
+
+// outdated: the session's program was started with an older briefing, and can be started again with
+// its conversation now. Not for a command: it may be about what the running program has open.
+func (s *Service) outdated(ctx context.Context, t tmuxSession, text string) bool {
+	if t.Told == program.BriefingID() || strings.HasPrefix(strings.TrimSpace(text), "/") {
+		return false
+	}
+	if st := s.read(ctx, t).State; st != string(v1.SessionIdle) && st != string(v1.SessionDone) {
+		return false
+	}
+	argv := s.cfg.Program.Resumable(t.ID)
+	if argv == nil {
+		return false
+	}
+	rc, _, err := s.runThere(ctx, argv)
+	return err == nil && rc == 0
 }
 
 func (s *Service) Answer(ctx context.Context, name string, approve bool) error {

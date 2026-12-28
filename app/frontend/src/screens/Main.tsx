@@ -122,20 +122,19 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
   info: AppInfo; chat: ChatEntry[]; merge: (e: ChatEntry[] | null) => void; hasAgents: boolean; onNewAgent: () => void; onAgent: (p: PaneRef) => void
 }) {
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [thinking, setThinking] = useState(false)
   const [context, setContext] = useState<{ used: number; max?: number } | null>(null)
   useEffect(() => {
     Backend.ShalomContext().then(setContext)
-    return on<{ used: number; max?: number }>(EV.Context, setContext)
+    const offs = [on<{ used: number; max?: number }>(EV.Context, setContext), on<boolean>(EV.Thinking, setThinking)]
+    return () => offs.forEach((off) => off())
   }, [])
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [chat.length])
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [chat.length, thinking])
 
   const send = async (t: string) => {
     setText('')
-    setBusy(true)
     merge(await Backend.Send(t))
-    setBusy(false)
   }
 
   const answer = async (id: string, approve: boolean) => {
@@ -192,11 +191,24 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
             ))}
           </div>
         ))}
-        {busy && <div class="shalom-says"><span class="muted">…</span></div>}
+        {thinking && <Thinking />}
         <div ref={end} />
       </div>
       <Composer info={info} to={null} placeholder="Message Shalom" text={text} setText={setText} onSend={send} />
     </section>
+  )
+}
+
+// Shalom is on it: how long already, and a way out.
+function Thinking() {
+  const [secs, setSecs] = useState(0)
+  useEffect(() => { const t = setInterval(() => setSecs((s) => s + 1), 1000); return () => clearInterval(t) }, [])
+  return (
+    <div class="shalom-says thinking">
+      <span class="muted" role="status">{secs < 6 ? 'Thinking…' : 'Still thinking…'}</span>
+      {secs >= 3 && <span class="muted small" aria-hidden="true">{secs} s</span>}
+      {secs >= 3 && <button class="btn btn-outline btn-sm" onClick={() => Backend.StopShalom()}>Stop</button>}
+    </div>
   )
 }
 

@@ -306,9 +306,16 @@ func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bo
 		say("That didn't work.", err.Error())
 	case d.unanswered != "":
 		say(d.unanswered, d.unanswered)
-	case d.pane == nil:
+	case d.pane == nil && d.follow == nil:
 		say(d.reply, "")
 	default:
+		if d.follow != nil { // Shalom passed it on: stay for the answer, unless you say something else
+			d.pane = d.follow
+			say("Sent to "+d.pane.Agent+".", "")
+			if ctx.Err() != nil {
+				return
+			}
+		}
 		b.setPhase(run, "working", "")
 		s, err := b.waitTurn(ctx, *d.pane)
 		switch {
@@ -396,6 +403,7 @@ type delivery struct {
 	entries    []ChatEntry // Shalom's chat
 	reply      string      // Shalom's answer
 	pane       *PaneRef    // or the session now working on it
+	follow     *PaneRef    // the session Shalom passed it on to
 	unanswered string      // or why a waiting question is still open
 }
 
@@ -408,6 +416,9 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 		d := delivery{entries: entries}
 		if len(entries) == 2 {
 			d.reply = entries[1].Text
+			if r := entries[1].Route; r != nil && r.Dir == "to" && r.Session != "" && entries[1].Ask == nil {
+				d.follow = &PaneRef{Target: r.Target, Namespace: r.Namespace, Agent: r.Agent, Session: r.Session}
+			}
 		}
 		return d, err
 	}

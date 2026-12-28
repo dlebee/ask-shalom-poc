@@ -91,6 +91,24 @@ func plain(s string) string {
 // spokenLen is about 20 seconds of speech.
 const spokenLen = 320
 
+// gist is the first paragraph or so of an answer, for a line in the chat.
+func gist(s string) string {
+	s, more, _ := strings.Cut(plain(s), "\n")
+	if r := []rune(s); len(r) > 280 {
+		s = string(r[:280])
+		if i := strings.LastIndexAny(s, ".!?"); i > 80 {
+			s = s[:i+1]
+		} else {
+			s = strings.TrimSpace(s[:strings.LastIndex(s, " ")+1])
+		}
+		more = "more"
+	}
+	if more != "" {
+		s = strings.TrimSuffix(s, ":") + " …"
+	}
+	return s
+}
+
 // spoken is the start of an answer, short enough to listen to; the rest stays on the screen.
 func spoken(s string) string {
 	s = plain(s)

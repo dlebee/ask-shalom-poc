@@ -32,6 +32,7 @@ const (
 	EventVoiceLoad  = "voiceLoad"  // VoiceLoad, while an extra downloads
 	EventVoiceLearn = "voiceLearn" // float64, how much of your voice it has heard, 0 to 1
 	EventFile       = "file"       // FileAt, when Shalom shows a file
+	EventThinking   = "thinking"   // bool: Shalom is working on an answer
 	EventContext    = "context"    // session.Context, of Shalom's own model
 	EventVoice      = "voice"      // VoiceState
 	EventVoiceSetup = "voiceSetup" // VoiceSetup, while its model downloads
@@ -45,6 +46,7 @@ func init() {
 	application.RegisterEvent[Transcript](EventTranscript)
 	application.RegisterEvent[SignInState](EventSignIn)
 	application.RegisterEvent[session.Context](EventContext)
+	application.RegisterEvent[bool](EventThinking)
 	application.RegisterEvent[FileAt](EventFile)
 	application.RegisterEvent[VoiceLoad](EventVoiceLoad)
 	application.RegisterEvent[float64](EventVoiceLearn)
@@ -71,6 +73,9 @@ type Backend struct {
 	tokens   int                // Shalom's model had this many in its context last time
 	learning context.CancelFunc // of LearnVoice
 	signIn   context.CancelFunc // the sign-in under way (signin.go)
+
+	asks   int                        // turns so far
+	asking map[int]context.CancelFunc // the turns Shalom is thinking about
 
 	model   shalom.Model // Shalom's own (models.go)
 	release func()
@@ -415,13 +420,38 @@ func (b *Backend) Send(text string) ([]ChatEntry, error) {
 	b.emit(EventChat, me) // shown at once; the answer can take a while
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	b.mu.Lock()
+	b.asks++
+	n := b.asks
+	if b.asking == nil {
+		b.asking = map[int]context.CancelFunc{}
+	}
+	b.asking[n] = cancel
+	b.mu.Unlock()
+	b.emit(EventThinking, true)
 	reply, err := b.runTurn(ctx, text)
-	if err != nil {
+	b.mu.Lock()
+	delete(b.asking, n)
+	left := len(b.asking) > 0
+	b.mu.Unlock()
+	b.emit(EventThinking, left)
+	if errors.Is(err, context.Canceled) {
+		reply = b.entry("shalom", "Stopped.", nil, nil)
+	} else if err != nil {
 		reply = b.entry("shalom", "Something went wrong: "+err.Error(), nil, nil)
 	}
 	go b.refresh(context.Background())
 	b.aloud(reply.ID, func() string { return reply.Text })
 	return []ChatEntry{me, reply}, nil
+}
+
+// StopShalom gives up on what Shalom is thinking about. What it already passed on to an agent stays.
+func (b *Backend) StopShalom() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, cancel := range b.asking {
+		cancel()
+	}
 }
 
 // SendDirect skips Shalom: your words go straight to one session. Not while it asks for approval: its
@@ -599,6 +629,17 @@ func (b *Backend) watch(ctx context.Context) {
 	}
 }
 
+// answered says what an agent came back with, not only that it did.
+func (b *Backend) answered(agent, name string, r *Route) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	text := gist(b.lastAnswer(ctx, PaneRef{Target: r.Target, Namespace: r.Namespace, Agent: agent, Session: name}))
+	if text == "" {
+		text = agent + " answered in " + name + "."
+	}
+	b.emit(EventChat, b.entry("shalom", text, r, nil))
+}
+
 func (b *Backend) refresh(ctx context.Context) {
 	agents := b.fl.agents(ctx, b.st.get().Targets)
 	b.emit(EventAgents, agents)
@@ -616,7 +657,7 @@ func (b *Backend) refresh(ctx context.Context) {
 			switch s.State {
 			case "done", "idle":
 				if prev == "running" {
-					b.emit(EventChat, b.entry("shalom", a.Name+" answered in "+s.Name+".", r, nil))
+					go b.answered(a.Name, s.Name, r)
 				}
 			case "needs-you":
 				ask := &AskView{Route: *r, Question: s.Ask}

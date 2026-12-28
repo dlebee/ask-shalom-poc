@@ -22,6 +22,7 @@ declare module "@wailsio/runtime" {
             "focus": backend$0.PaneRef;
             "sign-in": backend$0.SignInState;
             "speaking": string;
+            "thinking": boolean;
             "transcript": backend$0.Transcript;
             "voice": backend$0.VoiceState;
             "voiceLearn": number;
