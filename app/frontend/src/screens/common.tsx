@@ -53,15 +53,38 @@ export function errText(e: unknown): string {
 
 const short = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 
-// How full a model's context is. It turns amber when little is left.
-export function ContextMeter({ context }: { context?: { used: number; max?: number } | null }) {
-  if (!context || (!context.used && !context.max)) return null
-  const { used, max } = context
-  const part = max ? Math.min(1, used / max) : 0
+export interface Use { used: number; max?: number }
+
+// "claude-sonnet-5-6" is Sonnet 5.6, "cursor:composer-2.5-fast" is Composer 2.5 Fast, "Grok 4.7 (high)"
+// is Grok 4.7 at high effort.
+export function modelName(raw = ''): { name: string; effort?: string } {
+  const [, id, effort] = /^(.*?)(?: \((.+)\))?$/.exec(raw.replace(/^(ollama|cursor|claude):/, '')) ?? []
+  if (!id || / /.test(id)) return { name: id ?? '', effort }
+  const claude = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{6,})?$/.exec(id)
+  const words = claude ? [claude[1], [claude[2], claude[3]].filter(Boolean).join('.')] : id.split(/[-:_]/)
+  return { name: words.filter(Boolean).map((w) => /^\d+b$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' '), effort }
+}
+
+export function useText(c?: Use | null): string {
+  if (!c || (!c.used && !c.max)) return ''
+  return c.max ? `${c.used.toLocaleString()} of ${c.max.toLocaleString()} tokens used (${Math.round(Math.min(1, c.used / c.max) * 100)}%)` : `${c.used.toLocaleString()} tokens used`
+}
+
+// A model and how full its context is, in one line: a ring that fills up, amber when little is left.
+export function ModelUse({ model, context }: { model?: string; context?: Use | null }) {
+  const { name, effort } = modelName(model)
+  const part = context?.max ? Math.min(1, context.used / context.max) : null
   return (
-    <span class="ctx" title={max ? `Context: ${used.toLocaleString()} of ${max.toLocaleString()} tokens (${Math.round(part * 100)}%)` : `Context: ${used.toLocaleString()} tokens`}>
-      {!!max && <span class="ctx-bar" aria-hidden="true"><span class={part > .8 ? 'full' : ''} style={{ width: `${Math.max(3, part * 100)}%` }} /></span>}
-      <span>{short(used)}{max ? ` / ${short(max)}` : ''}<span class="ctx-word"> context</span></span>
-    </span>
+    <>
+      {part !== null && (
+        <svg class={`ring${part > .8 ? ' full' : ''}`} viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6" />
+          {part > 0 && <circle cx="8" cy="8" r="6" class="ring-on" pathLength={100} stroke-dasharray={`${Math.max(4, part * 100)} 100`} />}
+        </svg>
+      )}
+      {name && <span class="use-name">{name}</span>}
+      {effort && <span class="use-more">{effort}</span>}
+      {!!context?.used && <span class="use-more">{short(context.used)}</span>}
+    </>
   )
 }

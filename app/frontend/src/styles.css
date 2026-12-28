@@ -284,17 +284,18 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 .new-session .size-fields { flex: 1 1 360px; }
 .size-note { flex-basis: 100%; margin: 0; }
 
-.head-sub .ctx { margin-left: 8px; }
-.ctx { display: inline-flex; align-items: center; gap: 7px; font: 400 12px var(--font-body); color: var(--muted); white-space: nowrap; }
-/* the model in use; pressing it changes it */
-.model-btn { font: inherit; font-size: 13px; color: var(--fg); background: var(--chip); border: 0; border-radius: 8px; padding: 2px 8px; margin-left: 8px; cursor: pointer; white-space: nowrap; }
+/* the model in use and how full its context is; pressing it changes the model */
+.model-btn, .use { display: inline-flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
+.model-btn { font: 500 13px var(--font-body); color: var(--fg); background: transparent; border: 0; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); padding: 0 12px; min-height: 32px; max-width: 260px; cursor: pointer; }
+.agent-head > .model-btn { flex: none; }
 .model-btn:hover { background: var(--active); }
-.pane-head .model-btn { margin-left: 0; }
-.pane-head .ctx-word { display: none; }
-
-.ctx-bar { width: 44px; height: 4px; border-radius: 2px; background: var(--chip); overflow: hidden; display: inline-block; }
-.ctx-bar span { display: block; height: 100%; background: var(--sky); border-radius: 2px; }
-.ctx-bar .full { background: var(--dawn); }
+.use-name { overflow: hidden; text-overflow: ellipsis; }
+.use-more { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.model-more { width: 9px; height: 6px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ring { width: 15px; height: 15px; flex: none; transform: rotate(-90deg); fill: none; stroke: var(--border); stroke-width: 2.5; }
+.ring-on { stroke: var(--sky); stroke-linecap: round; }
+.ring.full .ring-on { stroke: var(--dawn); }
+.head-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; flex: none; }
 
 /* ---- files ---- */
 .path-link { border: 0; background: transparent; padding: 0; font: inherit; color: var(--sky-text); text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }

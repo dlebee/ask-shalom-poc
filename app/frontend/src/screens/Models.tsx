@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { Model, ModelPick, PaneRef } from '../api'
-import { errText } from './common'
+import { ModelUse, errText, useText } from './common'
+import type { Use } from './common'
 
 const own = 'standard'
 
@@ -41,8 +42,8 @@ export function ModelFields({ id, models, pick, onPick, none }: { id: string; mo
   )
 }
 
-function ModelDialog({ title, note, load, now, save, onClose }: {
-  title: string; note: string; load: () => Promise<Model[] | null>; now: (ms: Model[]) => ModelPick; save: (p: ModelPick) => Promise<void>; onClose: () => void
+function ModelDialog({ title, note, context, load, now, save, onClose }: {
+  title: string; note: string; context?: Use | null; load: () => Promise<Model[] | null>; now: (ms: Model[]) => ModelPick; save: (p: ModelPick) => Promise<void>; onClose: () => void
 }) {
   const [models, setModels] = useState<Model[] | null>(null)
   const [pick, setPick] = useState<ModelPick>({ model: '' })
@@ -66,6 +67,7 @@ function ModelDialog({ title, note, load, now, save, onClose }: {
         <form class="stack-2" style={{ gap: '14px' }} onSubmit={submit}>
           <h1>{title}</h1>
           <p class="note">{note}</p>
+          {useText(context) && <p class="note">Context: {useText(context)}.</p>}
           {!models ? <p class="note">Reading the models…</p>
             : models.length > 0 ? <ModelFields id="md" models={models} pick={pick} onPick={setPick} />
             : !error && <p class="note">It lists no models. Is it signed in?</p>}
@@ -82,8 +84,19 @@ function ModelDialog({ title, note, load, now, save, onClose }: {
 
 const tokens = (size: string) => parseFloat(size) * (/m$/i.test(size) ? 1e6 : 1e3)
 
+function ModelButton({ model, context, what, onClick }: { model?: string; context?: Use | null; what: string; onClick: () => void }) {
+  const about = [model, useText(context), `Press to change ${what}`].filter(Boolean).join('\n')
+  return (
+    <button type="button" class="model-btn" title={about} aria-label={about.replaceAll('\n', '. ')} onClick={onClick}>
+      <ModelUse model={model || 'Model'} context={context} />
+      <svg class="model-more" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
+    </button>
+  )
+}
+
 // The model a session uses now; press it to change it, for that session only.
-export function SessionModel({ pane, model, max }: { pane: PaneRef; model?: string; max?: number }) {
+export function SessionModel({ pane, model, context }: { pane: PaneRef; model?: string; context?: Use | null }) {
+  const max = context?.max
   const [open, setOpen] = useState(false)
   // From what the program shows, such as "Grok 4.7 (high)" with a 256k context.
   const now = (ms: Model[]): ModelPick => {
@@ -94,15 +107,15 @@ export function SessionModel({ pane, model, max }: { pane: PaneRef; model?: stri
   }
   return (
     <>
-      <button type="button" class="model-btn" title="Change this session's model" onClick={() => setOpen(true)}>{model || 'Model'}</button>
-      {open && <ModelDialog title={`Model for ${pane.session}`} note="Only this session changes. It keeps its conversation." load={() => Backend.AgentModels(pane)} now={now}
+      <ModelButton model={model} context={context} what="this session's model" onClick={() => setOpen(true)} />
+      {open && <ModelDialog title={`Model for ${pane.session}`} context={context} note="Only this session changes. It keeps its conversation." load={() => Backend.AgentModels(pane)} now={now}
         save={(p) => Backend.SetSessionModel(pane, p)} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 // Shalom's own model.
-export function ShalomModel() {
+export function ShalomModel({ context }: { context?: Use | null }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [pick, setPick] = useState<ModelPick>({ model: '' })
@@ -110,8 +123,8 @@ export function ShalomModel() {
   const now = (ms: Model[]) => ms.some((m) => m.id === pick.model) ? pick : { model: ms.find((m) => m.id === name)?.id ?? '' }
   return (
     <>
-      <button type="button" class="model-btn" title="Change Shalom's model" onClick={() => setOpen(true)}>{name.replace(/^ollama:/, '') || 'Model'}</button>
-      {open && <ModelDialog title="Shalom's model" note="Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."
+      <ModelButton model={name} context={context} what="Shalom's model" onClick={() => setOpen(true)} />
+      {open && <ModelDialog title="Shalom's model" context={context} note="Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."
         load={() => Backend.ShalomModels()} now={now} onClose={() => setOpen(false)}
         save={async (p) => { const i = await Backend.SetShalomModel(p); setName(i.modelName); setPick(i.settings.shalom) }} />}
     </>

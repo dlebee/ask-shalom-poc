@@ -4,7 +4,7 @@ import { Backend } from '../api'
 import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard, Model, ModelPick } from '../api'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
-import { ContextMeter, PaneNote, StateText, ago, errText, stateLabel } from './common'
+import { ModelUse, PaneNote, StateText, ago, errText, stateLabel, useText } from './common'
 import { ModelFields } from './Models'
 import { ResizeForm, sizeText } from './Size'
 import { Composer } from './Composer'
@@ -93,8 +93,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
               <span class="session-sub">
                 {c.title && c.title !== c.name && <span class="session-title">{c.title}</span>}
                 {c.started && <span>started {ago(c.started, Date.now())}</span>}
-                {c.model && <span>{c.model}</span>}
-                <ContextMeter context={c.context} />
+                {(c.model || c.context) && <span class="use" title={[c.model, useText(c.context)].filter(Boolean).join('\n')}><ModelUse model={c.model} context={c.context} /></span>}
               </span>
               <PaneNote note={c.note} progress={c.progress} />
               {c.said ? <div class="session-said"><Markdown text={c.said} /></div> : <span class="session-preview">

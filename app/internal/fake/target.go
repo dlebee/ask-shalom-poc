@@ -80,7 +80,9 @@ func NewWorld(seed bool) *World {
 		}
 		far := 60
 		b.sessions["fix-login"].Note, b.sessions["fix-login"].Progress = "Tests pass, now the reset path", &far
+		b.sessions["fix-login"].Model, b.sessions["fix-login"].Context = "claude-sonnet-5-6", &session.Context{Used: 55520}
 		b.addSession("docs", "Write the setup docs", "idle", nil, "", "", 1)
+		b.sessions["docs"].Model, b.sessions["docs"].Context = "claude-opus-5-6", &session.Context{Used: 880000, Max: 1000000}
 		b.sessions["docs"].lines = []string{"✓ Drafted docs/setup.md (3 sections). The report is at `/home/agent/work/setup-report.html`.", "Waiting for your next message."}
 		r := w.seedAgent(personal, "kevaso", "reviewer", "grok", "personal-w2")
 		r.addSession("pr-12", "Review PR #12", "needs-you", nil, "", "", 1)
