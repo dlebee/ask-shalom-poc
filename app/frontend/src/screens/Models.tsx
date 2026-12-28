@@ -111,7 +111,7 @@ export function ShalomModel() {
   return (
     <>
       <button type="button" class="model-btn" title="Change Shalom's model" onClick={() => setOpen(true)}>{name.replace(/^ollama:/, '') || 'Model'}</button>
-      {open && <ModelDialog title="Shalom's model" note="Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic. Your conversation stays."
+      {open && <ModelDialog title="Shalom's model" note="Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."
         load={() => Backend.ShalomModels()} now={now} onClose={() => setOpen(false)}
         save={async (p) => { const i = await Backend.SetShalomModel(p); setName(i.modelName); setPick(i.settings.shalom) }} />}
     </>

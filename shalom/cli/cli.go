@@ -187,7 +187,8 @@ func Parse(s string) (shalom.Message, error) {
 				Arguments map[string]any `json:"arguments"`
 				Reply     *string        `json:"reply"`
 			}
-			if err := json.Unmarshal([]byte(s[i:j+1]), &v); err == nil {
+			// Only the first object: some models write several calls in a row.
+			if err := json.NewDecoder(strings.NewReader(s[i : j+1])).Decode(&v); err == nil {
 				switch {
 				case v.Tool != "":
 					if v.Arguments == nil {

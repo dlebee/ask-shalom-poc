@@ -36,6 +36,9 @@ func Pick(p session.ModelPick) (shalom.Model, func(), error) {
 		}
 		return m, func() {}, nil
 	case "claude", "cursor":
+		if kind == "cursor" && p.Effort != "" {
+			arg = cli.WithEffort(arg, p.Effort)
+		}
 		m, err := cli.New(cli.Kind(kind), arg)
 		if err != nil {
 			return nil, nil, err
@@ -84,7 +87,11 @@ func List(ctx context.Context) []session.Model {
 		}
 	}
 	if _, err := cli.Find("cursor-agent"); err == nil {
-		out = append(out, session.Model{ID: "cursor", Name: "Cursor CLI's model, your Cursor account"})
+		out = append(out, session.Model{ID: "cursor", Name: "Cursor's own choice, your Cursor account"})
+		for _, m := range cli.CursorModels(ctx) { // signed out: none
+			m.ID, m.Name = "cursor:"+m.ID, m.Name+", your Cursor account"
+			out = append(out, m)
+		}
 	}
 	for i := range out {
 		out[i].Default = out[i].ID == Default()
