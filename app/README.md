@@ -28,7 +28,7 @@ Settings live in `~/Library/Application Support/Ask Shalom/settings[-fake|-demo]
 ## Voice
 
 `internal/localvoice` listens with the microphone, finds pauses (0.6 s), turns speech into text with
-whisper.cpp and speaks with the system's voice. It needs `brew install whisper-cpp`; the app downloads the
+whisper.cpp and speaks with the system's voice. The bundle carries its own Whisper (`build/darwin/whisper.sh`); the app downloads the
 speech model (191 MB) into `~/Library/Application Support/Ask Shalom/models` when you first use it.
 Without a microphone: `ASKSHALOM_DATA=demo ASKSHALOM_VOICE=local ASKSHALOM_VOICE_FILES=a.wav:b.wav` (16 kHz
 mono) hears those files and writes what it would say next to the first one. The hearing tests run with
