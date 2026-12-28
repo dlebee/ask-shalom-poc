@@ -62,6 +62,7 @@ func (t Tmux) EnsureServer(ctx context.Context) error {
 }
 
 type tmuxSession struct {
+	Pick       string // the session's own model, as pickText has it
 	Name       string
 	ID         string // the program's session id; "" for sessions started before ids
 	Created    time.Time
@@ -70,7 +71,7 @@ type tmuxSession struct {
 	DeadStatus int
 }
 
-const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}\t#{@ask_shalom_started}"
+const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}\t#{@ask_shalom_started}\t#{@ask_shalom_pick}"
 
 // List returns the sessions this service started (marked @ask_shalom).
 func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
@@ -84,7 +85,7 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 	var res []tmuxSession
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) < 8 || f[2] != "1" {
+		if len(f) < 9 || f[2] != "1" {
 			continue
 		}
 		created, _ := strconv.ParseInt(f[1], 10, 64)
@@ -92,7 +93,7 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 			created = first
 		}
 		st, _ := strconv.Atoi(f[5])
-		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st, ID: f[6]})
+		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st, ID: f[6], Pick: f[8]})
 	}
 	return res, nil
 }
@@ -106,8 +107,15 @@ func (t Tmux) New(ctx context.Context, s tmuxSession, dir, command string) error
 	args = append(args, command, ";", "set-option", "-t", "="+name+":", "@ask_shalom", "1",
 		";", "set-option", "-t", "="+name+":", "@ask_shalom_title", s.Title,
 		";", "set-option", "-t", "="+name+":", "@ask_shalom_id", s.ID,
-		";", "set-option", "-t", "="+name+":", "@ask_shalom_started", strconv.FormatInt(s.Created.Unix(), 10))
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_started", strconv.FormatInt(s.Created.Unix(), 10),
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_pick", s.Pick)
 	_, err := t.run(ctx, args...)
+	return err
+}
+
+// SetPick notes the model a session now uses.
+func (t Tmux) SetPick(ctx context.Context, name, pick string) error {
+	_, err := t.run(ctx, "set-option", "-t", "="+name+":", "@ask_shalom_pick", pick)
 	return err
 }
 

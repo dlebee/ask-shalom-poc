@@ -61,6 +61,7 @@ type AgentView struct {
 
 type SessionView struct {
 	Context *session.Context `json:"context,omitempty"`
+	Model   string           `json:"model,omitempty"`
 	Name    string           `json:"name"`
 	State   string           `json:"state"`
 	Title   string           `json:"title,omitempty"`
@@ -119,7 +120,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()

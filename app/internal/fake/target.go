@@ -112,7 +112,7 @@ func workloadKind(platform string) string {
 }
 
 func (a *agent) addSession(name, title, state string, queue []string, then, ask string, every int) *fsession {
-	s := &fsession{Session: session.Session{Name: name, State: state, Title: title, Started: time.Now()}, queue: queue, then: then, ask: ask, every: every}
+	s := &fsession{Session: session.Session{Name: name, State: state, Title: title, Started: time.Now(), Model: "Grok 4.7 (high)", Context: &session.Context{Used: 19000, Max: 256000}}, queue: queue, then: then, ask: ask, every: every}
 	a.sessions[name] = s
 	return s
 }
@@ -466,6 +466,31 @@ func (s *sessions) Answer(_ context.Context, name string, approve bool) error {
 	} else {
 		fs.lines = append(fs.lines, "n")
 		fs.queue, fs.then = []string{"✗ Not now. Waiting for your next message."}, "idle"
+	}
+	return nil
+}
+
+func (s *sessions) Models(context.Context) ([]session.Model, error) {
+	return basefake.SampleModels, nil
+}
+
+func (s *sessions) SetModel(_ context.Context, name string, pick session.ModelPick) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return err
+	}
+	if fs.State == "running" {
+		return fmt.Errorf("it is working; change the model when it has answered")
+	}
+	for _, m := range basefake.SampleModels {
+		if m.ID == pick.Model {
+			fs.Model = m.Name
+			if pick.Effort != "" {
+				fs.Model += " (" + pick.Effort + ")"
+			}
+		}
 	}
 	return nil
 }

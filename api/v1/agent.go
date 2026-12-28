@@ -61,12 +61,14 @@ type ProgramSpec struct {
 }
 
 type ClaudeOptions struct {
-	Model          string `json:"model,omitempty"`          // e.g. claude-sonnet-5-5
+	Model          string `json:"model,omitempty"`          // e.g. claude-sonnet-5-5, or opus[1m] for the big window
+	Effort         string `json:"effort,omitempty"`         // low, medium, high, ...
 	PermissionMode string `json:"permissionMode,omitempty"` // default, acceptEdits, plan, ...
 }
 
 type GrokOptions struct {
-	Model string `json:"model,omitempty"` // e.g. grok-4.7-high
+	Model  string `json:"model,omitempty"`  // e.g. grok-4.7, or grok-4.7[context=500k] for a bigger window
+	Effort string `json:"effort,omitempty"` // low, medium, high, ...
 	// AutoApprove runs the agent's commands without asking (grok --always-approve), except the ones
 	// Grok's own deny rules block. Off by default.
 	AutoApprove bool `json:"autoApprove,omitempty"`

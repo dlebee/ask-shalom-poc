@@ -73,6 +73,9 @@ type SessionClient interface {
 	// Stop ends a session (its tmux session is killed).
 	Stop(ctx context.Context, name string) error
 	Panes(ctx context.Context) ([]session.Pane, error)
+	// Models are what the agent's program can run; SetModel changes one session's, for good.
+	Models(ctx context.Context) ([]session.Model, error)
+	SetModel(ctx context.Context, name string, pick session.ModelPick) error
 	Close() error
 }
 

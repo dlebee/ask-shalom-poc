@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -22,8 +23,13 @@ type Model struct {
 	URL       string // default $OLLAMA_HOST or http://127.0.0.1:11434
 	Tag       string // e.g. qwen3.5:4b
 	KeepAlive string // how long Ollama keeps it loaded; default 30m
-	HTTP      *http.Client
+	// Context is how many tokens the model gets to work with; 0: DefaultContext. More takes more memory.
+	Context int
+	HTTP    *http.Client
 }
+
+// DefaultContext is plenty for Shalom's own conversation, which is compacted as it grows.
+const DefaultContext = 32768
 
 func New(tag string) *Model {
 	if tag == "" {
@@ -42,7 +48,14 @@ func (m *Model) Name() string { return "ollama:" + m.Tag }
 
 func (m *Model) Capabilities() shalom.Capabilities {
 	// Qwen3.5 small models take text and images, not audio; tool calls are native.
-	return shalom.Capabilities{Audio: false, ToolCalls: true, ContextTokens: 32768}
+	return shalom.Capabilities{Audio: false, ToolCalls: true, ContextTokens: m.context()}
+}
+
+func (m *Model) context() int {
+	if m.Context > 0 {
+		return m.Context
+	}
+	return DefaultContext
 }
 
 type msg struct {
@@ -80,7 +93,7 @@ type request struct {
 }
 
 func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.Tool) (shalom.Message, error) {
-	req := request{Model: m.Tag, Stream: false, Think: false, KeepAlive: m.KeepAlive, Options: map[string]any{"temperature": 0}}
+	req := request{Model: m.Tag, Stream: false, Think: false, KeepAlive: m.KeepAlive, Options: map[string]any{"temperature": 0, "num_ctx": m.context()}}
 	names := map[string]string{} // tool call id -> tool name
 	for _, x := range msgs {
 		o := msg{Role: x.Role, Content: x.Content}
@@ -140,7 +153,7 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 
 // Warm loads the model so the first real request isn't a cold start.
 func (m *Model) Warm(ctx context.Context) error {
-	body, _ := json.Marshal(map[string]any{"model": m.Tag, "keep_alive": m.KeepAlive})
+	body, _ := json.Marshal(map[string]any{"model": m.Tag, "keep_alive": m.KeepAlive, "options": map[string]any{"num_ctx": m.context()}})
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, m.URL+"/api/generate", bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -151,4 +164,58 @@ func (m *Model) Warm(ctx context.Context) error {
 	}
 	io.Copy(io.Discard, resp.Body)
 	return resp.Body.Close()
+}
+
+// Installed are the models on this machine's Ollama that can call tools, with how much context each can
+// take.
+func Installed(ctx context.Context) (map[string]int, error) {
+	m := New("")
+	var tags struct {
+		Models []struct{ Name string }
+	}
+	if err := m.ask(ctx, http.MethodGet, "/api/tags", nil, &tags); err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, t := range tags.Models {
+		var show struct {
+			Capabilities []string
+			Info         map[string]any `json:"model_info"`
+		}
+		if err := m.ask(ctx, http.MethodPost, "/api/show", map[string]string{"model": t.Name}, &show); err != nil || !slices.Contains(show.Capabilities, "tools") {
+			continue
+		}
+		most := DefaultContext
+		for k, v := range show.Info {
+			if n, ok := v.(float64); ok && strings.HasSuffix(k, ".context_length") {
+				most = int(n)
+			}
+		}
+		out[t.Name] = most
+	}
+	return out, nil
+}
+
+func (m *Model) ask(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, m.URL+path, body)
+	if err != nil {
+		return err
+	}
+	resp, err := m.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("ollama %s: %s", path, resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
 }

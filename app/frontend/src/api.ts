@@ -5,11 +5,11 @@ import * as Ev from '../bindings/events'
 
 export { Backend }
 export type {
-  AgentOverview, AgentView, AppInfo, AskView, ChatEntry, ConfigFile, Conversation, CreateAgentRequest, FileAt, FileView, ModelChoice, PaneOutput,
+  AgentOverview, AgentView, AppInfo, AskView, ChatEntry, ConfigFile, Conversation, CreateAgentRequest, FileAt, FileView, PaneOutput,
   PaneRef, ProgramChoice, Route, SessionCard, SessionView, Settings, SignInState, TargetView, Transcript, VoiceSettings, VoiceSetup, VoiceState,
 } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/backend'
 export type { File } from '../bindings/github.com/dlebee/ask-shalom-poc/files'
-export type { Message } from '../bindings/github.com/dlebee/ask-shalom-poc/session'
+export type { Message, Model, ModelPick } from '../bindings/github.com/dlebee/ask-shalom-poc/session'
 export type { Health, Host, Ref } from '../bindings/github.com/dlebee/ask-shalom-poc/target'
 
 export function on<T>(name: string, cb: (data: T) => void): () => void {

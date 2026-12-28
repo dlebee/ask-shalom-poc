@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dlebee/ask-shalom-poc/program"
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
@@ -25,7 +27,9 @@ type Wiring struct {
 	Memory   shalom.Memory
 	Voice    shalom.Voice
 	Programs func() []ProgramChoice
-	Models   []ModelChoice
+	// Choices are what Shalom's model can be now; NewModel makes one, and a function that releases it.
+	Choices  func(ctx context.Context) []session.Model
+	NewModel func(session.ModelPick) (shalom.Model, func(), error)
 }
 
 // ConfigFile is a kvo config or kubeconfig and the contexts in it.
@@ -45,11 +49,6 @@ type ProgramChoice struct {
 	Kind      string `json:"kind"`
 	Label     string `json:"label"`
 	Available bool   `json:"available"`
-}
-
-type ModelChoice struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
 }
 
 // ProgramLabel is how a program kind is shown.

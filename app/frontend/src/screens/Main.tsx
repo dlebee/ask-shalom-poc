@@ -6,6 +6,7 @@ import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
 import { Avatar, ContextMeter, ModeBadge, StateText, errText, stateLabel } from './common'
+import { SessionModel, ShalomModel } from './Models'
 import { Composer } from './Composer'
 import { Divider, useSize } from './Divider'
 import { FileList, FileViewer, Files } from './Files'
@@ -158,12 +159,12 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
     <section class="middle beside" aria-label="Talking to Shalom">
       <div class="middle-head">
         <h1>Shalom</h1>
-        <span class="head-sub">Say or type anything. Shalom sends it to the right agent and tells you what came back. <ContextMeter context={context} /></span>
+        <span class="head-sub">Say or type anything. Shalom sends it to the right agent and tells you what came back. <ShalomModel /> <ContextMeter context={context} /></span>
       </div>
       <div class="chat selectable" aria-live="polite">
         {chat.length === 0 && (
           <div class="shalom-says">
-            <span class="muted">{hasAgents ? `Shalom is ready, on ${info.modelName}.` : 'Targets are ready. Create your first agent.'}</span>
+            <span class="muted">{hasAgents ? 'Shalom is ready.' : 'Targets are ready. Create your first agent.'}</span>
             {!hasAgents && <div><button class="btn btn-primary" onClick={onNewAgent}>Create an agent</button></div>}
           </div>
         )}
@@ -284,6 +285,7 @@ function LiveSession({ pane, file, onFile, onOpen }: { pane: PaneRef; file: stri
         <h2>{pane.agent} · {pane.session}</h2>
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
+        {talk && !talk.error && <SessionModel pane={pane} model={talk.model} max={talk.context?.max} />}
         <ContextMeter context={talk?.context} />
         {made.length > 0 && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
         <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
@@ -334,7 +336,7 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
         <div class="middle-head">
           <button class="back-btn" onClick={onAgent}>← All of {pane.agent}'s sessions</button>
           <h1>{pane.agent} · {pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
-          <span class="head-sub">Straight to this session, without Shalom. <ContextMeter context={talk?.context} /></span>
+          <span class="head-sub">Straight to this session, without Shalom. {talk && !talk.error && <SessionModel pane={pane} model={talk.model} max={talk.context?.max} />} <ContextMeter context={talk?.context} /></span>
         </div>
         <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>

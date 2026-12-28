@@ -1,0 +1,119 @@
+import { useEffect, useState } from 'preact/hooks'
+import { Backend } from '../api'
+import type { Model, ModelPick, PaneRef } from '../api'
+import { errText } from './common'
+
+const own = 'standard'
+
+// Which model, how much context, how much effort. An empty pick is the program's own choice.
+export function ModelFields({ id, models, pick, onPick, none }: { id: string; models: Model[]; pick: ModelPick; onPick: (p: ModelPick) => void; none?: string }) {
+  const m = models.find((x) => x.id === pick.model)
+  const windows = m?.windows ?? []
+  const efforts = m?.efforts ?? []
+  return (
+    <>
+      <div class="field">
+        <label for={`${id}-model`}>Model</label>
+        <select id={`${id}-model`} class="select" value={pick.model} onChange={(e) => onPick({ model: e.currentTarget.value })}>
+          {none !== undefined && <option value="">{none}</option>}
+          {none === undefined && !m && <option value="">Pick a model</option>}
+          {models.map((x) => <option value={x.id} key={x.id}>{x.name}{x.default ? ' · default' : ''}</option>)}
+        </select>
+      </div>
+      {windows.length > 0 && (
+        <div class="field">
+          <label for={`${id}-window`}>Context size</label>
+          <select id={`${id}-window`} class="select" value={pick.window || windows[0].size} onChange={(e) => onPick({ ...pick, window: e.currentTarget.value })}>
+            {[...windows].sort((a, b) => tokens(a.size) - tokens(b.size)).map((w) => <option value={w.size} key={w.size}>{w.size}{w === windows[0] ? ` · ${own}` : ''}{w.costly ? ' · uses more of your plan' : ''}</option>)}
+          </select>
+        </div>
+      )}
+      {efforts.length > 0 && (
+        <div class="field">
+          <label for={`${id}-effort`}>Effort</label>
+          <select id={`${id}-effort`} class="select" value={pick.effort ?? ''} onChange={(e) => onPick({ ...pick, effort: e.currentTarget.value })}>
+            <option value="">{own}</option>
+            {efforts.map((x) => <option value={x} key={x}>{x}</option>)}
+          </select>
+        </div>
+      )}
+    </>
+  )
+}
+
+function ModelDialog({ title, note, load, now, save, onClose }: {
+  title: string; note: string; load: () => Promise<Model[] | null>; now: (ms: Model[]) => ModelPick; save: (p: ModelPick) => Promise<void>; onClose: () => void
+}) {
+  const [models, setModels] = useState<Model[] | null>(null)
+  const [pick, setPick] = useState<ModelPick>({ model: '' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    load().then((ms) => { setModels(ms ?? []); setPick(now(ms ?? [])) }).catch((e) => { setModels([]); setError(errText(e)) })
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', esc)
+    return () => removeEventListener('keydown', esc)
+  }, [])
+  const submit = async (e: Event) => {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try { await save(pick); onClose() } catch (err) { setError(errText(err)); setBusy(false) }
+  }
+  return (
+    <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div class="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <form class="stack-2" style={{ gap: '14px' }} onSubmit={submit}>
+          <h1>{title}</h1>
+          <p class="note">{note}</p>
+          {!models ? <p class="note">Reading the models…</p>
+            : models.length > 0 ? <ModelFields id="md" models={models} pick={pick} onPick={setPick} />
+            : !error && <p class="note">It lists no models. Is it signed in?</p>}
+          {error && <p class="form-error" role="alert">{error}</p>}
+          <div class="actions">
+            <button type="button" class="btn btn-outline" onClick={onClose}>Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled={busy || !pick.model}>{busy ? 'Switching…' : 'Use this model'}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+const tokens = (size: string) => parseFloat(size) * (/m$/i.test(size) ? 1e6 : 1e3)
+
+// The model a session uses now; press it to change it, for that session only.
+export function SessionModel({ pane, model, max }: { pane: PaneRef; model?: string; max?: number }) {
+  const [open, setOpen] = useState(false)
+  // From what the program shows, such as "Grok 4.7 (high)" with a 256k context.
+  const now = (ms: Model[]): ModelPick => {
+    const [, name, effort] = /^(.*?)(?: \((.+)\))?$/.exec(model ?? '') ?? []
+    const m = ms.find((x) => x.name === name || x.id === name)
+    if (!m) return { model: '' }
+    return { model: m.id, window: m.windows?.find((w) => tokens(w.size) === max)?.size, effort: m.efforts?.find((e) => e === effort) }
+  }
+  return (
+    <>
+      <button type="button" class="model-btn" title="Change this session's model" onClick={() => setOpen(true)}>{model || 'Model'}</button>
+      {open && <ModelDialog title={`Model for ${pane.session}`} note="Only this session changes. It keeps its conversation." load={() => Backend.AgentModels(pane)} now={now}
+        save={(p) => Backend.SetSessionModel(pane, p)} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+// Shalom's own model.
+export function ShalomModel() {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [pick, setPick] = useState<ModelPick>({ model: '' })
+  useEffect(() => { Backend.Info().then((i) => { setName(i.modelName); setPick(i.settings.shalom) }) }, [])
+  const now = (ms: Model[]) => ms.some((m) => m.id === pick.model) ? pick : { model: ms.find((m) => m.id === name)?.id ?? '' }
+  return (
+    <>
+      <button type="button" class="model-btn" title="Change Shalom's model" onClick={() => setOpen(true)}>{name.replace(/^ollama:/, '') || 'Model'}</button>
+      {open && <ModelDialog title="Shalom's model" note="Shalom only passes your words to the right agent, so a small, quick model does well. Your conversation stays. On this Mac, more context takes more memory."
+        load={() => Backend.ShalomModels()} now={now} onClose={() => setOpen(false)}
+        save={async (p) => { const i = await Backend.SetShalomModel(p); setName(i.modelName); setPick(i.settings.shalom) }} />}
+    </>
+  )
+}

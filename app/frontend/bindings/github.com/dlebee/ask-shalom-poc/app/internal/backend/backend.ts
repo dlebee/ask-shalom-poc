@@ -20,6 +20,13 @@ export function AddTarget(file: $models.ConfigFile, context: string): $Cancellab
     return $Call.ByID(2304115554, file, context);
 }
 
+/**
+ * AgentModels is what an agent's program can run.
+ */
+export function AgentModels(p: $models.PaneRef): $CancellablePromise<session$0.Model[] | null> {
+    return $Call.ByID(3379215795, p);
+}
+
 export function Agents(): $CancellablePromise<$models.AgentView[] | null> {
     return $Call.ByID(1150691274);
 }
@@ -82,10 +89,6 @@ export function InstallVoice(): $CancellablePromise<$models.VoiceSetup> {
     return $Call.ByID(4252791043);
 }
 
-export function Models(): $CancellablePromise<$models.ModelChoice[] | null> {
-    return $Call.ByID(1950421510);
-}
-
 export function OpenFile(p: $models.PaneRef, path: string): $CancellablePromise<$models.FileView> {
     return $Call.ByID(2299894866, p, path);
 }
@@ -113,6 +116,14 @@ export function Overview(p: $models.PaneRef): $CancellablePromise<$models.AgentO
  */
 export function PickConfigFile(): $CancellablePromise<$models.ConfigFile> {
     return $Call.ByID(3543255745);
+}
+
+/**
+ * ProgramModels is for an agent that doesn't exist yet: what another agent with the same program offers,
+ * else what the program says by itself, which can be nothing.
+ */
+export function ProgramModels(kind: string): $CancellablePromise<session$0.Model[] | null> {
+    return $Call.ByID(4224064938, kind);
 }
 
 export function Programs(): $CancellablePromise<$models.ProgramChoice[] | null> {
@@ -169,6 +180,20 @@ export function SetFocus(p: $models.PaneRef): $CancellablePromise<void> {
     return $Call.ByID(2713072500, p);
 }
 
+/**
+ * SetSessionModel goes on with one session on another model.
+ */
+export function SetSessionModel(p: $models.PaneRef, pick: session$0.ModelPick): $CancellablePromise<void> {
+    return $Call.ByID(944557589, p, pick);
+}
+
+/**
+ * SetShalomModel switches Shalom to another model once that one has answered. The conversation stays.
+ */
+export function SetShalomModel(p: session$0.ModelPick): $CancellablePromise<$models.AppInfo> {
+    return $Call.ByID(1306926139, p);
+}
+
 export function SetTheme(theme: string): $CancellablePromise<$models.Settings> {
     return $Call.ByID(1910909097, theme);
 }
@@ -182,6 +207,10 @@ export function SetVoice(v: $models.VoiceSettings): $CancellablePromise<$models.
  */
 export function ShalomContext(): $CancellablePromise<session$0.Context> {
     return $Call.ByID(3878496017);
+}
+
+export function ShalomModels(): $CancellablePromise<session$0.Model[] | null> {
+    return $Call.ByID(4153655712);
 }
 
 /**
@@ -202,8 +231,11 @@ export function StartListening(mode: string, to: $models.PaneRef | null): $Cance
     return $Call.ByID(2762148421, mode, to);
 }
 
-export function StartSession(p: $models.PaneRef, prompt: string): $CancellablePromise<$models.PaneRef> {
-    return $Call.ByID(2118136468, p, prompt);
+/**
+ * StartSession starts a session, on the agent's model or, with pick, its own.
+ */
+export function StartSession(p: $models.PaneRef, prompt: string, pick: session$0.ModelPick | null): $CancellablePromise<$models.PaneRef> {
+    return $Call.ByID(2118136468, p, prompt, pick);
 }
 
 /**

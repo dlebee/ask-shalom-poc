@@ -10,6 +10,7 @@ import (
 
 // Conversation is one session as a chat: what was said, what it's doing and what it asks.
 type Conversation struct {
+	Model     string            `json:"model,omitempty"` // in use, as the program names it
 	Context   *session.Context  `json:"context,omitempty"`
 	Available bool              `json:"available"` // false: only its terminal can be shown
 	Messages  []session.Message `json:"messages"`
@@ -38,7 +39,7 @@ func (b *Backend) Conversation(p PaneRef) Conversation {
 	}
 	for _, s := range ss {
 		if s.Name == p.Session {
-			out.State, out.Ask, out.Context = s.State, s.Ask, s.Context
+			out.State, out.Ask, out.Context, out.Model = s.State, s.Ask, s.Context, s.Model
 		}
 	}
 	c, err := sc.Chat(ctx, p.Session)

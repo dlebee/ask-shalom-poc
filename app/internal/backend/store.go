@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -16,11 +17,12 @@ type Settings struct {
 	Targets []target.Ref  `json:"targets"`
 	Theme   string        `json:"theme"` // system, light, dark
 	Voice   VoiceSettings `json:"voice"`
+	// Shalom is the model picked for Shalom itself; empty: the default.
+	Shalom session.ModelPick `json:"shalom"`
 }
 
 type VoiceSettings struct {
 	Engine     string `json:"engine"` // local-parts, combined, mcp-app
-	Model      string `json:"model"`
 	WakePhrase string `json:"wakePhrase"`
 	PushToTalk bool   `json:"pushToTalk"`
 	LiveCall   bool   `json:"liveCall"`

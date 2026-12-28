@@ -49,7 +49,7 @@ export function ContextMeter({ context }: { context?: { used: number; max?: numb
   return (
     <span class="ctx" title={max ? `Context: ${used.toLocaleString()} of ${max.toLocaleString()} tokens (${Math.round(part * 100)}%)` : `Context: ${used.toLocaleString()} tokens`}>
       {!!max && <span class="ctx-bar" aria-hidden="true"><span class={part > .8 ? 'full' : ''} style={{ width: `${Math.max(3, part * 100)}%` }} /></span>}
-      <span>{short(used)}{max ? ` / ${short(max)}` : ''} context</span>
+      <span>{short(used)}{max ? ` / ${short(max)}` : ''}<span class="ctx-word"> context</span></span>
     </span>
   )
 }

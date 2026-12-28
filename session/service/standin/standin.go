@@ -40,6 +40,14 @@ func (Program) SessionCommand(_ v1.ProgramSpec, name, _, prompt string) []string
 func (Program) ResumeCommand(v1.ProgramSpec, string, string, string) []string { return nil }
 func (Program) Transcript(string) []string                                    { return nil }
 func (Program) ContextUse([]string, string) (int, int)                        { return 0, 0 }
+func (Program) Resumable(string) []string                                     { return nil }
+func (Program) Models() []string                                              { return nil }
+func (Program) ParseModels(string) []session.Model                            { return nil }
+func (Program) Use(s v1.ProgramSpec, _ session.ModelPick) v1.ProgramSpec      { return s }
+func (Program) Switch(session.ModelPick) []string                             { return nil }
+func (Program) Switched([]string) (string, bool)                              { return "", false }
+func (Program) Settings() string                                              { return "" }
+func (Program) ModelOn([]string, string) string                               { return "" }
 func (Program) ParseTranscript(string) []session.Message                      { return nil }
 
 func (Program) RemoteControl(v1.ProgramSpec, string, []string) ([]string, string, error) {

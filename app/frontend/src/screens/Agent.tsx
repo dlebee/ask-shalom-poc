@@ -1,10 +1,11 @@
 // The agent overview: every session of one agent at a glance.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard } from '../api'
+import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard, Model, ModelPick } from '../api'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
 import { ContextMeter, StateText, ago, errText, stateLabel } from './common'
+import { ModelFields } from './Models'
 import { Composer } from './Composer'
 
 const order = ['needs-you', 'failed', 'running', 'idle', 'done']
@@ -90,6 +91,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
               <span class="session-sub">
                 {c.title && c.title !== c.name && <span class="session-title">{c.title}</span>}
                 {c.started && <span>started {ago(c.started, Date.now())}</span>}
+                {c.model && <span>{c.model}</span>}
                 <ContextMeter context={c.context} />
               </span>
               {c.said ? <div class="session-said"><Markdown text={c.said} /></div> : <span class="session-preview">
@@ -116,8 +118,11 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
 function NewSession({ agentRef, onCancel, onStarted }: { agentRef: PaneRef; onCancel: () => void; onStarted: (p: PaneRef) => void }) {
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
+  const [models, setModels] = useState<Model[]>([])
+  const [pick, setPick] = useState<ModelPick>({ model: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => { Backend.AgentModels(agentRef).then((m) => setModels(m ?? [])).catch(() => {}) }, [])
   const first = useRef<HTMLInputElement>(null)
   useEffect(() => first.current?.focus(), [])
   const start = async (e: Event) => {
@@ -125,7 +130,7 @@ function NewSession({ agentRef, onCancel, onStarted }: { agentRef: PaneRef; onCa
     if (!name.trim() || busy) return
     setBusy(true)
     setError('')
-    try { onStarted(await Backend.StartSession({ ...agentRef, session: name.trim() }, prompt.trim())) }
+    try { onStarted(await Backend.StartSession({ ...agentRef, session: name.trim() }, prompt.trim(), pick.model ? pick : null)) }
     catch (err) { setError(errText(err)); setBusy(false) }
   }
   return (
@@ -138,6 +143,7 @@ function NewSession({ agentRef, onCancel, onStarted }: { agentRef: PaneRef; onCa
         <label for="ns-prompt">First task (optional)</label>
         <input id="ns-prompt" class="input" value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} placeholder="Run the tests and fix what fails" autoComplete="off" />
       </div>
+      {models.length > 0 && <ModelFields id="ns" models={models} pick={pick} onPick={setPick} none="The agent's own" />}
       <button class="btn btn-primary" disabled={!name.trim() || busy}>{busy ? 'Starting…' : 'Start'}</button>
       <button type="button" class="btn btn-outline" onClick={onCancel}>Cancel</button>
       {error && <p class="form-error" role="alert">{error}</p>}

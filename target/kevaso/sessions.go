@@ -96,6 +96,15 @@ func (s *sessions) Stop(ctx context.Context, name string) error {
 	return kevasoctl.DoJSON(ctx, s.hc, http.MethodDelete, p(session.RouteSession, name), nil, nil)
 }
 
+func (s *sessions) Models(ctx context.Context) ([]session.Model, error) {
+	var out []session.Model
+	return out, kevasoctl.GetJSON(ctx, s.hc, session.RouteModels, &out)
+}
+
+func (s *sessions) SetModel(ctx context.Context, name string, pick session.ModelPick) error {
+	return kevasoctl.DoJSON(ctx, s.hc, http.MethodPost, p(session.RouteModel, name), pick, nil)
+}
+
 func (s *sessions) Panes(ctx context.Context) ([]session.Pane, error) {
 	var out []session.Pane
 	return out, kevasoctl.GetJSON(ctx, s.hc, session.RoutePanes, &out)

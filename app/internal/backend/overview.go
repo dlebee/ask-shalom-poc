@@ -16,6 +16,7 @@ const previewLines = 10
 // SessionCard is one session in the agent overview: what it's doing and the end of its screen.
 type SessionCard struct {
 	Context *session.Context `json:"context,omitempty"`
+	Model   string           `json:"model,omitempty"`
 	Name    string           `json:"name"`
 	State   string           `json:"state"`
 	Title   string           `json:"title,omitempty"`
@@ -51,7 +52,7 @@ func (b *Backend) Overview(p PaneRef) AgentOverview {
 	var wg sync.WaitGroup
 	for i, s := range list {
 		c := &out.Sessions[i]
-		*c = SessionCard{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Lines: []string{}}
+		*c = SessionCard{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model, Lines: []string{}}
 		if !s.Started.IsZero() {
 			c.Started = s.Started.Format(time.RFC3339)
 		}

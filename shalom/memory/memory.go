@@ -89,6 +89,13 @@ func (f *File) Recent(context.Context) ([]shalom.Message, error) {
 	return append([]shalom.Message(nil), f.msgs...), nil
 }
 
+// SetKeep is how many recent messages stay whole: more where the model has room for them.
+func (f *File) SetKeep(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Keep = n
+}
+
 // Clear forgets everything on this device.
 func (f *File) Clear() error {
 	f.mu.Lock()

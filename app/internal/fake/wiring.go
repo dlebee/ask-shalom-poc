@@ -1,9 +1,14 @@
 package fake
 
 import (
+	"context"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
+	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/shalom"
 )
 
 // Wiring is everything fake. seed starts the fake clusters with a few agents and sessions.
@@ -21,7 +26,11 @@ func Wiring(seed bool) backend.Wiring {
 		Memory:   &Memory{},
 		Voice:    &Voice{},
 		Programs: Programs,
-		Models:   Models,
+		Choices:  func(context.Context) []session.Model { return models },
+		NewModel: func(p session.ModelPick) (shalom.Model, func(), error) {
+			n, _ := strconv.Atoi(strings.TrimSuffix(p.Window, "k"))
+			return &Model{name: p.Model, size: n}, func() {}, nil
+		},
 	}
 }
 
@@ -33,13 +42,11 @@ func Programs() []backend.ProgramChoice {
 	}
 }
 
-// Models are the choices the design shows for Shalom's model.
-var Models = []backend.ModelChoice{
-	{ID: "claude-sonnet-5-5", Label: "Claude Sonnet 5.5 · Anthropic"},
-	{ID: "gpt", Label: "GPT · OpenAI"},
-	{ID: "gpt-live-1.1", Label: "GPT-Live 1.1 · OpenAI, voice"},
-	{ID: "qwen3.5:4b", Label: "qwen3.5:4b · Ollama, on this Mac"},
-	{ID: "mcp", Label: "Any model through MCP"},
+// models are the kinds of choice there are for Shalom's model.
+var models = []session.Model{
+	{ID: "ollama:qwen3.5:4b", Name: "qwen3.5:4b, on this Mac", Default: true, Windows: []session.Window{{Size: "32k"}, {Size: "8k"}, {Size: "16k"}, {Size: "64k"}, {Size: "128k"}, {Size: "256k"}}},
+	{ID: "claude:haiku", Name: "Claude Haiku, your Claude account"},
+	{ID: "claude:sonnet", Name: "Claude Sonnet, your Claude account"},
 }
 
 type discover struct{}

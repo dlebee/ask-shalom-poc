@@ -40,13 +40,15 @@ type Config struct {
 type Service struct {
 	cfg Config
 
-	mu     sync.Mutex
-	track  map[string]*tracked
-	chats  map[string]*chatCache
-	panes  []session.Pane
-	login  string
-	loginT time.Time
-	loginM string // loginMark when the waiting sessions were last restarted
+	mu       sync.Mutex
+	track    map[string]*tracked
+	models   modelCache
+	settings *settingsGuard
+	chats    map[string]*chatCache
+	panes    []session.Pane
+	login    string
+	loginT   time.Time
+	loginM   string // loginMark when the waiting sessions were last restarted
 }
 
 // tracked is what the service remembers of a session between screen reads: only enough to tell a
@@ -77,7 +79,9 @@ func New(cfg Config) (*Service, error) {
 	if cfg.Panes == nil {
 		cfg.Panes = &Served{}
 	}
-	return &Service{cfg: cfg, track: map[string]*tracked{}, chats: map[string]*chatCache{}, login: "unknown"}, nil
+	s := &Service{cfg: cfg, track: map[string]*tracked{}, chats: map[string]*chatCache{}, login: "unknown"}
+	s.settings = &settingsGuard{file: cfg.Program.Settings(), copy: "ask-shalom", run: s.runThere}
+	return s, nil
 }
 
 var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
@@ -111,7 +115,14 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 	if _, err := s.Get(ctx, req.Name); err == nil {
 		return session.Session{}, ErrExists
 	}
-	spec, id := s.cfg.Spec.Program, newID()
+	spec, id, pick := s.cfg.Spec.Program, newID(), ""
+	if req.Pick != nil && req.Pick.Model != "" {
+		if err := checkPick(*req.Pick); err != nil {
+			return session.Session{}, err
+		}
+		pick = pickText(*req.Pick)
+		spec = picked(s.cfg.Program, spec, pick)
+	}
 	cmd := s.cfg.Program.SessionCommand(spec, req.Name, id, req.Prompt)
 	var keys, remote string
 	if s.cfg.Spec.RemoteControl {
@@ -130,7 +141,13 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 	if title == "" {
 		title = req.Name
 	}
-	if err := s.cfg.Tmux.New(ctx, tmuxSession{Name: req.Name, ID: id, Title: title, Created: time.Now()}, s.cfg.Workdir, withLogin(Quote(cmd))); err != nil {
+	if pick != "" {
+		if err := s.settings.hold(ctx); err != nil {
+			return session.Session{}, err
+		}
+		defer s.settings.releaseLater(ctx)
+	}
+	if err := s.cfg.Tmux.New(ctx, tmuxSession{Name: req.Name, ID: id, Title: title, Created: time.Now(), Pick: pick}, s.cfg.Workdir, withLogin(Quote(cmd))); err != nil {
 		return session.Session{}, err
 	}
 	s.mu.Lock()
@@ -192,10 +209,14 @@ func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
 	}
 	st, ask := s.cfg.Program.State(screen)
 	used, most := s.cfg.Program.ContextUse(screen, "")
+	out.Model = s.cfg.Program.ModelOn(screen, "")
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.chats[t.Name]; used == 0 && most == 0 && c != nil {
 		used = int(c.used.Load())
+	}
+	if c := s.chats[t.Name]; out.Model == "" && c != nil {
+		out.Model, _ = c.model.Load().(string)
 	}
 	if used > 0 || most > 0 {
 		out.Context = &session.Context{Used: used, Max: most}
@@ -257,7 +278,13 @@ func (s *Service) Send(ctx context.Context, name, text string) error {
 		return ErrNotFound
 	}
 	if t := ts[i]; t.Dead && t.ID != "" {
-		cmd := continueCommand(ctx, s.cfg.Program, s.cfg.Spec.Program, name, t.ID, text, s.runThere)
+		cmd := continueCommand(ctx, s.cfg.Program, picked(s.cfg.Program, s.cfg.Spec.Program, t.Pick), name, t.ID, text, s.runThere)
+		if t.Pick != "" {
+			if err := s.settings.hold(ctx); err != nil {
+				return err
+			}
+			defer s.settings.releaseLater(ctx)
+		}
 		if err := s.cfg.Tmux.Respawn(ctx, name, cmd); err != nil {
 			return err
 		}
@@ -388,7 +415,10 @@ func (s *Service) resumeSignedOut(ctx context.Context) {
 		if x.State != string(v1.SessionNeedsYou) || !strings.HasPrefix(x.Ask, LoginAsk) {
 			continue
 		}
-		if err := s.cfg.Tmux.Respawn(ctx, x.Name, s.signedInCommand(ctx, x.Name, t.ID)); err != nil {
+		if t.Pick != "" && s.settings.hold(ctx) == nil {
+			s.settings.releaseLater(ctx)
+		}
+		if err := s.cfg.Tmux.Respawn(ctx, x.Name, s.signedInCommand(ctx, x.Name, t.ID, t.Pick)); err != nil {
 			log.Printf("session %s: restart after sign-in: %v", x.Name, err)
 			continue
 		}
@@ -399,7 +429,7 @@ func (s *Service) resumeSignedOut(ctx context.Context) {
 
 // signedInCommand goes on with a session's conversation; empty, for the command it began with, when it
 // has none yet.
-func (s *Service) signedInCommand(ctx context.Context, name, id string) string {
+func (s *Service) signedInCommand(ctx context.Context, name, id, pick string) string {
 	argv := s.cfg.Program.Transcript(id)
 	if id == "" || argv == nil {
 		return ""
@@ -407,7 +437,7 @@ func (s *Service) signedInCommand(ctx context.Context, name, id string) string {
 	if rc, out, err := s.runThere(ctx, argv); err != nil || rc != 0 || len(s.cfg.Program.ParseTranscript(out)) == 0 {
 		return ""
 	}
-	return withLogin(Quote(s.cfg.Program.ResumeCommand(s.cfg.Spec.Program, name, id, "")))
+	return withLogin(Quote(s.cfg.Program.ResumeCommand(picked(s.cfg.Program, s.cfg.Spec.Program, pick), name, id, "")))
 }
 
 // loginCheck runs the program's login check where the program runs: right here when this service

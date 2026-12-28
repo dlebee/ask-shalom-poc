@@ -59,9 +59,9 @@ type turnResult struct {
 // Its tools are the MCP server's (shalom/tools), opened through the wiring's Opener.
 func (b *Backend) router() *router.Router {
 	refs := b.st.get().Targets
-	key := jsonOut(refs)
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	key := jsonOut(refs) + fmt.Sprintf("%p", b.model)
 	if b.rt != nil && b.rtKey == key {
 		return b.rt
 	}
@@ -78,7 +78,7 @@ func (b *Backend) router() *router.Router {
 		b.setFocus(p)
 		b.emit(EventFile, FileAt{PaneRef: p, Path: path})
 	}
-	b.rt, b.rtKey = router.New(b.w.Model, set, b.w.Memory), key
+	b.rt, b.rtKey = router.New(b.model, set, b.w.Memory), key
 	return b.rt
 }
 

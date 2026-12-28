@@ -55,7 +55,7 @@ func wiring() backend.Wiring {
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
 			Model: model, Memory: mem, Voice: localVoice(),
-			Models: []backend.ModelChoice{{ID: spec, Label: spec + " · Shalom's model ($ASK_SHALOM_MODEL)"}},
+			Choices: models.List, NewModel: models.Pick,
 		}
 	}
 }

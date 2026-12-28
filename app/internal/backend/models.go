@@ -1,0 +1,127 @@
+package backend
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/dlebee/ask-shalom-poc/program"
+	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/shalom"
+)
+
+// ---- Shalom's own model ----
+
+func (b *Backend) shalom() shalom.Model {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.model
+}
+
+// firstModel takes the model from the settings; one that can't be had now leaves the default.
+func (b *Backend) firstModel() {
+	p := b.st.get().Shalom
+	if p.Model == "" || b.w.NewModel == nil {
+		b.roomToRemember()
+		return
+	}
+	m, release, err := b.w.NewModel(p)
+	if err != nil {
+		log.Printf("Shalom's model %s: %v; using %s", p.Model, err, b.model.Name())
+		return
+	}
+	b.model, b.release = m, release
+	b.roomToRemember()
+}
+
+// roomToRemember lets a model with more context keep more of the conversation word for word.
+func (b *Backend) roomToRemember() {
+	if m, ok := b.w.Memory.(interface{ SetKeep(int) }); ok {
+		m.SetKeep(min(max(12, b.model.Capabilities().ContextTokens/2500), 80))
+	}
+}
+
+func (b *Backend) ShalomModels() []session.Model {
+	if b.w.Choices == nil {
+		return []session.Model{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return b.w.Choices(ctx)
+}
+
+// SetShalomModel switches Shalom to another model once that one has answered. The conversation stays.
+func (b *Backend) SetShalomModel(p session.ModelPick) (AppInfo, error) {
+	if b.w.NewModel == nil {
+		return b.Info(), errors.New("the model can't be changed here")
+	}
+	m, release, err := b.w.NewModel(p)
+	if err != nil {
+		return b.Info(), err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	if _, err := m.Chat(ctx, []shalom.Message{{Role: "system", Content: "Answer with one word."}, {Role: "user", Content: "Ready?"}}, nil); err != nil {
+		release()
+		return b.Info(), fmt.Errorf("it didn't answer: %w", err)
+	}
+	if _, err := b.st.update(func(s *Settings) { s.Shalom = p }); err != nil {
+		release()
+		return b.Info(), err
+	}
+	b.mu.Lock()
+	old := b.release
+	b.model, b.release, b.tokens = m, release, 0
+	b.roomToRemember()
+	b.mu.Unlock()
+	old()
+	b.emit(EventContext, b.ShalomContext())
+	return b.Info(), nil
+}
+
+// ---- agents ----
+
+// AgentModels is what an agent's program can run.
+func (b *Backend) AgentModels(p PaneRef) ([]session.Model, error) {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return nil, err
+	}
+	defer sc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return sc.Models(ctx)
+}
+
+// ProgramModels is for an agent that doesn't exist yet: what another agent with the same program offers,
+// else what the program says by itself, which can be nothing.
+func (b *Backend) ProgramModels(kind string) []session.Model {
+	for _, a := range b.Agents() {
+		if a.Program != kind {
+			continue
+		}
+		if ms, err := b.AgentModels(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name}); err == nil && len(ms) > 0 {
+			return ms
+		}
+	}
+	if p, ok := program.Get(kind); ok {
+		if ms := p.ParseModels(""); ms != nil {
+			return ms
+		}
+	}
+	return []session.Model{}
+}
+
+// SetSessionModel goes on with one session on another model.
+func (b *Backend) SetSessionModel(p PaneRef, pick session.ModelPick) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	err = sc.SetModel(context.Background(), p.Session, pick)
+	go b.refresh(context.Background())
+	return err
+}

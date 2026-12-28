@@ -42,6 +42,9 @@
                 "claude": {
                   "type": "object",
                   "properties": {
+                    "effort": {
+                      "type": "string"
+                    },
                     "model": {
                       "type": "string"
                     },
@@ -55,6 +58,9 @@
                   "properties": {
                     "autoApprove": {
                       "type": "boolean"
+                    },
+                    "effort": {
+                      "type": "string"
                     },
                     "model": {
                       "type": "string"

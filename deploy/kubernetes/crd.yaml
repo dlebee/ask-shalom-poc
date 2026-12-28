@@ -54,6 +54,8 @@ spec:
                 properties:
                   claude:
                     properties:
+                      effort:
+                        type: string
                       model:
                         type: string
                       permissionMode:
@@ -63,6 +65,8 @@ spec:
                     properties:
                       autoApprove:
                         type: boolean
+                      effort:
+                        type: string
                       model:
                         type: string
                     type: object

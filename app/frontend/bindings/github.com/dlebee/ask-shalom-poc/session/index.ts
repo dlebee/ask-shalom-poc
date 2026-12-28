@@ -3,5 +3,8 @@
 
 export type {
     Context,
-    Message
+    Message,
+    Model,
+    ModelPick,
+    Window
 } from "./models.js";

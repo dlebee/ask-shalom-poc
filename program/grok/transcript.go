@@ -8,6 +8,12 @@ import (
 
 func (Program) Transcript(id string) []string { return []string{"grok", "export", id} }
 
+// Resumable: a session nobody has written in yet can't be exported, but it can be resumed. Starting it
+// again under its id instead shows Grok's welcome page, without the session's model.
+func (Program) Resumable(id string) []string {
+	return []string{"sh", "-c", `o=$(grok export "$1" 2>&1) || case $o in *"no conversation content"*) ;; *) exit 1 ;; esac`, "sh", id}
+}
+
 var heading = map[string]string{"## User": session.RoleYou, "## Tools": session.RoleTool, "## Assistant": session.RoleAgent}
 
 // ParseTranscript reads `grok export`'s Markdown: "## User", "## Tools" (one "- Tool: what" item per

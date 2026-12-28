@@ -16,7 +16,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/program"
 	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -65,6 +67,9 @@ type Backend struct {
 	tokens int                // Shalom's model had this many in its context last time
 	signIn context.CancelFunc // the sign-in under way (signin.go)
 
+	model   shalom.Model // Shalom's own (models.go)
+	release func()
+
 	rt    *router.Router // Shalom over the current targets (assistant.go)
 	rtKey string
 	shown *PaneRef // set by show_pane during a turn
@@ -75,7 +80,9 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Backend{w: w, st: st, fl: newFleet(w.Open), last: map[string]string{}, emit: func(string, any) {}}, nil
+	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, emit: func(string, any) {}}
+	b.firstModel()
+	return b, nil
 }
 
 func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -120,16 +127,7 @@ func (b *Backend) Info() AppInfo {
 	b.mu.Lock()
 	vs := b.voiceState()
 	b.mu.Unlock()
-	return AppInfo{Mode: b.w.Mode, ModelName: b.modelLabel(s.Voice.Model), FirstRun: len(s.Targets) == 0, Settings: s, VoiceState: vs}
-}
-
-func (b *Backend) modelLabel(id string) string {
-	for _, m := range b.w.Models {
-		if m.ID == id {
-			return m.Label
-		}
-	}
-	return b.w.Model.Name()
+	return AppInfo{Mode: b.w.Mode, ModelName: b.shalom().Name(), FirstRun: len(s.Targets) == 0, Settings: s, VoiceState: vs}
 }
 
 func (b *Backend) SetTheme(theme string) (Settings, error) {
@@ -144,8 +142,6 @@ func (b *Backend) SetTheme(theme string) (Settings, error) {
 func (b *Backend) SetVoice(v VoiceSettings) (Settings, error) {
 	return b.st.update(func(s *Settings) { s.Voice = v })
 }
-
-func (b *Backend) Models() []ModelChoice { return b.w.Models }
 
 func (b *Backend) Programs() []ProgramChoice { return b.w.Programs() }
 
@@ -288,6 +284,8 @@ type CreateAgentRequest struct {
 	Program   string `json:"program"`
 	Host      string `json:"host,omitempty"`  // by name
 	Label     string `json:"label,omitempty"` // key=value
+	// Pick is the model for its sessions; nil: the program's own.
+	Pick *session.ModelPick `json:"pick,omitempty"`
 }
 
 func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
@@ -313,6 +311,11 @@ func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
 		Metadata: v1.ObjectMeta{Name: req.Name, Namespace: req.Namespace},
 		Spec:     v1.AgentSpec{Program: v1.ProgramSpec{Kind: req.Program}},
 	}
+	if req.Pick != nil && req.Pick.Model != "" {
+		if prog, ok := program.Get(req.Program); ok {
+			a.Spec.Program = prog.Use(a.Spec.Program, *req.Pick)
+		}
+	}
 	switch {
 	case req.Host != "":
 		a.Spec.Placement = &v1.Placement{Host: req.Host}
@@ -336,20 +339,21 @@ func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
 func (b *Backend) ShalomContext() session.Context {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return session.Context{Used: b.tokens, Max: b.w.Model.Capabilities().ContextTokens}
+	return session.Context{Used: b.tokens, Max: b.model.Capabilities().ContextTokens}
 }
 
 func (b *Backend) Agents() []AgentView {
 	return b.fl.agents(context.Background(), b.st.get().Targets)
 }
 
-func (b *Backend) StartSession(p PaneRef, prompt string) (PaneRef, error) {
+// StartSession starts a session, on the agent's model or, with pick, its own.
+func (b *Backend) StartSession(p PaneRef, prompt string, pick *session.ModelPick) (PaneRef, error) {
 	sc, err := b.sessions(p)
 	if err != nil {
 		return p, err
 	}
 	defer sc.Close()
-	s, err := sc.Start(context.Background(), sessionStart(p.Session, prompt))
+	s, err := sc.Start(context.Background(), session.StartRequest{Name: p.Session, Prompt: prompt, Pick: pick})
 	if err != nil {
 		return p, err
 	}
@@ -419,7 +423,7 @@ func (b *Backend) SendToAgent(p PaneRef, text string) (PaneRef, error) {
 	}
 	if len(list) == 0 {
 		p.Session = "main"
-		return b.StartSession(p, text)
+		return b.StartSession(p, text, nil)
 	}
 	p.Session = slices.MaxFunc(list, func(a, b session.Session) int { return a.Started.Compare(b.Started) }).Name
 	return p, b.SendDirect(p, text)

@@ -68,6 +68,9 @@ func argv(spec v1.ProgramSpec, _, prompt string, conversation ...string) []strin
 		if o.Model != "" {
 			cmd = append(cmd, "--model", o.Model)
 		}
+		if o.Effort != "" {
+			cmd = append(cmd, "--reasoning-effort", o.Effort)
+		}
 		if o.AutoApprove {
 			cmd = append(cmd, "--always-approve")
 		}

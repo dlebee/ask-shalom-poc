@@ -165,6 +165,15 @@ func (s *sessions) Answer(ctx context.Context, name string, approve bool) error 
 	return s.do(ctx, http.MethodPost, route(session.RouteAnswer, name), session.AnswerRequest{Approve: approve}, nil)
 }
 
+func (s *sessions) Models(ctx context.Context) ([]session.Model, error) {
+	var out []session.Model
+	return out, s.do(ctx, http.MethodGet, session.RouteModels, nil, &out)
+}
+
+func (s *sessions) SetModel(ctx context.Context, name string, pick session.ModelPick) error {
+	return s.do(ctx, http.MethodPost, route(session.RouteModel, name), pick, nil)
+}
+
 func (s *sessions) Panes(ctx context.Context) ([]session.Pane, error) {
 	var out []session.Pane
 	return out, s.do(ctx, http.MethodGet, session.RoutePanes, nil, &out)

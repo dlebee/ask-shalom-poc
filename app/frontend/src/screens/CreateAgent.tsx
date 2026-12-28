@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { Host, ProgramChoice, TargetView } from '../api'
+import type { Host, Model, ModelPick, ProgramChoice, TargetView } from '../api'
 import { errText } from './common'
+import { ModelFields } from './Models'
 
 const SYSTEM_NS = 'ask-shalom'
 
@@ -14,6 +15,8 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
   const [target, setTarget] = useState('')
   const [placement, setPlacement] = useState('')
   const [ns, setNs] = useState('default')
+  const [models, setModels] = useState<Model[]>([])
+  const [pick, setPick] = useState<ModelPick>({ model: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -38,6 +41,14 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
     if (target) Backend.Hosts(target).then((h) => setHosts(h ?? [])).catch(() => setHosts([]))
   }, [target])
 
+  useEffect(() => {
+    setPick({ model: '' })
+    setModels([])
+    let here = true
+    if (program) Backend.ProgramModels(program).then((m) => here && setModels(m ?? [])).catch(() => {})
+    return () => { here = false }
+  }, [program])
+
   const labels = Array.from(new Set(hosts.flatMap((h) => Object.entries(h.labels ?? {}).map(([k, v]) => `${k}=${v}`))))
   const nsError = ns.trim() === SYSTEM_NS ? `Not ${SYSTEM_NS}: that one is Ask Shalom's own.` : ''
 
@@ -49,6 +60,7 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
       const [kind, value] = placement.split(':', 2)
       await Backend.CreateAgent({
         target, name, namespace: ns, program,
+        pick: pick.model ? pick : undefined,
         host: kind === 'host' ? value : undefined,
         label: kind === 'label' ? value : undefined,
       })
@@ -80,6 +92,9 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
             {programs.length === 0 && <span class="muted">No agent programs are registered.</span>}
           </div>
         </div>
+
+        {models.length > 0 ? <ModelFields id="ca" models={models} pick={pick} onPick={setPick} none="The program's own" />
+          : program && <span class="hint">You can pick its model once it's signed in.</span>}
 
         <div class="field">
           <span class="field-label">On which target?</span>

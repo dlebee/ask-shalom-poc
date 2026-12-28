@@ -58,6 +58,17 @@ func (s *Service) Handler() http.Handler {
 		}
 		reply(w, nil, s.Answer(r.Context(), r.PathValue("name"), req.Approve))
 	})
+	mux.HandleFunc("GET "+session.RouteModels, func(w http.ResponseWriter, r *http.Request) {
+		ms, err := s.Models(r.Context())
+		reply(w, ms, err)
+	})
+	mux.HandleFunc("POST "+session.RouteModel, func(w http.ResponseWriter, r *http.Request) {
+		var req session.ModelPick
+		if !decode(w, r, &req) {
+			return
+		}
+		reply(w, nil, s.SetModel(r.Context(), r.PathValue("name"), req))
+	})
 	mux.HandleFunc("GET "+session.RoutePanes, func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.Panes(), nil)
 	})

@@ -68,6 +68,9 @@ func command(spec v1.ProgramSpec, name, prompt string, conversation ...string) [
 		if o.Model != "" {
 			cmd = append(cmd, "--model", o.Model)
 		}
+		if o.Effort != "" {
+			cmd = append(cmd, "--effort", o.Effort)
+		}
 		if o.PermissionMode != "" && o.PermissionMode != "default" {
 			cmd = append(cmd, "--permission-mode", o.PermissionMode)
 		}

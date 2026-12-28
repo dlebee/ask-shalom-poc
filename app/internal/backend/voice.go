@@ -510,7 +510,3 @@ func (b *Backend) aloud(key string, text func() string) {
 		}
 	}()
 }
-
-func sessionStart(name, prompt string) session.StartRequest {
-	return session.StartRequest{Name: name, Prompt: prompt}
-}

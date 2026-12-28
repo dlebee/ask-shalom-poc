@@ -14,12 +14,21 @@ import (
 
 // Model is a keyword router standing in for Shalom's real model. It speaks the same tool-call
 // protocol, so the loop around it is the real one.
-type Model struct{ n int }
+type Model struct {
+	n    int
+	name string
+	size int
+}
 
-func (*Model) Name() string { return "fake router" }
+func (m *Model) Name() string {
+	if m.name == "" {
+		return "ollama:qwen3.5:4b"
+	}
+	return m.name
+}
 
-func (*Model) Capabilities() shalom.Capabilities {
-	return shalom.Capabilities{ToolCalls: true, ContextTokens: 8192}
+func (m *Model) Capabilities() shalom.Capabilities {
+	return shalom.Capabilities{ToolCalls: true, ContextTokens: max(m.size, 32) * 1024}
 }
 
 type agentInfo struct {

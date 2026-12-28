@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { AppInfo, ConfigFile, ModelChoice, Settings, TargetView, VoiceSettings, VoiceSetup } from '../api'
+import type { AppInfo, ConfigFile, Settings, TargetView, VoiceSettings, VoiceSetup } from '../api'
 import { VoiceSetupBody } from './VoiceButtons'
 import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
+import { ShalomModel } from './Models'
 
 type Props = {
   page: 'targets' | 'voice'
@@ -207,14 +208,11 @@ function SpeechModel() {
 
 function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) => void }) {
   const [v, setV] = useState<VoiceSettings>(info.settings.voice)
-  const [models, setModels] = useState<ModelChoice[]>([])
-  useEffect(() => { Backend.Models().then((m) => setModels(m ?? [])) }, [])
   const save = (patch: Partial<VoiceSettings>) => {
     const next = { ...v, ...patch }
     setV(next)
     Backend.SetVoice(next).then(onSettings)
   }
-  const model = v.model || models[0]?.id || ''
   return (
     <main class="page">
       <div class="voice-grid">
@@ -235,11 +233,8 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
           </fieldset>
           <div class="grid-2">
             <div class="field">
-              <label for="vx-model">Shalom's model</label>
-              <select id="vx-model" class="select" value={model} onChange={(e) => save({ model: e.currentTarget.value })}>
-                {models.map((m) => <option value={m.id} key={m.id}>{m.label}</option>)}
-              </select>
-              <span class="hint">Hosted or local. It needs a long context and good compaction to follow everything you've said.</span>
+              <span class="field-label">Shalom's model</span>
+              <div><ShalomModel /></div>
             </div>
             <div class="field">
               <label for="vx-wake">Wake phrase (not built yet)</label>

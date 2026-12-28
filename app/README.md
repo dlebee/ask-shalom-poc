@@ -22,6 +22,10 @@ wails3 build && ./bin/ask-shalom
 - `real` (default): `target.Open` (the platforms registered by `target/kevaso`, `target/kubernetes` once they land)
   and the real config files in `~/.kevaso` and `~/.kube`. Voice runs on this Mac (see below).
 
+Press a model's name to change it: Shalom's own (Ollama models on this Mac with a context size, or the `claude` and
+`cursor-agent` CLIs when installed), or one session's (model, context size, effort; that session only). A new
+agent or session can start on a model of its own.
+
 Settings live in `~/Library/Application Support/Ask Shalom/settings[-fake|-demo].json`
 (`ASKSHALOM_SETTINGS` overrides). They hold only target refs, theme and voice choices.
 

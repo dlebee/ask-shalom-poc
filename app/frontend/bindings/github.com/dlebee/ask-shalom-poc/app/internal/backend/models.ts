@@ -98,6 +98,10 @@ export interface ConfigFile {
  * Conversation is one session as a chat: what was said, what it's doing and what it asks.
  */
 export interface Conversation {
+    /**
+     * in use, as the program names it
+     */
+    "model"?: string;
     "context"?: session$0.Context | null;
 
     /**
@@ -130,6 +134,11 @@ export interface CreateAgentRequest {
      * key=value
      */
     "label"?: string;
+
+    /**
+     * Pick is the model for its sessions; nil: the program's own.
+     */
+    "pick"?: session$0.ModelPick | null;
 }
 
 /**
@@ -181,11 +190,6 @@ export interface FileView {
     "browser"?: boolean;
 }
 
-export interface ModelChoice {
-    "id": string;
-    "label": string;
-}
-
 export interface PaneOutput {
     "target": string;
     "namespace": string;
@@ -231,6 +235,7 @@ export interface Route {
  */
 export interface SessionCard {
     "context"?: session$0.Context | null;
+    "model"?: string;
     "name": string;
     "state": string;
     "title"?: string;
@@ -255,6 +260,7 @@ export interface SessionCard {
 
 export interface SessionView {
     "context"?: session$0.Context | null;
+    "model"?: string;
     "name": string;
     "state": string;
     "title"?: string;
@@ -273,6 +279,11 @@ export interface Settings {
      */
     "theme": string;
     "voice": VoiceSettings;
+
+    /**
+     * Shalom is the model picked for Shalom itself; empty: the default.
+     */
+    "shalom": session$0.ModelPick;
 }
 
 /**
@@ -305,7 +316,6 @@ export interface VoiceSettings {
      * local-parts, combined, mcp-app
      */
     "engine": string;
-    "model": string;
     "wakePhrase": string;
     "pushToTalk": boolean;
     "liveCall": boolean;

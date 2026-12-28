@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -45,15 +46,32 @@ func New(kind Kind, model string) (*Model, error) {
 	default:
 		return nil, fmt.Errorf("unknown CLI model %q (claude, cursor)", kind)
 	}
-	if _, err := exec.LookPath(m.Bin); err != nil {
-		return nil, fmt.Errorf("%s not found on PATH: %w", m.Bin, err)
+	p, err := Find(m.Bin)
+	if err != nil {
+		return nil, fmt.Errorf("%s isn't installed on this Mac", m.Bin)
 	}
+	m.Bin = p
 	d, err := os.MkdirTemp("", "ask-shalom-cli-")
 	if err != nil {
 		return nil, err
 	}
 	m.Workdir = d
 	return m, nil
+}
+
+// Find also looks where these CLIs install themselves: an app opened from the Dock has a bare PATH.
+func Find(bin string) (string, error) {
+	if p, err := exec.LookPath(bin); err == nil {
+		return p, nil
+	}
+	home, _ := os.UserHomeDir()
+	for _, d := range []string{filepath.Join(home, ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"} {
+		p := filepath.Join(d, bin)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", exec.ErrNotFound
 }
 
 func (m *Model) Name() string {

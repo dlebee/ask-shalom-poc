@@ -32,6 +32,7 @@ type chatCache struct {
 	changed time.Time   // when it changed
 	ended   atomic.Bool // a turn just ended: read again now, not a cached half answer
 	msgs    []session.Message
+	model   atomic.Value // string: the model in use, by the transcript
 	used    atomic.Int64 // tokens in context, by the transcript
 }
 
@@ -90,6 +91,7 @@ func (s *Service) Chat(ctx context.Context, name string) (session.Chat, error) {
 			c.msgs = append([]session.Message{}, s.cfg.Program.ParseTranscript(out)...)
 			used, _ := s.cfg.Program.ContextUse(nil, out)
 			c.used.Store(int64(used))
+			c.model.Store(s.cfg.Program.ModelOn(nil, out))
 			for i := range c.msgs { // a record only grows, so its order makes stable ids
 				c.msgs[i].ID = fmt.Sprintf("m%d", i+1)
 			}

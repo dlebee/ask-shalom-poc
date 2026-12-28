@@ -3,21 +3,38 @@
 package models
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 	"github.com/dlebee/ask-shalom-poc/shalom/ollama"
 )
 
 // New returns the model for spec and a function that releases it.
-func New(spec string) (shalom.Model, func(), error) {
+func New(spec string) (shalom.Model, func(), error) { return Pick(session.ModelPick{Model: spec}) }
+
+// Pick is New with a context size, such as 64k, for a local model.
+func Pick(p session.ModelPick) (shalom.Model, func(), error) {
+	spec := p.Model
 	kind, arg, _ := strings.Cut(spec, ":")
 	switch kind {
 	case "", "ollama", "qwen":
-		return ollama.New(arg), func() {}, nil
+		m := ollama.New(arg)
+		if p.Window != "" {
+			n, err := tokens(p.Window)
+			if err != nil {
+				return nil, nil, err
+			}
+			m.Context = n
+		}
+		return m, func() {}, nil
 	case "claude", "cursor":
 		m, err := cli.New(cli.Kind(kind), arg)
 		if err != nil {
@@ -34,4 +51,43 @@ func Default() string {
 		return m
 	}
 	return "ollama:" + ollama.DefaultModel
+}
+
+// sizes offered for a local model, up to what it can take. The first is its own.
+var sizes = []string{"32k", "8k", "16k", "64k", "128k", "256k"}
+
+// tokens: 32k is 32,768, as these models count.
+func tokens(size string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSuffix(size, "k"))
+	if err != nil || !strings.HasSuffix(size, "k") || n < 4 || n > 1024 {
+		return 0, fmt.Errorf("bad context size %q", size)
+	}
+	return n * 1024, nil
+}
+
+// List is what this Mac can use as Shalom's model right now.
+func List(ctx context.Context) []session.Model {
+	out := []session.Model{}
+	local, _ := ollama.Installed(ctx) // Ollama not running: none
+	for _, name := range slices.Sorted(maps.Keys(local)) {
+		m := session.Model{ID: "ollama:" + name, Name: name + ", on this Mac"}
+		for _, s := range sizes {
+			if n, _ := tokens(s); n <= local[name] {
+				m.Windows = append(m.Windows, session.Window{Size: s})
+			}
+		}
+		out = append(out, m)
+	}
+	if _, err := cli.Find("claude"); err == nil {
+		for _, m := range []string{"haiku", "sonnet", "opus"} {
+			out = append(out, session.Model{ID: "claude:" + m, Name: "Claude " + strings.ToUpper(m[:1]) + m[1:] + ", your Claude account"})
+		}
+	}
+	if _, err := cli.Find("cursor-agent"); err == nil {
+		out = append(out, session.Model{ID: "cursor", Name: "Cursor CLI's model, your Cursor account"})
+	}
+	for i := range out {
+		out[i].Default = out[i].ID == Default()
+	}
+	return out
 }

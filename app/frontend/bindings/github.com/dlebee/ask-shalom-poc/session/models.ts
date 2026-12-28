@@ -25,3 +25,38 @@ export interface Message {
      */
     "text": string;
 }
+
+/**
+ * Model is one a program can run. Windows and Efforts are the choices it has; none: nothing to choose.
+ */
+export interface Model {
+    "id": string;
+    "name": string;
+    "default"?: boolean;
+    "windows"?: Window[] | null;
+    "efforts"?: string[] | null;
+}
+
+/**
+ * ModelPick chooses a model; an empty Window or Effort is the model's own.
+ */
+export interface ModelPick {
+    "model": string;
+    "window"?: string;
+    "effort"?: string;
+}
+
+/**
+ * Window is a context size. The first of a model is what it takes by itself.
+ */
+export interface Window {
+    /**
+     * as the program takes it, e.g. 500k
+     */
+    "size": string;
+
+    /**
+     * uses more of the owner's plan
+     */
+    "costly"?: boolean;
+}

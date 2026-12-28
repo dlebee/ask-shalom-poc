@@ -416,6 +416,17 @@ func (c *client) Stop(ctx context.Context, name string) error {
 	return nil
 }
 
+func (c *client) Models(context.Context) ([]session.Model, error) { return SampleModels, nil }
+
+func (c *client) SetModel(context.Context, string, session.ModelPick) error { return nil }
+
+// SampleModels is what a fake agent can run.
+var SampleModels = []session.Model{
+	{ID: "grok-4.7", Name: "Grok 4.7", Default: true, Windows: []session.Window{{Size: "256k"}, {Size: "500k", Costly: true}}, Efforts: []string{"low", "medium", "high", "xhigh"}},
+	{ID: "composer-2.5", Name: "Composer 2.5"},
+	{ID: "claude-opus-5-6", Name: "Claude Opus 5.6", Windows: []session.Window{{Size: "300k"}, {Size: "1m", Costly: true}}, Efforts: []string{"low", "medium", "high", "xhigh", "max"}},
+}
+
 func (c *client) Panes(ctx context.Context) ([]session.Pane, error) {
 	ss, err := c.List(ctx)
 	if err != nil {

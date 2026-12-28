@@ -26,6 +26,9 @@ type Program interface {
 	// ResumeCommand continues the conversation filed under id; prompt may be empty.
 	ResumeCommand(spec v1.ProgramSpec, name, id, prompt string) []string
 
+	// Resumable is a command that exits 0 when ResumeCommand can go on with id; nil: never.
+	Resumable(id string) []string
+
 	// Transcript is a command that prints the conversation filed under id, read only, run where the
 	// program runs; nil when the program keeps none. ParseTranscript reads what it printed.
 	Transcript(id string) []string
@@ -33,6 +36,21 @@ type Program interface {
 	// ContextUse is how full the model's context is, in tokens, from the screen or, where that doesn't
 	// say, from the transcript (either may be empty). 0 is not known.
 	ContextUse(screen []string, transcript string) (used, max int)
+
+	// Models is a command that prints the models the program can run, read by ParseModels.
+	Models() []string
+	ParseModels(out string) []session.Model
+	// Use puts a pick into the program's options, for a session's command.
+	Use(spec v1.ProgramSpec, pick session.ModelPick) v1.ProgramSpec
+	// Switch is what to type to change a running session's model, one line after the other. Switched
+	// reads the program's latest answer to that off the screen ("": none) and whether it means done.
+	Switch(pick session.ModelPick) []string
+	Switched(screen []string) (said string, done bool)
+	// Settings is a file under the home that switching a session's model also changes for every new
+	// session; it is put back. "" when there is none.
+	Settings() string
+	// ModelOn is the model in use, from the screen or the transcript; "" is not known.
+	ModelOn(screen []string, transcript string) string
 
 	// State reads a session's recent screen and says what it's doing, and what it asks if it needs you.
 	State(screen []string) (state v1.SessionState, ask string)

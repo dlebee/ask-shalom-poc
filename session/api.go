@@ -17,6 +17,8 @@ const (
 	RouteOutput   = "/v1/sessions/{name}/output" // GET ?lines=N: recent screen text
 	RouteChat     = "/v1/sessions/{name}/chat"   // GET: the conversation
 	RouteAnswer   = "/v1/sessions/{name}/answer" // POST {approve bool}: a needs-you prompt
+	RouteModel    = "/v1/sessions/{name}/model"  // POST ModelPick: go on with another model
+	RouteModels   = "/v1/models"                 // GET: what the program can run
 	RoutePanes    = "/v1/panes"                  // GET: current panes (one per session)
 	RouteHealth   = "/v1/health"                 // GET: service + program login state
 
@@ -50,6 +52,30 @@ type Session struct {
 	Ask string `json:"ask,omitempty"`
 	// Context is how full the model's context is, when known.
 	Context *Context `json:"context,omitempty"`
+	// Model is the one in use, as the program names it, e.g. "Grok 4.7 (high)".
+	Model string `json:"model,omitempty"`
+}
+
+// Model is one a program can run. Windows and Efforts are the choices it has; none: nothing to choose.
+type Model struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Default bool     `json:"default,omitempty"`
+	Windows []Window `json:"windows,omitempty"`
+	Efforts []string `json:"efforts,omitempty"`
+}
+
+// Window is a context size. The first of a model is what it takes by itself.
+type Window struct {
+	Size   string `json:"size"`             // as the program takes it, e.g. 500k
+	Costly bool   `json:"costly,omitempty"` // uses more of the owner's plan
+}
+
+// ModelPick chooses a model; an empty Window or Effort is the model's own.
+type ModelPick struct {
+	Model  string `json:"model"`
+	Window string `json:"window,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
 // Context is in tokens; Max is 0 when only the use is known.
@@ -61,6 +87,8 @@ type Context struct {
 type StartRequest struct {
 	Name   string `json:"name"`
 	Prompt string `json:"prompt,omitempty"`
+	// Pick is this session's model; nil: the agent's.
+	Pick *ModelPick `json:"pick,omitempty"`
 }
 
 type SendRequest struct {

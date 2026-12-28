@@ -17,7 +17,6 @@ export type {
     CreateAgentRequest,
     FileAt,
     FileView,
-    ModelChoice,
     PaneOutput,
     PaneRef,
     ProgramChoice,

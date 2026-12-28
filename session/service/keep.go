@@ -24,6 +24,7 @@ type keptSession struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
 	Started time.Time `json:"started"`
+	Pick    string    `json:"pick,omitempty"`
 }
 
 // keptMark says that this tmux server has the sessions of the one before it. Without it the list of
@@ -52,7 +53,7 @@ func KeepSessions(ctx context.Context, tm Tmux, prog program.Program, spec v1.Pr
 			if len(ts) > 0 || tm.Mark(ctx, keptMark) != "" {
 				now := []keptSession{}
 				for _, t := range ts {
-					now = append(now, keptSession{t.Name, t.ID, t.Title, t.Created})
+					now = append(now, keptSession{t.Name, t.ID, t.Title, t.Created, t.Pick})
 				}
 				if last == nil || !slices.Equal(now, last) {
 					b, _ := json.MarshalIndent(now, "", "  ")
@@ -87,12 +88,20 @@ func restore(ctx context.Context, tm Tmux, prog program.Program, spec v1.Program
 		return
 	}
 	run := func(ctx context.Context, argv []string) (int, string, error) { return runHere(ctx, workdir, argv) }
+	if slices.ContainsFunc(ks, func(k keptSession) bool { return k.Pick != "" }) {
+		g := &settingsGuard{file: prog.Settings(), copy: "ask-shalom-keeper", run: run}
+		if err := g.hold(ctx); err != nil {
+			log.Print(err)
+		} else {
+			defer g.releaseLater(ctx)
+		}
+	}
 	for _, k := range ks {
 		if !nameRE.MatchString(k.Name) || k.ID == "" {
 			continue
 		}
-		t := tmuxSession{Name: k.Name, ID: k.ID, Title: k.Title, Created: k.Started}
-		if err := tm.New(ctx, t, workdir, continueCommand(ctx, prog, spec, k.Name, k.ID, "", run)); err != nil {
+		t := tmuxSession{Name: k.Name, ID: k.ID, Title: k.Title, Created: k.Started, Pick: k.Pick}
+		if err := tm.New(ctx, t, workdir, continueCommand(ctx, prog, picked(prog, spec, k.Pick), k.Name, k.ID, "", run)); err != nil {
 			log.Printf("session %s: not brought back: %v", k.Name, err)
 			continue
 		}
@@ -104,8 +113,8 @@ func restore(ctx context.Context, tm Tmux, prog program.Program, spec v1.Program
 // empty.
 func continueCommand(ctx context.Context, prog program.Program, spec v1.ProgramSpec, name, id, prompt string, run func(context.Context, []string) (int, string, error)) string {
 	cmd := prog.SessionCommand(spec, name, id, prompt)
-	if argv := prog.Transcript(id); argv != nil {
-		if rc, out, err := run(ctx, argv); err == nil && rc == 0 && len(prog.ParseTranscript(out)) > 0 {
+	if argv := prog.Resumable(id); argv != nil {
+		if rc, _, err := run(ctx, argv); err == nil && rc == 0 {
 			cmd = prog.ResumeCommand(spec, name, id, prompt)
 		}
 	}
