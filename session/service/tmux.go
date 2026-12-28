@@ -96,7 +96,7 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 
 // New starts a session running command (a shell string), in dir, with env.
 func (t Tmux) New(ctx context.Context, name, id, dir, title, command string, env map[string]string) error {
-	args := []string{"new-session", "-d", "-s", name, "-x", "200", "-y", "50", "-c", dir}
+	args := []string{"new-session", "-d", "-s", name, "-x", "140", "-y", "45", "-c", dir}
 	for k, v := range env {
 		args = append(args, "-e", k+"="+v)
 	}

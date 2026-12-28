@@ -206,15 +206,15 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 
 .live { width: 380px; flex: none; padding: 20px 20px 20px 0; display: flex; flex-direction: column; gap: 10px; }
 .live-label { font: 500 12px var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.term { flex: 1; min-height: 0; background: var(--term); border-radius: 14px; padding: 16px; font: 400 12px/1.7 var(--font-mono); color: var(--term-fg); overflow: auto; box-shadow: inset 0 0 0 1px var(--line); white-space: pre; }
+.term { flex: 1; min-height: 0; background: var(--term); border-radius: 14px; padding: 16px; font: 400 12px/1.4 var(--font-mono); color: var(--term-fg); overflow: auto; box-shadow: inset 0 0 0 1px var(--line); white-space: pre; }
 .term .cmd { color: var(--sky-text); }
 .term .wait { color: var(--warn); }
 .term .good { color: var(--ok); }
 .term-empty { color: var(--muted); font-family: var(--font-body); font-size: 14px; }
+.live-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-radius: 14px; padding: 14px; box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; }
 .live-note { font-size: 13px; line-height: 1.5; color: var(--muted); }
 
 .direct { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
-.direct .term { font-size: 13px; }
 
 /* ---- a session as a chat ---- */
 .talklog { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; font-size: 15px; line-height: 1.6; padding: 4px 8px 4px 0; }

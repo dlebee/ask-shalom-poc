@@ -208,11 +208,28 @@ function lineClass(l: string): string {
   return ''
 }
 
+// The font size at which the widest line fits the box, between readable and normal.
+function useFit(ref: { current: HTMLDivElement | null }, lines: string[]): number {
+  const [width, setWidth] = useState(0)
+  const cols = useRef(80) // the widest so far, so the text doesn't jump about
+  cols.current = lines.reduce((n, l) => Math.max(n, [...l].length), cols.current)
+  useEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const seen = new ResizeObserver(() => setWidth(box.clientWidth - 32)) // less its padding
+    seen.observe(box)
+    return () => seen.disconnect()
+  }, [])
+  // JetBrains Mono is 0.6 em wide.
+  return width ? Math.max(7, Math.min(13, Math.floor((width / cols.current / 0.6) * 10) / 10)) : 12
+}
+
 function Term({ out, empty }: { out: PaneOutput | null; empty: string }) {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight }, [out?.lines?.length])
+  const size = useFit(ref, out?.lines ?? [])
+  useEffect(() => { if (ref.current) ref.current.scrollTop = ref.current.scrollHeight }, [out?.lines?.length, size])
   return (
-    <div class="term selectable" ref={ref}>
+    <div class="term selectable" ref={ref} style={{ fontSize: `${size}px` }}>
       {!out && <span class="term-empty">{empty}</span>}
       {out?.error && <span class="err">{out.error}</span>}
       {(out?.lines ?? []).map((l, i) => <div key={i} class={lineClass(l)}>{l || ' '}</div>)}
@@ -221,14 +238,30 @@ function Term({ out, empty }: { out: PaneOutput | null; empty: string }) {
 }
 
 function Live({ focus }: { focus: PaneRef | null }) {
-  const out = usePane(focus, 60)
   return (
     <aside class="live" aria-label="Live pane">
       <span class="live-label">{focus ? `Live · ${focus.agent} / ${focus.session}` : 'Live'}</span>
-      <Term out={out} empty="Nothing live yet. Whatever Shalom sends shows here." />
+      {focus ? <LiveSession key={`${focus.target}/${focus.namespace}/${focus.agent}/${focus.session}`} pane={focus} />
+        : <Term out={null} empty="Nothing live yet. Whatever Shalom sends shows here." />}
       <span class="live-note">Whatever Shalom just sent shows here, live. Ask for any pane (“show me builder's test output”) and Shalom brings it here.</span>
     </aside>
   )
+}
+
+// The conversation, or the terminal for a session that keeps none.
+function LiveSession({ pane }: { pane: PaneRef }) {
+  const talk = useConversation(pane)
+  if (talk && !talk.error && !talk.available) return <LiveTerm pane={pane} />
+  return (
+    <div class="live-chat">
+      <SessionChat talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
+        onAnswer={(yes) => { Backend.AnswerSession(pane, yes).catch((e) => console.warn(errText(e))) }} />
+    </div>
+  )
+}
+
+function LiveTerm({ pane }: { pane: PaneRef }) {
+  return <Term out={usePane(pane, 60)} empty="Connecting…" />
 }
 
 function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; agent?: AgentView; onAgent: () => void }) {
