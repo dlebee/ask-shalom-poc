@@ -319,6 +319,19 @@ func (c *client) Start(ctx context.Context, req session.StartRequest) (session.S
 	return s.Session, nil
 }
 
+func (c *client) Chat(ctx context.Context, name string) (session.Chat, error) {
+	if err := wait(ctx); err != nil {
+		return session.Chat{}, err
+	}
+	c.t.mu.Lock()
+	defer c.t.mu.Unlock()
+	_, s, err := c.sess(name)
+	if err != nil {
+		return session.Chat{}, err
+	}
+	return session.Chat{Available: true, Messages: Conversation(s.Screen)}, nil
+}
+
 func (c *client) Send(ctx context.Context, name, text string) error {
 	if err := wait(ctx); err != nil {
 		return err
@@ -420,3 +433,31 @@ func (c *client) Panes(ctx context.Context) ([]session.Pane, error) {
 }
 
 func (c *client) Close() error { return nil }
+
+// Conversation makes a conversation from the lines of a fake session's screen: "> " is you, "$ "
+// is a tool, the rest is the agent.
+func Conversation(lines []string) []session.Message {
+	out := []session.Message{}
+	for _, l := range lines {
+		m := session.Message{Role: session.RoleAgent, Text: l}
+		if t, ok := strings.CutPrefix(l, "> "); ok {
+			m = session.Message{Role: session.RoleYou, Text: t}
+		} else if t, ok := strings.CutPrefix(l, "$ "); ok {
+			m = session.Message{Role: session.RoleTool, Text: "Execute: " + t}
+		}
+		if n := len(out); n > 0 && m.Role == session.RoleAgent && out[n-1].Role == session.RoleAgent {
+			out[n-1].Text += "\n" + l
+			continue
+		}
+		out = append(out, m)
+	}
+	return Number(out)
+}
+
+// Number gives messages their ids, in order.
+func Number(ms []session.Message) []session.Message {
+	for i := range ms {
+		ms[i].ID = fmt.Sprintf("m%d", i+1)
+	}
+	return ms
+}

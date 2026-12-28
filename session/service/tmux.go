@@ -63,13 +63,14 @@ func (t Tmux) EnsureServer(ctx context.Context) error {
 
 type tmuxSession struct {
 	Name       string
+	ID         string // the program's session id; "" for sessions started before ids
 	Created    time.Time
 	Title      string
 	Dead       bool
 	DeadStatus int
 }
 
-const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}"
+const listFormat = "#{session_name}\t#{session_created}\t#{@ask_shalom}\t#{@ask_shalom_title}\t#{pane_dead}\t#{pane_dead_status}\t#{@ask_shalom_id}"
 
 // List returns the sessions this service started (marked @ask_shalom).
 func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
@@ -83,25 +84,26 @@ func (t Tmux) List(ctx context.Context) ([]tmuxSession, error) {
 	var res []tmuxSession
 	for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) < 6 || f[2] != "1" {
+		if len(f) < 7 || f[2] != "1" {
 			continue
 		}
 		created, _ := strconv.ParseInt(f[1], 10, 64)
 		st, _ := strconv.Atoi(f[5])
-		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st})
+		res = append(res, tmuxSession{Name: f[0], Created: time.Unix(created, 0).UTC(), Title: f[3], Dead: f[4] == "1", DeadStatus: st, ID: f[6]})
 	}
 	return res, nil
 }
 
 // New starts a session running command (a shell string), in dir, with env.
-func (t Tmux) New(ctx context.Context, name, dir, title, command string, env map[string]string) error {
+func (t Tmux) New(ctx context.Context, name, id, dir, title, command string, env map[string]string) error {
 	args := []string{"new-session", "-d", "-s", name, "-x", "200", "-y", "50", "-c", dir}
 	for k, v := range env {
 		args = append(args, "-e", k+"="+v)
 	}
 	// remain-on-exit is set server-wide (serverOptions), so a finished program's pane stays readable.
 	args = append(args, command, ";", "set-option", "-t", "="+name+":", "@ask_shalom", "1",
-		";", "set-option", "-t", "="+name+":", "@ask_shalom_title", title)
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_title", title,
+		";", "set-option", "-t", "="+name+":", "@ask_shalom_id", id)
 	_, err := t.run(ctx, args...)
 	return err
 }

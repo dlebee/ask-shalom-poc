@@ -1,0 +1,50 @@
+package backend
+
+import (
+	"context"
+	"time"
+
+	"github.com/dlebee/ask-shalom-poc/session"
+)
+
+// Conversation is one session as a chat: what was said, what it's doing and what it asks.
+type Conversation struct {
+	Available bool              `json:"available"` // false: only its terminal can be shown
+	Messages  []session.Message `json:"messages"`
+	State     string            `json:"state"`
+	Ask       string            `json:"ask,omitempty"`
+	Error     string            `json:"error,omitempty"`
+}
+
+func (b *Backend) Conversation(p PaneRef) Conversation {
+	out := Conversation{Messages: []session.Message{}}
+	sc, err := b.sessions(p)
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	defer sc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	// The state first: read after the chat, "done" could come with its last words still missing.
+	ss, err := sc.List(ctx)
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	for _, s := range ss {
+		if s.Name == p.Session {
+			out.State, out.Ask = s.State, s.Ask
+		}
+	}
+	c, err := sc.Chat(ctx, p.Session)
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	out.Available = c.Available
+	if c.Messages != nil {
+		out.Messages = c.Messages
+	}
+	return out
+}

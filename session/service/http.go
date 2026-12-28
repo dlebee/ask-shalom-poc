@@ -47,6 +47,10 @@ func (s *Service) Handler() http.Handler {
 		out, err := s.Output(r.Context(), r.PathValue("name"), n)
 		reply(w, out, err)
 	})
+	mux.HandleFunc("GET "+session.RouteChat, func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.Chat(r.Context(), r.PathValue("name"))
+		reply(w, c, err)
+	})
 	mux.HandleFunc("POST "+session.RouteAnswer, func(w http.ResponseWriter, r *http.Request) {
 		var req session.AnswerRequest
 		if !decode(w, r, &req) {

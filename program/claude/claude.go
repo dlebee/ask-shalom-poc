@@ -54,8 +54,8 @@ func (Program) Install() []string {
 	}
 }
 
-func (Program) SessionCommand(spec v1.ProgramSpec, name, prompt string) []string {
-	cmd := []string{"claude", "--name", name}
+func (Program) SessionCommand(spec v1.ProgramSpec, name, id, prompt string) []string {
+	cmd := []string{"claude", "--name", name, "--session-id", id}
 	if o := spec.Claude; o != nil {
 		if o.Model != "" {
 			cmd = append(cmd, "--model", o.Model)

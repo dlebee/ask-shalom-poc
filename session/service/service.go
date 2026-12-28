@@ -41,6 +41,7 @@ type Service struct {
 
 	mu     sync.Mutex
 	track  map[string]*tracked
+	chats  map[string]*chatCache
 	panes  []session.Pane
 	login  string
 	loginT time.Time
@@ -73,7 +74,7 @@ func New(cfg Config) (*Service, error) {
 	if cfg.Panes == nil {
 		cfg.Panes = &Served{}
 	}
-	return &Service{cfg: cfg, track: map[string]*tracked{}, login: "unknown"}, nil
+	return &Service{cfg: cfg, track: map[string]*tracked{}, chats: map[string]*chatCache{}, login: "unknown"}, nil
 }
 
 var nameRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
@@ -107,8 +108,8 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 	if _, err := s.Get(ctx, req.Name); err == nil {
 		return session.Session{}, ErrExists
 	}
-	spec := s.cfg.Spec.Program
-	cmd := s.cfg.Program.SessionCommand(spec, req.Name, req.Prompt)
+	spec, id := s.cfg.Spec.Program, newID()
+	cmd := s.cfg.Program.SessionCommand(spec, req.Name, id, req.Prompt)
 	var keys, remote string
 	if s.cfg.Spec.RemoteControl {
 		newCmd, k, err := s.cfg.Program.RemoteControl(spec, req.Name, cmd)
@@ -127,7 +128,7 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 		title = req.Name
 	}
 	env := map[string]string{"SHALOM_SESSION": req.Name}
-	if err := s.cfg.Tmux.New(ctx, req.Name, s.cfg.Workdir, title, Quote(cmd), env); err != nil {
+	if err := s.cfg.Tmux.New(ctx, req.Name, id, s.cfg.Workdir, title, Quote(cmd), env); err != nil {
 		return session.Session{}, err
 	}
 	s.mu.Lock()
@@ -288,6 +289,7 @@ func (s *Service) Stop(ctx context.Context, name string) error {
 	}
 	s.mu.Lock()
 	delete(s.track, name)
+	delete(s.chats, name)
 	s.mu.Unlock()
 	return nil
 }

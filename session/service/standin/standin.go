@@ -9,6 +9,7 @@ import (
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/program"
+	"github.com/dlebee/ask-shalom-poc/session"
 )
 
 type Program struct{}
@@ -32,9 +33,12 @@ func (Program) Validate(v1.ProgramSpec) error { return nil }
 func (Program) Image(v1.ProgramSpec) string   { return "" }
 func (Program) Install() []string             { return nil }
 func (Program) LoginCheck() []string          { return []string{"true"} }
-func (Program) SessionCommand(_ v1.ProgramSpec, name, prompt string) []string {
+func (Program) SessionCommand(_ v1.ProgramSpec, name, _, prompt string) []string {
 	return []string{"bash", "-c", script, name, prompt}
 }
+
+func (Program) Transcript(string) []string               { return nil }
+func (Program) ParseTranscript(string) []session.Message { return nil }
 
 func (Program) RemoteControl(v1.ProgramSpec, string, []string) ([]string, string, error) {
 	return nil, "", errors.New("not supported by the stand-in")

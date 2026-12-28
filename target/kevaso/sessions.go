@@ -64,6 +64,11 @@ func (s *sessions) Output(ctx context.Context, name string, lines int) (session.
 	return out, kevasoctl.GetJSON(ctx, s.hc, path, &out)
 }
 
+func (s *sessions) Chat(ctx context.Context, name string) (session.Chat, error) {
+	var out session.Chat
+	return out, kevasoctl.GetJSON(ctx, s.hc, p(session.RouteChat, name), &out)
+}
+
 func (s *sessions) Answer(ctx context.Context, name string, approve bool) error {
 	return kevasoctl.DoJSON(ctx, s.hc, http.MethodPost, p(session.RouteAnswer, name), session.AnswerRequest{Approve: approve}, nil)
 }
