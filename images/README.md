@@ -71,6 +71,7 @@ stand-in program (a shell loop) to see every state without a signed-in CLI.
 | Variable | Meaning | Default |
 |---|---|---|
 | `ASK_SHALOM_AGENT` / `ASK_SHALOM_AGENT_FILE` | the Agent spec (`api/v1` AgentSpec) as JSON, inline or in a file | — |
+| `ASK_SHALOM_AGENT_NAME` | the agent's own name, told to its program | — |
 | `ASK_SHALOM_PROGRAM` | program kind when no spec is given (`claude`, `grok`, `standin`) | set by the agent images |
 | `ASK_SHALOM_MODE` | `kevaso`, `sidecar` or `local` | `local` |
 | `ASK_SHALOM_LISTEN` | listen address | `127.0.0.1:7717` |

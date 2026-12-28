@@ -202,6 +202,9 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		from := min(max(0, len(audio)-1), preroll*frameLen/2)
 		said := audio[from:max(from, voiced)]
 		sound, doubt := v.me.his(me, said)
+		if m := v.me.learned(); m != nil { // it may know him better now
+			me = m
+		}
 		text := ""
 		if sound != nil && &sound[0] == &said[0] {
 			text = words()
@@ -244,7 +247,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		}
 		if me != nil && !told && voiced >= Rate && voiced-tried >= tellEvery {
 			tried = voiced
-			if v.me.like(me, audio[:voiced]) >= likeSoFar {
+			if v.me.like(me, audio[:voiced]) >= likeHim {
 				tell()
 			}
 		}

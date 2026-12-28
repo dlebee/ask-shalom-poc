@@ -17,15 +17,16 @@ import (
 // Listening to one person (experiment E025). A small model turns speech into 192 numbers that say
 // whose voice it is; a second one pulls that voice out of a mix. Both run on this Mac.
 
-// A sentence is likeSure his without more ado, and his at likeHim, also after pulling his voice out.
-// A short one says less about who it is: from likeShort on it passes, but in doubt.
+// How alike is alike enough. Taught close to the microphone and heard later across a room, he is 0.4 to
+// himself, seldom under 0.28; a woman or a child stays under 0.22 (TestLaterVoice). Some men reach 0.4.
 const (
-	likeSure  = 0.60
-	likeHim   = 0.50
-	likeShort = 0.40
-	shortLen  = Rate * 12 / 10
-	// While he is still talking: enough to show his words and stop an answer.
-	likeSoFar = 0.45
+	likeHim  = 0.28
+	likeSure = 0.42 // below this a sentence is in doubt: it passes, but approves nothing by itself
+	likeMore = 0.50 // from here on it also teaches how he sounds now
+	likeSame = 0.50 // the parts of the lesson, to each other
+	shortLen = Rate * 12 / 10
+	moreLen  = 2 * Rate
+	mostMore = 6
 
 	learnLen = 20 * Rate
 	pullLen  = 8 * Rate // what the second model takes at a time
@@ -36,6 +37,8 @@ type voicePrint struct {
 	Match []float32 `json:"match"`
 	Pull  []float32 `json:"pull"`
 	Made  time.Time `json:"made"`
+	// More is how he sounded since, in sentences that were clearly his by Match: another room, another mood.
+	More [][]float32 `json:"more,omitempty"`
 }
 
 // person knows the owner's voice.
@@ -155,7 +158,33 @@ func (p *person) like(v *voicePrint, x []float32) float64 {
 	if err != nil {
 		return -1
 	}
-	return dot(v.Match, e)
+	return v.like(e)
+}
+
+func (v *voicePrint) like(e []float32) float64 {
+	l := dot(v.Match, e)
+	for _, m := range v.More {
+		l = max(l, dot(m, e))
+	}
+	return l
+}
+
+// more learns from a sentence that is his beyond doubt. Only the lesson decides that, never what was
+// learned since: so it can't wander off to somebody else.
+func (p *person) more(v *voicePrint, x []float32) {
+	if len(x) < moreLen {
+		return
+	}
+	e, err := p.embed(x)
+	if err != nil || dot(v.Match, e) < likeMore || v.like(e) > 0.8 {
+		return // not sure enough, or nothing new
+	}
+	n := *v
+	n.More = append(slices.Clone(v.More), e)
+	if len(n.More) > mostMore {
+		n.More = n.More[1:]
+	}
+	_ = p.save(&n)
 }
 
 // describe is the second model's own way to know a voice.
@@ -227,8 +256,8 @@ func (p *person) pull(v *voicePrint, x []float32) ([]float32, error) {
 const (
 	pieceLen  = Rate * 12 / 10
 	pieceStep = Rate * 4 / 10
-	likePiece = 0.30 // a piece below this has somebody else in it
-	likeKeep  = 0.35 // and once his voice is pulled out, what is below this is not him
+	likePiece = 0.20 // a piece below this has somebody else in it
+	likeKeep  = 0.22 // and once his voice is pulled out, what is below this is not him
 )
 
 // pieces is how much each pieceStep of x sounds like the owner: the mean of the pieces that cover it.
@@ -276,13 +305,14 @@ func (p *person) pieces(v *voicePrint, x []float32) []float64 {
 func (p *person) his(v *voicePrint, x []float32) (sound []float32, doubt bool) {
 	l := p.like(v, x)
 	if len(x) < shortLen {
-		if l >= likeShort {
-			return x, l < likeHim
+		if l >= likeHim {
+			return x, l < likeSure
 		}
 		return nil, false
 	}
-	if l >= likeSure && slices.Min(p.pieces(v, x)) >= likePiece {
-		return x, false
+	if l >= likeHim && slices.Min(p.pieces(v, x)) >= likePiece {
+		p.more(v, x)
+		return x, l < likeSure
 	}
 	// Somebody else is in there: pull his voice out, and silence what still isn't him.
 	y, err := p.pull(v, x)
@@ -298,10 +328,15 @@ func (p *person) his(v *voicePrint, x []float32) (sound []float32, doubt bool) {
 			kept = append(kept, piece...)
 		}
 	}
-	if len(kept) < Rate/2 || p.like(v, kept) < likeHim {
+	if len(kept) < Rate/2 {
 		return nil, false
 	}
-	return y, false
+	// What is pulled out for him always sounds a little like him: stricter, unless the whole did too.
+	k := p.like(v, kept)
+	if k < likeHim || k < likeSure && l < likeHim {
+		return nil, false
+	}
+	return y, k < likeSure
 }
 
 // learn listens until it has learnLen of speech.
@@ -354,7 +389,7 @@ func (p *person) learnFrom(heard []float32) error {
 			return err
 		}
 		for _, o := range parts {
-			if dot(o, e) < likeHim {
+			if dot(o, e) < likeSame {
 				return errors.New("I heard more than one voice, or too much noise. Try again when it's quiet")
 			}
 		}

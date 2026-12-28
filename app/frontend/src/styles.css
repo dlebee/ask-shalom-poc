@@ -379,3 +379,4 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 .pane-bar { flex: none; width: 90px; height: 6px; border-radius: 3px; background: var(--chip); overflow: hidden; }
 .pane-bar i { display: block; height: 100%; background: var(--dawn); }
 .pane > .pane-note { padding: 0 16px 8px; }
+.session-sub { flex-wrap: wrap; row-gap: 2px; }

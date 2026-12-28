@@ -136,6 +136,7 @@ func SiloFor(a v1.Agent, uid string, sha map[string]string, home bool) *kv1.Silo
 	specJSON, _ := json.Marshal(own)
 	env := "HOME=" + homeDir +
 		" ASK_SHALOM_MODE=kevaso" +
+		" " + program.AgentNameEnv + "=" + shq(a.Metadata.Name) +
 		" ASK_SHALOM_AGENT=" + shq(string(specJSON)) +
 		" ASK_SHALOM_LISTEN=127.0.0.1:" + itoa(session.Port) +
 		" ASK_SHALOM_TMUX_SOCKET=/run/ask-shalom/tmux.sock" +

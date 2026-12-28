@@ -54,7 +54,7 @@ func NewWorld(seed bool) *World {
 	add := func(platform, name string, installed bool, ctrl, msg string, hosts ...string) *cluster {
 		c := &cluster{platform: platform, name: name, installed: installed, controller: ctrl, message: msg, agents: map[string]*agent{}}
 		for i, h := range hosts {
-			host := target.Host{Name: h}
+			host := target.Host{Name: h, CPUs: 7, MemoryGiB: 30}
 			if i == 1 {
 				host.Labels = map[string]string{"gpu": "true"}
 			}
@@ -78,6 +78,8 @@ func NewWorld(seed bool) *World {
 			{Role: "tool", Text: "Grep: redirect_to"}, {Role: "tool", Text: "Read: internal/auth/session.go"}, {Role: "tool", Text: "Execute: go test ./internal/auth/ -run Redirect"},
 			{Role: "agent", Text: "Found it. `Redirect` runs **before** the new session is saved:\n\n1. The reset signs you out\n2. The redirect checks the *old* session\n3. It sends you back to `/login`\n\n```go\nif err := store.Save(ctx, s); err != nil {\n\treturn err\n}\nhttp.Redirect(w, r, next, http.StatusSeeOther)\n```\n\n## What changes\n\n- `session.go`: save first, then redirect\n- `session_test.go`: a test for the reset path\n\nSee https://go.dev/doc/ for the handler rules."},
 		}
+		far := 60
+		b.sessions["fix-login"].Note, b.sessions["fix-login"].Progress = "Tests pass, now the reset path", &far
 		b.addSession("docs", "Write the setup docs", "idle", nil, "", "", 1)
 		b.sessions["docs"].lines = []string{"✓ Drafted docs/setup.md (3 sections). The report is at `/home/agent/work/setup-report.html`.", "Waiting for your next message."}
 		r := w.seedAgent(personal, "kevaso", "reviewer", "grok", "personal-w2")

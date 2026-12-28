@@ -164,7 +164,7 @@ func agentContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Env = []corev1.EnvVar{{Name: "ASK_SHALOM_TMUX_SOCKET", Value: tmuxSocket}, {Name: "ASK_SHALOM_AGENT", Value: string(own)}}
+		c.Env = []corev1.EnvVar{{Name: "ASK_SHALOM_TMUX_SOCKET", Value: tmuxSocket}, {Name: "ASK_SHALOM_AGENT", Value: string(own)}, {Name: program.AgentNameEnv, Value: a.Name}}
 		return c, nil
 	}
 	c.Image = img.Placeholder
@@ -192,6 +192,7 @@ func sidecarContainerFor(a *k8sapi.Agent, img Images) (corev1.Container, error) 
 		Env: []corev1.EnvVar{
 			{Name: "ASK_SHALOM_MODE", Value: "sidecar"},
 			{Name: "ASK_SHALOM_AGENT", Value: string(spec)},
+			{Name: program.AgentNameEnv, Value: a.Name},
 			{Name: "ASK_SHALOM_LISTEN", Value: fmt.Sprintf("127.0.0.1:%d", session.Port)},
 			{Name: "ASK_SHALOM_STATUS_LISTEN", Value: fmt.Sprintf("0.0.0.0:%d", session.StatusPort)},
 			{Name: "ASK_SHALOM_TMUX_SOCKET", Value: tmuxSocket},

@@ -214,7 +214,7 @@ func (w *whisper) transcribe(ctx context.Context, audio []float32) (string, erro
 func (w *whisper) prompt() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	p := "Hey Shalom, ask the agent to run the tests. Check the kubeconfig and the endpoint."
+	p := "Hey Shalom, show me the pane. Open the other pane, and put both panes side by side. Which session is in that silo? Ask the agent on Kevaso to run the tests, and Grok to open a pull request. Check the kubeconfig and the endpoint."
 	if len(w.hints) > 0 {
 		p += " We work with " + strings.Join(w.hints, ", ") + "."
 	}

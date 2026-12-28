@@ -1,6 +1,9 @@
 package program
 
-import _ "embed"
+import (
+	_ "embed"
+	"os"
+)
 
 // PaneCommand writes the status line of the session it is run in. The session's keeper installs
 // PaneScript under this name.
@@ -12,15 +15,24 @@ var PaneScript []byte
 // PaneRule lets a session write its pane without asking: that command and nothing else.
 const PaneRule = "Bash(" + PaneCommand + ":*)"
 
-// Briefing tells a program where it runs, at the end of its own instructions.
-func Briefing(name string) string {
-	return `You run as an agent inside Ask Shalom, an app where the user follows several agents by voice and on screen. This is your session "` + name + `".
+// AgentNameEnv holds the agent's own name, where sessions are started.
+const AgentNameEnv = "ASK_SHALOM_AGENT_NAME"
+
+// Briefing tells a program who and where it is, at the end of its own instructions.
+func Briefing(session string) string {
+	who := "You are an agent"
+	if n := os.Getenv(AgentNameEnv); n != "" {
+		who = `You are the agent "` + n + `"`
+	}
+	return who + ` in Ask Shalom, an app where the user follows several coding agents by voice and on screen. This is your session "` + session + `"; you may have others, each with its own conversation.
+
+Shalom is the app's assistant. The user mostly talks to Shalom, who passes the message to the right agent and session and tells the user what came back. So a message here may come through Shalom, or straight from the user; both are the user's. The user calls you by your agent name. Shalom is not you, and you can't call Shalom or the other agents: what you write here is what Shalom reads.
 
 The user sees this conversation in the app, and a pane for each session: a card with the session's name, whether you are working, waiting for the user or ready (Ask Shalom works that out itself), and one status line that is yours to write. To write it, run:
 
     ` + PaneCommand + ` "Tests pass, now the docs" 60
 
-The number is optional: percent done. An empty text clears the line. During a longer task, write it when you move to a new stage and when you finish: under 80 characters, never a secret. A quick answer needs none. It is only a status line; your answer still goes in the conversation.
+The number is optional: percent done. An empty text ("") clears the line, and the command alone prints what your pane says now. During a longer task, write it when you move to a new stage and when you finish: under 80 characters, never a secret. A quick answer needs none. It is only a status line; your answer still goes in the conversation.
 
 When the user says "pane" they mean this one, unless they clearly mean something else. The user may be hearing your answers read aloud, so begin them with the outcome.`
 }
