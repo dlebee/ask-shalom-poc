@@ -86,6 +86,17 @@ export function Models(): $CancellablePromise<$models.ModelChoice[] | null> {
     return $Call.ByID(1950421510);
 }
 
+export function OpenFile(p: $models.PaneRef, path: string): $CancellablePromise<$models.FileView> {
+    return $Call.ByID(2299894866, p, path);
+}
+
+/**
+ * OpenFileOutside puts a copy in the app's cache and opens it in the browser.
+ */
+export function OpenFileOutside(p: $models.PaneRef, path: string): $CancellablePromise<void> {
+    return $Call.ByID(2660365253, p, path);
+}
+
 export function Output(p: $models.PaneRef, lines: number): $CancellablePromise<$models.PaneOutput> {
     return $Call.ByID(1638188713, p, lines);
 }
@@ -122,6 +133,13 @@ export function ReadAnswer(p: $models.PaneRef): $CancellablePromise<void> {
 
 export function RemoveTarget(name: string): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2717290269, name);
+}
+
+/**
+ * SaveFile asks where to save a copy; "" when cancelled.
+ */
+export function SaveFile(p: $models.PaneRef, path: string): $CancellablePromise<string> {
+    return $Call.ByID(1143231271, p, path);
 }
 
 /**

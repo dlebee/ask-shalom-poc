@@ -15,6 +15,7 @@ import (
 	"time"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/files"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
@@ -41,6 +42,8 @@ type ShowPane func(targetName string, agent target.AgentRef, pane session.Pane)
 type Set struct {
 	refs   []target.Ref
 	OnShow ShowPane
+	// OnFile opens one of a session's files on the user's screen; nil where there is no screen.
+	OnFile func(tgt string, a target.AgentRef, sessionName, path string)
 	// Open opens a target from its ref; nil is target.Open (the registered platforms).
 	Open target.Opener
 
@@ -325,6 +328,9 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "show_pane", Description: "Bring one session's pane forward on the user's screen.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Terminal: true, Call: s.showPane},
+		{Tool: shalom.Tool{Name: "show_file", Description: "Open a file an agent made (a report, page, picture or document) on the user's screen. Use it for 'show me the report'.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "file": prop("string", "Its name or part of it; empty for the newest report."), "target": targetP}, "agent", "session")},
+			Terminal: true, Call: s.showFile},
 		{Tool: shalom.Tool{Name: "send_to_session", Description: "Send the user's words to one session of one agent, as typed input. Pass the user's request through as they said it; do not do the work yourself.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "text": prop("string", "The words to send, as the user said them."), "target": targetP}, "agent", "session", "text")},
 			Terminal: true, Call: s.sendToSession},
@@ -659,6 +665,26 @@ func (s *Set) showPane(ctx context.Context, args map[string]any) (string, error)
 			}
 		}
 		return "", fmt.Errorf("agent %s has no session %q", agentName(e), name)
+	})
+}
+
+func (s *Set) showFile(ctx context.Context, args map[string]any) (string, error) {
+	name := str(args, "session")
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		t, err := c.Chat(ctx, name)
+		if err != nil {
+			return "", err
+		}
+		f, ok := files.Pick(files.Find(t.Messages), str(args, "file"))
+		if !ok {
+			return "", fmt.Errorf("%s/%s hasn't made a file to show", agentName(e), name)
+		}
+		m := e.Agent.Metadata
+		if s.OnFile != nil {
+			s.OnFile(e.Target, target.AgentRef{Namespace: m.Namespace, Name: m.Name}, name, f.Path)
+			return "Here is " + f.Name + ".", nil
+		}
+		return fmt.Sprintf("%s is at %s in %s.", f.Name, f.Path, agentName(e)), nil
 	})
 }
 

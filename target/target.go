@@ -54,6 +54,10 @@ type Target interface {
 	// the platform hands it to the agent. key is program.LoginDelivery.Key.
 	SetLogin(ctx context.Context, ref AgentRef, key string, login []byte) error
 
+	// ReadFile copies one file out of the agent, up to limit bytes, with the platform's own exec (what
+	// kubectl cp and kvo cp use).
+	ReadFile(ctx context.Context, ref AgentRef, path string, limit int) ([]byte, error)
+
 	// Sessions reaches the agent's session service through the platform.
 	Sessions(ctx context.Context, ref AgentRef) (SessionClient, error)
 }

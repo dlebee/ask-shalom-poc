@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/files"
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
@@ -15,10 +16,12 @@ type Conversation struct {
 	State     string            `json:"state"`
 	Ask       string            `json:"ask,omitempty"`
 	Error     string            `json:"error,omitempty"`
+	// Files are the ones the session made or names (files.Find).
+	Files []files.File `json:"files"`
 }
 
 func (b *Backend) Conversation(p PaneRef) Conversation {
-	out := Conversation{Messages: []session.Message{}}
+	out := Conversation{Messages: []session.Message{}, Files: []files.File{}}
 	sc, err := b.sessions(p)
 	if err != nil {
 		out.Error = err.Error()
@@ -46,6 +49,7 @@ func (b *Backend) Conversation(p PaneRef) Conversation {
 	out.Available = c.Available
 	if c.Messages != nil {
 		out.Messages = c.Messages
+		out.Files = append(out.Files, files.Find(c.Messages)...)
 	}
 	return out
 }

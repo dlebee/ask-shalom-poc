@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as files$0 from "../../../files/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as session$0 from "../../../session/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -105,6 +108,11 @@ export interface Conversation {
     "state": string;
     "ask"?: string;
     "error"?: string;
+
+    /**
+     * Files are the ones the session made or names (files.Find).
+     */
+    "files": files$0.File[] | null;
 }
 
 export interface CreateAgentRequest {
@@ -122,6 +130,55 @@ export interface CreateAgentRequest {
      * key=value
      */
     "label"?: string;
+}
+
+/**
+ * FileAt says that Shalom wants a file shown.
+ */
+export interface FileAt {
+    "target": string;
+    "namespace": string;
+    "agent": string;
+    "session": string;
+    "path": string;
+}
+
+/**
+ * FileView is one of an agent's files, ready to show.
+ */
+export interface FileView {
+    /**
+     * Path is as the agent has it: absolute, under ~, or relative to its work folder.
+     */
+    "path": string;
+    "name": string;
+
+    /**
+     * page, image, pdf, doc, data, code
+     */
+    "kind": string;
+
+    /**
+     * Listed: worth showing as one of the session's files. The others are only clickable where named.
+     */
+    "listed": boolean;
+    "size": number;
+
+    /**
+     * Text for pages, documents, data and code; Data (a data: address) for pictures.
+     */
+    "text"?: string;
+    "data"?: string;
+
+    /**
+     * Web: the page loads things from the internet or from files next to it, which the app keeps out.
+     */
+    "web"?: boolean;
+
+    /**
+     * Browser: it can also be opened outside the app.
+     */
+    "browser"?: boolean;
 }
 
 export interface ModelChoice {

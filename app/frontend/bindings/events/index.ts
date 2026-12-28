@@ -24,6 +24,11 @@ export const Chat = "chat";
 export const Context = "context";
 
 /**
+ * Name of the custom event "file".
+ */
+export const File = "file";
+
+/**
  * Name of the custom event "focus".
  */
 export const Focus = "focus";

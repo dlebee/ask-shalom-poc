@@ -2,8 +2,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { Backend } from '../api'
-import type { Conversation, Message, PaneRef } from '../api'
+import type { Conversation, File, Message, PaneRef } from '../api'
 import { Markdown } from '../markdown'
+import { FileCard } from './Files'
 import { errText } from './common'
 
 export function useConversation(p: PaneRef): Conversation | null {
@@ -13,7 +14,7 @@ export function useConversation(p: PaneRef): Conversation | null {
     let timer = 0
     const tick = async () => {
       let c: Conversation | null = null
-      try { c = await Backend.Conversation(p) } catch (e) { c = { available: false, messages: [], state: '', error: errText(e) } }
+      try { c = await Backend.Conversation(p) } catch (e) { c = { available: false, messages: [], files: [], state: '', error: errText(e) } }
       if (!alive) return
       // A failed read keeps what was there and says so.
       setTalk((old) => (c!.error && old ? { ...old, error: c!.error } : c))
@@ -64,7 +65,7 @@ export function SessionChat({ talk, agent, sent, onSeen, onAnswer }: {
       {!talk && <span class="muted">Reading the conversation…</span>}
       {talk && msgs.length === 0 && sent.length === 0 && !talk.error && talk.state !== 'needs-you' &&
         <span class="muted">Nothing said yet. Send {agent} its first message.</span>}
-      {rows(msgs)}
+      {rows(msgs, talk?.files ?? [])}
       {sent.map((t, i) => <div key={`s${i}`} class="bubble-me sending">{t}</div>)}
       {talk?.state === 'running' && <span class="working">Working…</span>}
       {talk?.state === 'needs-you' && !talk.ask?.startsWith('sign in:') && (
@@ -82,7 +83,19 @@ export function SessionChat({ talk, agent, sent, onSeen, onAnswer }: {
   )
 }
 
-function rows(msgs: Message[]): ComponentChildren[] {
+// The files to look at that a message names; the newest message that names one has its card.
+function cards(msgs: Message[], files: File[]): Map<string, File[]> {
+  const at = new Map<string, File[]>()
+  for (const f of files) {
+    if (!f.listed) continue
+    const m = [...msgs].reverse().find((x) => x.role === 'agent' && (x.text.includes(f.path) || x.text.includes(f.name)))
+    if (m) at.set(m.id, [...(at.get(m.id) ?? []), f])
+  }
+  return at
+}
+
+function rows(msgs: Message[], files: File[]): ComponentChildren[] {
+  const show = cards(msgs, files)
   const out: ComponentChildren[] = []
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i]
@@ -91,7 +104,10 @@ function rows(msgs: Message[]): ComponentChildren[] {
       while (msgs[i + 1]?.role === 'tool') i++
       out.push(<Tools key={msgs[from].id} used={msgs.slice(from, i + 1)} />)
     } else if (m.role === 'you') out.push(<div key={m.id} class="bubble-me">{m.text}</div>)
-    else out.push(<Markdown key={m.id} text={m.text} />)
+    else {
+      out.push(<Markdown key={m.id} text={m.text} />)
+      for (const f of (show.get(m.id) ?? []).slice(0, 4)) out.push(<FileCard key={`${m.id}-${f.path}`} file={f} />)
+    }
   }
   return out
 }

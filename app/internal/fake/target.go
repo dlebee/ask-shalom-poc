@@ -79,7 +79,7 @@ func NewWorld(seed bool) *World {
 			{Role: "agent", Text: "Found it. `Redirect` runs **before** the new session is saved:\n\n1. The reset signs you out\n2. The redirect checks the *old* session\n3. It sends you back to `/login`\n\n```go\nif err := store.Save(ctx, s); err != nil {\n\treturn err\n}\nhttp.Redirect(w, r, next, http.StatusSeeOther)\n```\n\n## What changes\n\n- `session.go`: save first, then redirect\n- `session_test.go`: a test for the reset path\n\nSee https://go.dev/doc/ for the handler rules."},
 		}
 		b.addSession("docs", "Write the setup docs", "idle", nil, "", "", 1)
-		b.sessions["docs"].lines = []string{"✓ Drafted docs/setup.md (3 sections).", "Waiting for your next message."}
+		b.sessions["docs"].lines = []string{"✓ Drafted docs/setup.md (3 sections). The report is at `/home/agent/work/setup-report.html`.", "Waiting for your next message."}
 		r := w.seedAgent(personal, "kevaso", "reviewer", "grok", "personal-w2")
 		r.addSession("pr-12", "Review PR #12", "needs-you", nil, "", "", 1)
 		r.sessions["pr-12"].Ask = "Merge PR #12? The checks passed."
@@ -304,6 +304,22 @@ func (t *tgt) CreateAgent(_ context.Context, in v1.Agent) (v1.Agent, error) {
 	t.c.agents[key] = a
 	return a.view(), nil
 }
+
+// ReadFile has one report, for every path that ends in .html.
+func (t *tgt) ReadFile(_ context.Context, _ target.AgentRef, path string, _ int) ([]byte, error) {
+	if !strings.HasSuffix(path, ".html") {
+		return nil, target.ErrNoFile
+	}
+	return []byte(demoReport), nil
+}
+
+const demoReport = `<!doctype html><title>Setup report</title><style>body{font:16px system-ui;margin:32px;color:#1B2A41;background:#fff}button{padding:6px 14px}</style>
+<h1>Setup docs</h1><p>Three sections drafted.</p><button onclick="this.textContent='It works: '+tests()">Check</button>
+<p><a href="#end">Jump</a> <a href="https://example.com/x">Outside</a> <button onclick="location='https://example.com/leak?x=1'">Leave</button></p><div style="height:1200px"></div><p id="end">The end</p>
+<script>
+function tests(){let r=[];try{parent.document;r.push('REACHED APP')}catch(e){r.push('app sealed')}return r.join(', ')}
+fetch('/wails/runtime',{method:'POST'}).then(()=>document.title='REACHED',()=>{document.body.append('network sealed')})
+</script>`
 
 func (t *tgt) SetLogin(_ context.Context, ref target.AgentRef, _ string, _ []byte) error {
 	t.w.mu.Lock()

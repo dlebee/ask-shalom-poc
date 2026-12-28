@@ -1,8 +1,10 @@
 package kevaso
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -35,6 +37,23 @@ func (t *Target) agentSilo(ctx context.Context, ref target.AgentRef) (*kv1.Silo,
 		return &s, nil
 	}
 	return nil, fmt.Errorf("agent %s/%s has no silo yet", ref.Namespace, ref.Name)
+}
+
+// ReadFile runs a small read command in the agent's silo.
+func (t *Target) ReadFile(ctx context.Context, ref target.AgentRef, path string, limit int) ([]byte, error) {
+	silo, err := t.agentSilo(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	code, err := t.c.Exec(ctx, silo.Namespace, silo.Name, append([]string{"env", "HOME=/root"}, target.ReadCommand(path, limit)...), nil, &out, io.Discard)
+	if err != nil {
+		return nil, err
+	}
+	if err := target.ReadError(code); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 type sessions struct{ hc *http.Client }

@@ -27,6 +27,7 @@ const (
 	EventFocus      = "focus"      // PaneRef, the live pane changed session
 	EventTranscript = "transcript" // Transcript
 	EventSignIn     = "sign-in"    // SignInState
+	EventFile       = "file"       // FileAt, when Shalom shows a file
 	EventContext    = "context"    // session.Context, of Shalom's own model
 	EventVoice      = "voice"      // VoiceState
 	EventVoiceSetup = "voiceSetup" // VoiceSetup, while its model downloads
@@ -40,6 +41,7 @@ func init() {
 	application.RegisterEvent[Transcript](EventTranscript)
 	application.RegisterEvent[SignInState](EventSignIn)
 	application.RegisterEvent[session.Context](EventContext)
+	application.RegisterEvent[FileAt](EventFile)
 	application.RegisterEvent[VoiceState](EventVoice)
 	application.RegisterEvent[VoiceSetup](EventVoiceSetup)
 	application.RegisterEvent[string](EventSpeaking)

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
-import type { AgentView, AppInfo, ChatEntry, PaneOutput, PaneRef } from '../api'
+import type { AgentView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, Logo, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
 import { Avatar, ContextMeter, ModeBadge, StateText, errText, stateLabel } from './common'
 import { Composer } from './Composer'
+import { Divider, useSize } from './Divider'
+import { FileList, FileViewer, Files } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
 
 type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onNewAgent: () => void }
@@ -18,6 +20,7 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
   const [selected, setSelected] = useState<PaneRef | null>(null) // null = Shalom; no session = the agent's overview
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
+  const [file, setFile] = useState<FileAt | null>(null) // the one open in the pane next to Shalom
 
   const merge = (entries: ChatEntry[] | null | undefined) =>
     entries && setChat((c) => {
@@ -32,9 +35,13 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
     const offs = [
       on<ChatEntry>(EV.Chat, (e) => merge([e])),
       on<PaneRef>(EV.Focus, setFocus),
+      on<FileAt>(EV.File, (f) => { setFile(f); setSelected(null) }),
     ]
     return () => offs.forEach((f) => f())
   }, [])
+
+  const side = useSize('menu', 184, 120, 420) // px
+  const half = useSize('shalom', 50, 25, 75) // Shalom's share of the rest, in %
 
   const open = selected && !selected.session
     ? agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)
@@ -46,8 +53,9 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
         <div class="topbar-left"><Brand /><ModeBadge mode={info.mode} /></div>
         <button class="link-btn" onClick={onSettings}><SlidersIcon />Settings</button>
       </header>
-      <div class="main">
+      <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
         <Sidebar agents={agents} selected={selected} onSelect={setSelected} onNewAgent={onNewAgent} />
+        <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
         {open ? (
           <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} info={info} agent={open} onOpen={setSelected} />
         ) : selected && !selected.session ? (
@@ -57,7 +65,8 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
         ) : (
           <>
             <ShalomChat info={info} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
-            <Live agents={agents} focus={focus} onOpen={setSelected} />
+            <Divider label="Shalom and agent width" of={half} step={3} at={(x, row) => ((x - row.left - side.size) / (row.width - side.size)) * 100} />
+            <Live agents={agents} focus={focus} file={file} onFile={setFile} onOpen={setSelected} />
           </>
         )}
       </div>
@@ -146,7 +155,7 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
   )
 
   return (
-    <section class="middle" aria-label="Talking to Shalom">
+    <section class="middle beside" aria-label="Talking to Shalom">
       <div class="middle-head">
         <h1>Shalom</h1>
         <span class="head-sub">Say or type anything. Shalom sends it to the right agent and tells you what came back. <ContextMeter context={context} /></span>
@@ -241,7 +250,9 @@ const refKey = (p: PaneRef) => `${p.target}/${p.namespace}/${p.agent}/${p.sessio
 
 // The other half: the session being worked in. That is the one you picked here or Shalom last used,
 // else the one that needs you, is running, or was started last. The tabs switch between them all.
-function Live({ agents, focus, onOpen }: { agents: AgentView[]; focus: PaneRef | null; onOpen: (p: PaneRef) => void }) {
+function Live({ agents, focus, file, onFile, onOpen }: {
+  agents: AgentView[]; focus: PaneRef | null; file: FileAt | null; onFile: (f: FileAt | null) => void; onOpen: (p: PaneRef) => void
+}) {
   const all = agents.flatMap((a) => (a.sessions ?? []).map((s) => ({ s, p: { target: a.target, namespace: a.namespace, agent: a.name, session: s.name } as PaneRef })))
   const at = (state: string) => all.find((x) => x.s.state === state)
   const now = (focus && all.find((x) => same(x.p, focus))) || at('needs-you') || at('running') || all[all.length - 1]
@@ -256,27 +267,34 @@ function Live({ agents, focus, onOpen }: { agents: AgentView[]; focus: PaneRef |
           ))}
         </div>
       )}
-      {now ? <LiveSession key={refKey(now.p)} pane={now.p} onOpen={() => onOpen(now.p)} />
+      {now ? <LiveSession key={refKey(now.p)} pane={now.p} file={file && same(file, now.p) ? file.path : ''} onFile={(path) => onFile(path ? { ...now.p, path } : null)} onOpen={() => onOpen(now.p)} />
         : <div class="pane pane-empty"><span class="muted">No agent is working yet. Ask Shalom to start something, and you'll see it here.</span></div>}
     </aside>
   )
 }
 
 // The conversation, or the terminal for a session that keeps none.
-function LiveSession({ pane, onOpen }: { pane: PaneRef; onOpen: () => void }) {
+function LiveSession({ pane, file, onFile, onOpen }: { pane: PaneRef; file: string; onFile: (path: string) => void; onOpen: () => void }) {
   const talk = useConversation(pane)
+  const [list, setList] = useState(false)
+  const made = (talk?.files ?? []).filter((f) => f.listed)
   return (
     <div class="pane">
-      <div class="pane-head">
+      {!file && <div class="pane-head">
         <h2>{pane.agent} · {pane.session}</h2>
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
         <ContextMeter context={talk?.context} />
+        {made.length > 0 && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
         <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
-      </div>
-      {talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
+      </div>}
+      <Files.Provider value={{ files: talk?.files ?? [], open: onFile }}>
+      {file ? <FileViewer key={file} pane={pane} path={file} onClose={() => onFile('')} />
+        : talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
+        : list ? <FileList files={made} />
         : <SessionChat talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
             onAnswer={(yes) => { Backend.AnswerSession(pane, yes).catch((e) => console.warn(errText(e))) }} />}
+      </Files.Provider>
     </div>
   )
 }
@@ -289,11 +307,13 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
-  const [choice, setChoice] = useState<'chat' | 'term' | null>(null)
+  const [choice, setChoice] = useState<'chat' | 'term' | 'files' | null>(null)
+  const [file, setFile] = useState('')
   const talk = useConversation(pane)
   // A session the program keeps no record of only has its terminal.
   const noChat = !!talk && !talk.error && !talk.available
   const view = noChat ? 'term' : choice ?? 'chat'
+  const made = (talk?.files ?? []).filter((f) => f.listed)
   const send = async (t: string) => {
     setError('')
     setText('')
@@ -317,14 +337,18 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
           <span class="head-sub">Straight to this session, without Shalom. <ContextMeter context={talk?.context} /></span>
         </div>
         <div class="seg" role="group" aria-label="View">
-          <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => setChoice('chat')}>Chat</button>
+          <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
+          {!noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
           <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>
         </div>
       </div>
       {agent && <SignInCard agent={agent} />}
-      {view === 'chat'
-        ? <SessionChat talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />
-        : <DirectTerm pane={pane} />}
+      <Files.Provider value={{ files: talk?.files ?? [], open: setFile }}>
+      {view === 'term' ? <DirectTerm pane={pane} />
+        : file ? <FileViewer key={file} pane={pane} path={file} onClose={() => setFile('')} />
+        : view === 'files' ? <FileList files={made} />
+        : <SessionChat talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />}
+      </Files.Provider>
       {error && <p class="form-error" role="alert">{error}</p>}
       <Composer info={info} to={pane} placeholder={`Message ${pane.agent} · ${pane.session}`} text={text} setText={setText} onSend={send} />
     </section>

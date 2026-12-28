@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,8 +17,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/httpstream"
 	clientset "k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/portforward"
+	"k8s.io/client-go/tools/remotecommand"
 	"k8s.io/client-go/transport/spdy"
+	"k8s.io/client-go/util/exec"
 
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
@@ -65,6 +69,37 @@ func (t *Target) Sessions(ctx context.Context, ref target.AgentRef) (target.Sess
 		http: &http.Client{Timeout: 30 * time.Second},
 		stop: stop,
 	}, nil
+}
+
+// ReadFile runs a small read command in the agent's container.
+func (t *Target) ReadFile(ctx context.Context, ref target.AgentRef, path string, limit int) ([]byte, error) {
+	cs, err := clientset.NewForConfig(t.config)
+	if err != nil {
+		return nil, err
+	}
+	u := cs.CoreV1().RESTClient().Post().Resource("pods").Namespace(ref.Namespace).Name(ref.Name+"-0").SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{Container: "agent", Command: target.ReadCommand(path, limit), Stdout: true, Stderr: true}, scheme.ParameterCodec).URL()
+	ws, err := remotecommand.NewWebSocketExecutor(t.config, http.MethodGet, u.String())
+	if err != nil {
+		return nil, err
+	}
+	sp, err := remotecommand.NewSPDYExecutor(t.config, http.MethodPost, u)
+	if err != nil {
+		return nil, err
+	}
+	ex, err := remotecommand.NewFallbackExecutor(ws, sp, func(err error) bool {
+		return httpstream.IsUpgradeFailure(err) || httpstream.IsHTTPSProxyError(err)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	err = ex.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: &out, Stderr: io.Discard})
+	var code exec.CodeExitError
+	if errors.As(err, &code) {
+		return nil, target.ReadError(code.Code)
+	}
+	return out.Bytes(), err
 }
 
 // podDialer dials the pod's portforward subresource over WebSocket, falling back to SPDY for API

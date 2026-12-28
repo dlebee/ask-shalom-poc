@@ -219,6 +219,10 @@ func (t *Target) CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) 
 	return a, nil
 }
 
+func (t *Target) ReadFile(context.Context, target.AgentRef, string, int) ([]byte, error) {
+	return nil, target.ErrNoFile
+}
+
 func (t *Target) SetLogin(context.Context, target.AgentRef, string, []byte) error { return nil }
 
 func (t *Target) DeleteAgent(ctx context.Context, ref target.AgentRef) error {

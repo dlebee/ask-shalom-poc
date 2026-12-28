@@ -18,6 +18,7 @@ declare module "@wailsio/runtime" {
             "agents": backend$0.AgentView[] | null;
             "chat": backend$0.ChatEntry;
             "context": session$0.Context;
+            "file": backend$0.FileAt;
             "focus": backend$0.PaneRef;
             "sign-in": backend$0.SignInState;
             "speaking": string;

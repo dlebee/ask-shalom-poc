@@ -73,6 +73,11 @@ func (b *Backend) router() *router.Router {
 	set.OnShow = func(tgt string, a target.AgentRef, p session.Pane) {
 		b.shown = &PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: p.Name}
 	}
+	set.OnFile = func(tgt string, a target.AgentRef, name, path string) {
+		p := PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}
+		b.setFocus(p)
+		b.emit(EventFile, FileAt{PaneRef: p, Path: path})
+	}
 	b.rt, b.rtKey = router.New(b.w.Model, set, b.w.Memory), key
 	return b.rt
 }
@@ -98,7 +103,7 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 			continue
 		}
 		switch st.Tool {
-		case "send_to_session", "start_session", "answer", "show_pane", "session_status", "read_output":
+		case "send_to_session", "start_session", "answer", "show_pane", "show_file", "session_status", "read_output":
 		default:
 			continue
 		}
@@ -113,7 +118,7 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 			}
 		}
 		route := &Route{Dir: "to", Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}
-		if st.Tool == "show_pane" || st.Tool == "session_status" || st.Tool == "read_output" {
+		if st.Tool == "show_pane" || st.Tool == "show_file" || st.Tool == "session_status" || st.Tool == "read_output" {
 			route.Dir = "from"
 		}
 		res.route = route
