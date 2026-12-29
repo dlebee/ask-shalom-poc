@@ -47,10 +47,12 @@ Not checked: sending into a session inside Claude Desktop; the state `waiting` (
 code, never seen in the list); Shalom routing by voice to these sessions; the menu's workspace level, which is in the other
 branch. Until the first words arrive, "Working…" counts from the session's previous message.
 
-**What is missing for everyday use:** each session has to load the mod, and it isn't ready to install. In Claude
-Desktop one session with the mod can already pass words to all the others (`sendThroughApp`), but only while it
-listens to the microphone itself. A mode of the mod that only passes messages on would let Ask Shalom reach
-every Desktop session with the mod in one of them.
+**Passing messages on:** so that not every session has to load the mod, one session with it can pass messages on to
+the others through Claude Desktop (asked of the mod's author on Dec 29, not there yet). `target/local` is ready for it:
+a file `local_….json` with `isApp`, `sessionPid` (the session it stands for) and `pid` (the one that passes on),
+and the texts in `local_….in/`. This side is tested with made-up files only. A text that was taken but never shows up in the
+session, for example because Claude holds it for approval, counts as failed after 20 s. The mod itself isn't
+ready to install either.
 
 ### Another computer, over SSH (design only)
 

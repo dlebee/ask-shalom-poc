@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
@@ -15,7 +16,7 @@ import (
 )
 
 // A Claude session takes words from outside through the Ask Shalom mod, a Claude Code plugin loaded in
-// that session. It keeps <session id>.json about itself in modDir while it is open, and takes the texts put
+// that session, or in one that passes texts on to the others. It keeps <session id>.json about itself in modDir while it is open, and takes the texts put
 // in <session id>.in there as *.txt, each once, in the order of their names. The answer is read from the
 // session's own conversation.
 
@@ -43,24 +44,45 @@ type sent struct {
 
 const arrives = 20 * time.Second // the mod looks for texts more than once a second; this long idle and they are lost
 
-// receives: the session has the mod, and it is this session's, not one that was left behind.
-func (c *claude) receives(r row) bool {
+// box is where a session's texts are put, "" when it can't receive. Either it has the mod itself, or another
+// session has it and passes texts on through Claude Desktop (isApp); that one's file then names both.
+func (c *claude) box(r row) string {
+	if a, ok := about(filepath.Join(c.mods, r.id+".json")); ok && a.ID == r.id && a.PID == r.pid {
+		return filepath.Join(c.mods, r.id+".in")
+	}
+	files, _ := filepath.Glob(filepath.Join(c.mods, "local_*.json"))
+	for _, f := range files {
+		a, ok := about(f)
+		if ok && a.IsApp && a.SessionPID != 0 && a.SessionPID == r.pid && f == filepath.Join(c.mods, a.ID+".json") && c.alive(a.PID) {
+			return filepath.Join(c.mods, a.ID+".in")
+		}
+	}
+	return ""
+}
+
+// aboutFile is what the mod writes about a session.
+type aboutFile struct {
+	ID         string `json:"id"`  // Claude's, or with IsApp Claude Desktop's
+	PID        int    `json:"pid"` // of the session that has the mod
+	IsApp      bool   `json:"isApp"`
+	SessionPID int    `json:"sessionPid"` // with IsApp: of the session texts are passed on to
+}
+
+func about(file string) (a aboutFile, ok bool) {
 	for range 3 { // the mod may be writing it just now
-		b, err := os.ReadFile(filepath.Join(c.mods, r.id+".json"))
+		b, err := os.ReadFile(file)
 		if err != nil {
-			return false
+			return a, false
 		}
-		var about struct {
-			ID  string `json:"id"`
-			PID int    `json:"pid"`
-		}
-		if json.Unmarshal(b, &about) == nil {
-			return about.ID == r.id && about.PID == r.pid
+		if json.Unmarshal(b, &a) == nil {
+			return a, true
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	return false
+	return a, false
 }
+
+func alive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
 
 func (c *client) Send(ctx context.Context, name, text string) error {
 	r, err := c.c.find(ctx, name)
@@ -70,14 +92,15 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 	if r.State == string(v1.SessionNeedsYou) {
 		return fmt.Errorf("not sent: %s is asking you something. Answer it in Claude first", r.Name)
 	}
-	if !c.c.receives(r) {
-		return fmt.Errorf("not sent: %s can't receive messages yet. It needs the Ask Shalom mod: load it in that session in Claude, then try again", r.Name)
+	box := c.c.box(r)
+	if box == "" {
+		return fmt.Errorf("not sent: %s can't receive messages yet. The Ask Shalom mod has to be loaded in Claude, in that session or in one that passes messages on", r.Name)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return errors.New("nothing to send")
 	}
-	file, err := put(filepath.Join(c.c.mods, r.id+".in"), c.c.now(), text)
+	file, err := put(box, c.c.now(), text)
 	if err != nil {
 		return fmt.Errorf("not sent to %s: %w", r.Name, err)
 	}
@@ -114,7 +137,7 @@ func put(box string, at time.Time, text string) (string, error) {
 // waiting sets what the list can't say: whether a session can receive, and that it is running while words
 // given to it wait for their turn, so its answer to something earlier isn't taken for the answer to them.
 func (c *claude) waiting(r *row) {
-	if !c.receives(*r) {
+	if c.box(*r) == "" {
 		r.Note = CantReceive
 	}
 	if r.State == string(v1.SessionNeedsYou) {
@@ -142,8 +165,9 @@ func (c *claude) waiting(r *row) {
 		delete(c.sent, r.id)
 		return
 	case now.Sub(s.busy) > arrives:
-		// Never taken: it must not arrive much later, when nobody expects it.
-		if os.Remove(s.file) != nil {
+		// It must not arrive much later, when nobody expects it.
+		_ = os.Remove(s.file)
+		if err == nil && asked(chat.Messages, s) >= 0 { // it did arrive; there were no words in answer
 			delete(c.sent, r.id)
 			return
 		}
@@ -155,15 +179,21 @@ func (c *claude) waiting(r *row) {
 	r.State = string(v1.SessionRunning)
 }
 
-// answered: the text is in the conversation, and the agent has spoken since.
-func answered(msgs []session.Message, s sent) bool {
+// asked is where the text is in the conversation, -1 when it hasn't arrived.
+func asked(msgs []session.Message, s sent) int {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if at, err := time.Parse(time.RFC3339, msgs[i].At); err == nil && at.Before(s.at.Add(-time.Second)) {
-			return false
+			return -1
 		}
 		if msgs[i].Role == session.RoleYou && msgs[i].Text == s.text {
-			return i < len(msgs)-1 && msgs[len(msgs)-1].Role == session.RoleAgent
+			return i
 		}
 	}
-	return false
+	return -1
+}
+
+// answered: the text has arrived, and the agent has spoken since.
+func answered(msgs []session.Message, s sent) bool {
+	i := asked(msgs, s)
+	return i >= 0 && i < len(msgs)-1 && msgs[len(msgs)-1].Role == session.RoleAgent
 }

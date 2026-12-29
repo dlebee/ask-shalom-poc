@@ -184,7 +184,7 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
               : <button class="btn btn-primary btn-sm" onClick={addMac}>Add</button>)}
           </div>
           <div class="card-row"><span class="note">See the sessions you have open in Claude on this Mac, by folder, and talk to them through Shalom. Ask Shalom reads what is said in one only when you open it or ask about it. Shalom's model does see the names of the sessions and folders.</span></div>
-          <div class="card-row"><span class="note">To receive messages, a session needs the Ask Shalom mod loaded in Claude. Without it you can still read it here.</span></div>
+          <div class="card-row"><span class="note">To receive messages, a session needs the Ask Shalom mod loaded in Claude, or another session with the mod that passes messages on. Without it you can still read it here.</span></div>
         </div>
       </section>
 

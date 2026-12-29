@@ -46,13 +46,15 @@ type claude struct {
 	ids  map[string]string // every name seen -> its session, to know one again after a rename
 	sent map[string]sent   // by session: words given to it that it hasn't answered yet
 
+	alive func(pid int) bool
+
 	mods string // where sessions with the mod keep their files (send.go)
 	talk talk
 }
 
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
-	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home),
+	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive,
 		temp: []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }
 

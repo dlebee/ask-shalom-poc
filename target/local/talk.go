@@ -97,8 +97,10 @@ func (t *talk) read(path string) (session.Chat, error) {
 // reminder is what Claude Code adds to the owner's words.
 var reminder = regexp.MustCompile(`(?s)<system-reminder[^>]*>.*?</system-reminder[^>]*>\s*`)
 
-// passedOn is a text given through the mod, in the words Claude Code puts around what a plugin submits.
-var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*)?` + regexp.QuoteMeta(heard) + `(.*?)(?:\s*This is how Claude Code surfaces a prompt a plugin submits.*)?$`)
+// passedOn is a text given through the mod, in the words Claude Code puts around it: those for what a plugin
+// submits, or those for a message from another session, the one that passed it on.
+var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*|(?:Another Claude session sent a message:\s*)?<cross-session-message[^>]*>\s*)?` + regexp.QuoteMeta(heard) +
+	`(.*?)(?:\s*This is how Claude Code surfaces a prompt a plugin submits.*|\s*(?:<artifact-content-authored-by-others/>.*)?</cross-session-message>.*)?$`)
 
 // said does what program/claude does with jq inside an agent: keeps what was said and the names of the
 // tools used, and leaves out results, thinking, subagents and Claude Code's own notes.

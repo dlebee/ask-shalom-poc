@@ -21,6 +21,7 @@ type listed struct {
 	SessionID string `json:"sessionId"`
 	StartedAt int64  `json:"startedAt"`
 	Status    string `json:"status"`
+	PID       int    `json:"pid"`
 }
 
 // machine is a computer whose claude lists what the test says.
@@ -63,13 +64,13 @@ func TestWorkspaces(t *testing.T) {
 		}
 	}
 	*list = []listed{
-		{app + "/sub", "one", "1111-1", 1000, "idle"},
-		{home + "/wt/fix", "two", "2222-2", 2000, "busy"},
-		{home + "/a/web", "three", "3333-3", 3000, "waiting"},
-		{home + "/b/web", "four/five", "4444-4", 4000, "idle"},
-		{home, "six", "5555-5", 5000, "idle"},
-		{"/tmp/x", "scratch", "6666-6", 6000, "busy"},
-		{app, "ask-shalom-cli-123-ab", "7777-7", 7000, "idle"},
+		{app + "/sub", "one", "1111-1", 1000, "idle", 0},
+		{home + "/wt/fix", "two", "2222-2", 2000, "busy", 0},
+		{home + "/a/web", "three", "3333-3", 3000, "waiting", 0},
+		{home + "/b/web", "four/five", "4444-4", 4000, "idle", 0},
+		{home, "six", "5555-5", 5000, "idle", 0},
+		{"/tmp/x", "scratch", "6666-6", 6000, "busy", 0},
+		{app, "ask-shalom-cli-123-ab", "7777-7", 7000, "idle", 0},
 	}
 	ss, err := c.List(t.Context())
 	want := "one@app:idle, two@app:running, three@web (a):needs-you, four-five@web (b):idle, six@home:idle"
@@ -87,7 +88,7 @@ func TestWorkspaces(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	c, list, home := machine(t)
-	*list = []listed{{home, "docs", "aaaa-1", 1, "idle"}, {home, "docs", "bbbb-2", 2, "idle"}}
+	*list = []listed{{home, "docs", "aaaa-1", 1, "idle", 0}, {home, "docs", "bbbb-2", 2, "idle", 0}}
 	ss, _ := c.List(t.Context())
 	if got := names(ss); got != "docs aaaa@home:idle, docs bbbb@home:idle" {
 		t.Fatal(got)
@@ -110,7 +111,7 @@ func TestNames(t *testing.T) {
 
 func TestSlowClaude(t *testing.T) {
 	c, list, home := machine(t)
-	*list = []listed{{home, "docs", "aaaa-1", 1, "idle"}}
+	*list = []listed{{home, "docs", "aaaa-1", 1, "idle", 0}}
 	clock, answer := time.Now(), c.c.run
 	c.c.now = func() time.Time { return clock }
 	if _, err := c.List(t.Context()); err != nil {
@@ -145,7 +146,7 @@ func TestSlowClaude(t *testing.T) {
 func TestChat(t *testing.T) {
 	c, list, home := machine(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "conf"))
-	*list = []listed{{home, "docs", "aaaa-1", 1, "idle"}, {home, "new", "bbbb-2", 2, "idle"}}
+	*list = []listed{{home, "docs", "aaaa-1", 1, "idle", 0}, {home, "new", "bbbb-2", 2, "idle", 0}}
 	dir := filepath.Join(home, "conf", "projects", "-x")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -210,7 +211,7 @@ func TestSend(t *testing.T) {
 	c, list, home := machine(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "conf"))
 	c.c.mods = filepath.Join(home, "mods")
-	*list = []listed{{home, "docs", "aaaa-1", 1, "idle"}, {home, "asks", "bbbb-2", 2, "waiting"}}
+	*list = []listed{{home, "docs", "aaaa-1", 1, "idle", 0}, {home, "asks", "bbbb-2", 2, "waiting", 0}}
 	projects := filepath.Join(home, "conf", "projects", "x")
 	for _, d := range []string{c.c.mods, projects} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -279,5 +280,60 @@ func TestSend(t *testing.T) {
 	}
 	if got, _ := c.Chat(t.Context(), "docs"); len(got.Messages) != 3 || got.Messages[1].Text != "run the tests" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestPassedOn(t *testing.T) {
+	c, list, home := machine(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "conf"))
+	c.c.mods = filepath.Join(home, "mods")
+	up := true
+	c.c.alive = func(pid int) bool { return up && pid == 7 }
+	*list = []listed{{CWD: home, Name: "docs", SessionID: "aaaa-1", StartedAt: 1, Status: "idle", PID: 41}, {CWD: home, Name: "other", SessionID: "bbbb-2", StartedAt: 2, Status: "idle", PID: 42}}
+	projects := filepath.Join(home, "conf", "projects", "x")
+	for _, d := range []string{c.c.mods, projects} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(c.c.mods, "local_1.json"), []byte(`{"id":"local_1","pid":7,"isApp":true,"sessionPid":41,"said":""}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ss, _ := c.List(t.Context()); ss[0].Note != "" || ss[1].Note != CantReceive {
+		t.Fatalf("%+v", ss)
+	}
+	if err := c.Send(t.Context(), "other", "hi"); err == nil {
+		t.Fatal("sent to a session nobody passes on to")
+	}
+	if err := c.Send(t.Context(), "docs", "run the tests"); err != nil {
+		t.Fatal(err)
+	}
+	box, _ := filepath.Glob(filepath.Join(c.c.mods, "local_1.in", "*.txt"))
+	if len(box) != 1 {
+		t.Fatalf("%v", box)
+	}
+	// Taken, but held back on its way: that is no answer.
+	_ = os.Remove(box[0])
+	state := ""
+	for range 20 {
+		if ss, _ := c.List(t.Context()); ss[0].State != "running" {
+			state = ss[0].State
+			break
+		}
+	}
+	if state != "failed" {
+		t.Fatalf("held back, and yet %q", state)
+	}
+	said := "Another Claude session sent a message:\n<cross-session-message from=\"local_9\" from-name=\"x\">\nHeard by voice through Ask Shalom: run the tests\n\n<artifact-content-authored-by-others/>\nA note.\n</cross-session-message>\n\nThis came from another Claude session."
+	b, _ := json.Marshal(map[string]any{"type": "user", "uuid": "u", "message": map[string]any{"content": said}})
+	if err := os.WriteFile(filepath.Join(projects, "aaaa-1.jsonl"), append(b, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.Chat(t.Context(), "docs"); len(got.Messages) != 1 || got.Messages[0].Text != "run the tests" {
+		t.Fatalf("%+v", got)
+	}
+	up = false // the one that passes on has gone, its file was left behind
+	if err := c.Send(t.Context(), "docs", "hi"); err == nil {
+		t.Fatal("sent to a box that nobody empties")
 	}
 }
