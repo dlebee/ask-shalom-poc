@@ -161,6 +161,14 @@ func (b *Backend) SetTheme(theme string) (Settings, error) {
 	return b.st.update(func(s *Settings) { s.Theme = theme })
 }
 
+// SetRecentHours sets how recently used "Active only" means.
+func (b *Backend) SetRecentHours(hours int) (Settings, error) {
+	if hours < 1 || hours > 24*7 {
+		return b.st.get(), errors.New("from 1 hour to 7 days")
+	}
+	return b.st.update(func(s *Settings) { s.RecentHours = hours })
+}
+
 func (b *Backend) SetVoice(v VoiceSettings) (Settings, error) {
 	return b.voiceSetting(func(s *VoiceSettings) { *s = v })
 }

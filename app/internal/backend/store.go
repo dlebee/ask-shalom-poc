@@ -21,6 +21,8 @@ type Settings struct {
 	Shalom session.ModelPick `json:"shalom"`
 	// Ollama is where the local models run; empty: this Mac.
 	Ollama string `json:"ollama,omitempty"`
+	// RecentHours is how long ago a session may have been used to stay in the menu with "Active only".
+	RecentHours int `json:"recentHours"`
 	// Archived are the sessions put away in this app only, by target/namespace/agent/session, and when (ms). One
 	// that is used after that is shown again.
 	Archived map[string]int64 `json:"archived,omitempty"`
@@ -38,7 +40,7 @@ type VoiceSettings struct {
 
 func defaultSettings() Settings {
 	return Settings{
-		Theme: "system",
+		Theme: "system", RecentHours: 4,
 		Voice: VoiceSettings{Engine: "local-parts", Wake: true, PushToTalk: true, LiveCall: true},
 	}
 }

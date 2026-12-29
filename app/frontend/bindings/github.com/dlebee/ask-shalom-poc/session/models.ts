@@ -16,7 +16,7 @@ export interface Message {
     "id": string;
 
     /**
-     * you, agent, tool
+     * you, agent, tool, note
      */
     "role": string;
 

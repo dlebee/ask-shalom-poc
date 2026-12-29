@@ -48,7 +48,7 @@ function LinkSetup({ link, setLink }: { link: string; setLink: (s: string) => vo
         : link && <button class="btn btn-hi" onClick={() => setAsking(true)}>{link === 'old' ? 'Update extension…' : 'Install extension…'}</button>}
       {error ? <span class="err small">{error}</span>
         : fresh ? <span class="small muted">Quit and reopen Claude for the sessions open now</span>
-        : link === 'missing' && <span class="small muted">Only needed to write to sessions while they are open in Claude</span>}
+        : link === 'missing' && <span class="small muted">Only needed to write to sessions while they are open in Claude, and to archive those of Claude Desktop</span>}
     </div>
   )
 }
@@ -109,14 +109,14 @@ export function SettingsScreen({ page, info, onPage, onSettings, onDone }: Props
         </div>
       </header>
       <CallStrip />
-      {page === 'targets' ? <Targets onSettings={onSettings} /> : page === 'integrations' ? <Integrations /> : <Voice info={info} onSettings={onSettings} />}
+      {page === 'targets' ? <Targets hours={info.settings.recentHours || 4} onSettings={onSettings} /> : page === 'integrations' ? <Integrations /> : <Voice info={info} onSettings={onSettings} />}
     </>
   )
 }
 
 const platformLabel = (p: string) => (p === 'kubernetes' ? 'Kubernetes' : p === 'kevaso' ? 'Kevaso' : p === 'local' ? 'This Mac' : p)
 
-function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
+function Targets({ hours, onSettings }: { hours: number; onSettings: (s: Settings) => void }) {
   const [targets, setTargets] = useState<TargetView[] | null>(null)
   const [files, setFiles] = useState<ConfigFile[]>([])
   const [installing, setInstalling] = useState<string>('')
@@ -243,6 +243,20 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
             </tbody>
           </table>
         )}
+      </section>
+
+      <section class="section">
+        <h2>Menu</h2>
+        <div class="card" style={{ maxWidth: '680px' }}>
+          <div class="card-head">
+            <b id="recent-hours">“Active only” shows what was used in the last</b>
+            <div class="seg" role="group" aria-labelledby="recent-hours">
+              {[[1, '1 h'], [4, '4 h'], [8, '8 h'], [24, '1 day'], [72, '3 days']].map(([h, label]) => (
+                <button key={h} aria-pressed={hours === h} onClick={() => Backend.SetRecentHours(h as number).then(onSettings)}>{label}</button>
+              ))}
+            </div>
+          </div>
+        </div>
       </section>
 
       {targets && !targets.some((t) => t.ref.platform === 'local') && <section class="section">

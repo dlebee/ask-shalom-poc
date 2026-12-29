@@ -384,6 +384,11 @@ export interface Settings {
     "ollama"?: string;
 
     /**
+     * RecentHours is how long ago a session may have been used to stay in the menu with "Active only".
+     */
+    "recentHours": number;
+
+    /**
      * Archived are the sessions put away in this app only, by target/namespace/agent/session, and when (ms). One
      * that is used after that is shown again.
      */

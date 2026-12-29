@@ -106,8 +106,12 @@ function Working({ since }: { since: number }) {
 // The last message of an answer says how long it took: you speak next, it was given something new, or it is over.
 const isLast = (msgs: Message[], i: number, over: boolean) => {
   const m = msgs[i], next = msgs[i + 1]
-  return !!m.took && (next ? next.role === 'you' || (next.took ?? 0) < m.took : over)
+  return !!m.took && (next ? next.role === 'you' || next.role === 'note' || (next.took ?? 0) < m.took : over)
 }
+
+// A note of the Claude app that was sent along with your words is shown as one, not in full.
+const yours = (text: string) => text.split(/<(?:side-sessions|ci-monitor)-event>[\s\S]*?<\/(?:side-sessions|ci-monitor)-event>/)
+  .flatMap((t, i) => i ? [<span key={i} class="app-note inline">a note from the Claude app</span>, t] : [t])
 
 function rows(msgs: Message[], files: File[], over: boolean): ComponentChildren[] {
   const show = cards(msgs, files)
@@ -118,7 +122,8 @@ function rows(msgs: Message[], files: File[], over: boolean): ComponentChildren[
       const from = i
       while (msgs[i + 1]?.role === 'tool') i++
       out.push(<Tools key={msgs[from].id} used={msgs.slice(from, i + 1)} />)
-    } else if (m.role === 'you') out.push(<div key={m.id} class="bubble-me">{m.text}<Clock at={m.at} /></div>)
+    } else if (m.role === 'note') out.push(<div key={m.id} class="app-note">{m.text}<Clock at={m.at} /></div>)
+    else if (m.role === 'you') out.push(<div key={m.id} class="bubble-me">{yours(m.text)}<Clock at={m.at} /></div>)
     else {
       out.push(<Markdown key={m.id} text={m.text} />)
       for (const f of (show.get(m.id) ?? []).slice(0, 4)) out.push(<FileCard key={`${m.id}-${f.path}`} file={f} />)

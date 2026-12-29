@@ -304,6 +304,13 @@ export function SetOllama(addr: string): $CancellablePromise<$models.AppInfo> {
 }
 
 /**
+ * SetRecentHours sets how recently used "Active only" means.
+ */
+export function SetRecentHours(hours: number): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3613205766, hours);
+}
+
+/**
  * SetSessionModel goes on with one session on another model.
  */
 export function SetSessionModel(p: $models.PaneRef, pick: session$0.ModelPick): $CancellablePromise<void> {

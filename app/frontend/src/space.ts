@@ -1,13 +1,17 @@
-// The 3D scene: an island for each agent, a desk for each session, and above it what it is doing.
+// The 3D scene, one area inside the other: an agent, its folders, and in those a robot for each session, with the
+// smaller robots of its forks in front of it. Above a robot is what it is doing.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Kind } from './doing'
 
-export type Desk = { key: string; kind: Kind }
-export type Island = { key: string; color: string; desks: Desk[] }
+export type Bot = { key: string; kind: Kind; forks: Bot[] }
+export type Folder = { key: string; bots: Bot[] }
+export type Area = { key: string; color: string; folders: Folder[] }
 
 const GOLD = 0xe0a93b, SKY = 0x5b9bd0, OLIVE = 0x7f9648, EMBER = 0xb5483a, PAPER = 0xfaf7f0, INK = 0x1b2a41
-const GAP = 3.4, ROW = 4.3 // from desk to desk, and to those behind
+const WIDE = 2.9, DEEP = 3.1 // the room of a robot
+const SMALL = 0.66 // a fork, next to the one it came from
 const moving = !matchMedia('(prefers-reduced-motion: reduce)').matches
 const FRAME = 1000 / 30
 
@@ -18,6 +22,7 @@ function mesh(shape: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 
   o.castShadow = o.receiveShadow = true
   return o
 }
+const rounded = (w: number, h: number, d: number, r: number, m: THREE.Material, x = 0, y = 0, z = 0) => mesh(new RoundedBoxGeometry(w, h, d, 3, r), m, x, y, z)
 const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z)
 
 type Move = (t: number) => void
@@ -95,38 +100,83 @@ function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
   return { o, move: () => {} }
 }
 
-// A desk with a screen, and somebody at it.
-function desk(kind: Kind, color: string, at: number): { o: THREE.Group; move: Move } {
-  const o = new THREE.Group()
-  const off = kind === 'idle' || kind === 'asleep'
-  const wood = paint(0xd8c7a3), skin = paint(kind === 'asleep' ? new THREE.Color(color).lerp(new THREE.Color(0x888888), 0.6) : color)
-  o.add(box(1.5, 0.08, 0.7, wood, 0, 0.72, 0.1))
-  for (const x of [-0.66, 0.66]) o.add(box(0.08, 0.7, 0.6, wood, x, 0.35, 0.1))
-  const screen = paint(off ? 0x2a384c : kind === 'wait' ? GOLD : kind === 'failed' ? EMBER : SKY, off ? 0 : 0.55)
-  o.add(box(0.78, 0.48, 0.05, paint(INK), 0, 1.06, 0.32), box(0.7, 0.4, 0.02, screen, 0, 1.06, 0.29), box(0.08, 0.14, 0.08, paint(INK), 0, 0.8, 0.32))
-  const who = new THREE.Group()
-  who.add(mesh(new THREE.CapsuleGeometry(0.24, 0.36, 6, 18), skin, 0, 0.62))
-  const head = mesh(new THREE.SphereGeometry(0.21, 24, 18), skin, 0, 1.18)
-  const hands = [-0.24, 0.24].map((x) => mesh(new THREE.SphereGeometry(0.075, 14, 10), skin, x, 0.82, 0.42))
-  who.add(head, ...hands)
-  who.position.z = -0.62
-  o.add(who)
+// A robot: how it stands and what its eyes do say its state from afar.
+function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: Move } {
+  const o = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group()
+  const asleep = kind === 'asleep', off = asleep || kind === 'idle'
+  const shell = paint(asleep ? new THREE.Color(color).lerp(new THREE.Color(0x8a8f98), 0.65) : color)
+  shell.metalness = 0.15
+  shell.roughness = 0.4
+  const dark = paint(INK), light = paint(PAPER)
+  const eye = kind === 'wait' ? GOLD : kind === 'failed' ? EMBER : off ? OLIVE : SKY
+  const lit = paint(asleep ? 0x4a5563 : eye, asleep ? 0 : 1.1)
+  // It hovers on a ring.
+  const ring = mesh(new THREE.TorusGeometry(0.3, 0.05, 10, 32), lit, 0, 0.1)
+  ring.rotation.x = Math.PI / 2
+  o.add(ring)
+  body.add(rounded(0.72, 0.66, 0.5, 0.16, shell, 0, 0.62), rounded(0.4, 0.26, 0.05, 0.02, dark, 0, 0.64, 0.25), mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.12, 14), dark, 0, 1.0))
+  const chest = box(0.3, 0.05, 0.02, lit, 0, 0.64, 0.285)
+  body.add(chest)
+  head.position.y = 1.28
+  head.add(rounded(0.78, 0.5, 0.52, 0.17, shell), rounded(0.62, 0.3, 0.06, 0.03, dark, 0, 0, 0.255))
+  const eyes = [-0.14, 0.14].map((x) => mesh(new THREE.SphereGeometry(0.062, 16, 12), lit, x, 0.01, 0.285))
+  const tip = mesh(new THREE.SphereGeometry(0.055, 14, 10), lit, 0, 0.45)
+  head.add(...eyes, mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.2, 8), light, 0, 0.34), tip)
+  for (const x of [-0.41, 0.41]) head.add(rounded(0.07, 0.2, 0.2, 0.03, light, x, 0))
+  const arms = [-1, 1].map((side) => {
+    const arm = new THREE.Group()
+    arm.position.set(side * 0.44, 0.82, 0)
+    arm.add(mesh(new THREE.CapsuleGeometry(0.075, 0.26, 4, 12), shell, 0, -0.18), mesh(new THREE.SphereGeometry(0.095, 16, 12), light, 0, -0.42))
+    body.add(arm)
+    return arm
+  })
+  body.add(head)
+  o.add(body)
   const above = sign(kind)
-  above.o.position.set(0, 1.95, -0.2)
-  above.o.rotation.y = Math.PI // it faces the front, as the one at the desk has the back to it
+  above.o.position.set(0, 2.2, 0)
   o.add(above.o)
-  if (kind === 'asleep') { head.position.set(0, 1.0, 0.2) }
-  o.rotation.y = Math.PI
+  if (asleep) { head.rotation.x = 0.45; head.position.set(0, 1.18, 0.06) }
   return {
     o, move: (t) => {
       t += at * 1.7 // not all in step
       above.move(t)
-      if (off) { who.scale.y = 1 + Math.sin(t * 1.2) * 0.012; return }
-      if (kind !== 'wait' && kind !== 'failed') hands.forEach((h, i) => { h.position.y = 0.82 + Math.max(0, Math.sin(t * 9 + i * Math.PI)) * 0.06 })
-      head.rotation.x = 0
-      head.position.y = 1.18 + Math.sin(t * 2) * 0.012
+      if (asleep) { body.position.y = -0.06 + Math.sin(t * 1.1) * 0.012; return }
+      body.position.y = 0.06 + Math.sin(t * 2) * 0.035
+      const blink = t % 4.3 < 0.12 ? 0.1 : 1
+      for (const e of eyes) e.scale.y = blink
+      if (kind === 'idle') { head.rotation.y = Math.sin(t * 0.6) * 0.3; return }
+      if (kind === 'wait') { arms[1].rotation.z = 2.5 + Math.sin(t * 6) * 0.3; return }
+      if (kind === 'failed') { head.rotation.z = 0.16; return }
+      arms.forEach((a, i) => { a.rotation.x = -1.1 + Math.sin(t * 7 + i * Math.PI) * 0.25 })
+      head.rotation.y = Math.sin(t * 1.3) * 0.14
+      chest.scale.x = 0.3 + ((t * 0.7) % 1) * 0.7
     },
   }
+}
+
+type Size = { w: number; d: number }
+
+// pack puts things in rows, about as wide as ratio asks; x and z are their middles, around 0.
+function pack(sizes: Size[], gap: number, ratio: number): Size & { at: { x: number; z: number }[] } {
+  const area = sizes.reduce((a, s) => a + (s.w + gap) * (s.d + gap), 0)
+  const most = Math.max(Math.sqrt(area * ratio), ...sizes.map((s) => s.w))
+  const rows: { w: number; d: number; z: number; of: number[] }[] = []
+  sizes.forEach((s, i) => {
+    let r = rows[rows.length - 1]
+    if (!r || r.w + gap + s.w > most + 0.01) rows.push(r = { w: -gap, d: 0, z: 0, of: [] })
+    r.w += gap + s.w
+    r.d = Math.max(r.d, s.d)
+    r.of.push(i)
+  })
+  const w = Math.max(0, ...rows.map((r) => r.w))
+  let d = -gap
+  for (const r of rows) { r.z = d + gap; d += gap + r.d }
+  const at: { x: number; z: number }[] = []
+  for (const r of rows) {
+    let x = -r.w / 2 // each row in the middle
+    for (const i of r.of) { at[i] = { x: x + sizes[i].w / 2, z: r.z + sizes[i].d / 2 - d / 2 }; x += sizes[i].w + gap }
+  }
+  return { w, d: Math.max(0, d), at }
 }
 
 export class Space {
@@ -136,8 +186,8 @@ export class Space {
   private readonly look: OrbitControls
   private readonly sizes: ResizeObserver
   private world = new THREE.Group()
-  private desks = new Map<string, { o: THREE.Object3D; move: Move }>()
-  private heads = new Map<string, THREE.Object3D>() // where the islands' names are
+  private bots = new Map<string, { o: THREE.Object3D; move: Move; room: number }>()
+  private names = new Map<string, { o: THREE.Object3D; room: number }>() // where those of areas and folders are
   private had = ''
   private frame = 0
   private last = 0
@@ -159,7 +209,7 @@ export class Space {
     sun.position.set(12, 22, 14)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
-    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 80 })
+    Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, far: 80 })
     this.scene.add(sun)
     this.look = new OrbitControls(this.camera, this.renderer.domElement)
     this.look.enableDamping = moving
@@ -173,48 +223,70 @@ export class Space {
     this.frame = requestAnimationFrame(this.tick)
   }
 
-  show(islands: Island[]) {
-    const now = JSON.stringify(islands)
+  show(areas: Area[]) {
+    const now = JSON.stringify(areas)
     if (now === this.had) return
-    const layout = islands.map((i) => `${i.key}:${i.desks.length}`).join()
-    const before = this.had && (JSON.parse(this.had) as Island[]).map((i) => `${i.key}:${i.desks.length}`).join()
+    const plan = (all: Area[]) => JSON.stringify(all, (k, v) => (k === 'kind' ? undefined : v))
+    const same = this.had && plan(JSON.parse(this.had) as Area[]) === plan(areas)
     this.had = now
     this.clear()
-    const sizes = islands.map((i) => {
-      const cols = Math.max(1, Math.ceil(Math.sqrt(i.desks.length * 1.4)))
-      return { cols, w: cols * GAP + 0.8, d: Math.max(1, Math.ceil(i.desks.length / cols)) * ROW + 0.4 }
-    })
-    // Rows of islands, about as wide as the window's shape asks for.
-    const area = sizes.reduce((a, s) => a + (s.w + 2) * (s.d + 2), 0)
-    const wide = Math.max(Math.sqrt(area * 1.7), ...sizes.map((s) => s.w))
-    let x = 0, z = 0, deep = 0, right = 0
-    islands.forEach((island, n) => {
-      const { cols, w, d } = sizes[n]
-      if (x > 0 && x + w > wide) { x = 0; z += deep + 2; deep = 0 }
-      const g = new THREE.Group()
-      g.position.set(x + w / 2, 0, z + d / 2)
-      const top = new THREE.Color(island.color)
-      g.add(box(w, 0.35, d, paint(top.clone().lerp(new THREE.Color(PAPER), 0.4)), 0, -0.2), box(w + 0.25, 0.25, d + 0.25, paint(top), 0, -0.45))
-      island.desks.forEach((s, i) => {
-        const k = desk(s.kind, island.color, i)
-        const row = Math.floor(i / cols), inRow = Math.min(cols, island.desks.length - row * cols)
-        k.o.position.set(((i % cols) - (inRow - 1) / 2) * GAP, 0, (row + 0.5) * ROW - d / 2 - 0.1)
-        k.o.userData.key = s.key
-        g.add(k.o)
-        this.desks.set(s.key, k)
-      })
-      const head = new THREE.Object3D()
-      head.position.set(0, -0.2, d / 2 + 0.25)
-      g.add(head)
-      this.heads.set(island.key, head)
-      this.world.add(g)
-      x += w + 2
-      right = Math.max(right, x - 2)
-      deep = Math.max(deep, d)
-    })
-    this.world.position.set(-right / 2, 0, -(z + deep) / 2)
-    if (!this.moved || layout !== before) this.frameAll()
+    const shown = areas.map((a) => this.area(a))
+    const p = pack(shown.map((x) => x.size), 1.2, 2)
+    shown.forEach((x, i) => { x.o.position.set(p.at[i].x, 0, p.at[i].z); this.world.add(x.o) })
+    if (!this.moved || !same) this.frameAll()
     this.draw(performance.now() / 1000)
+  }
+
+  // A plate with things on it, and its name at the front.
+  private plate(key: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
+    const p = pack(on.map((x) => x.size), gap, ratio), o = new THREE.Group()
+    const size = { w: Math.max(p.w, 2.4) + edge * 2, d: Math.max(p.d, 1) + edge * 2 + 0.8 } // the name's room
+    o.add(rounded(size.w, high, size.d, Math.min(0.12, high / 2.2), m, 0, high / 2))
+    on.forEach((x, i) => { x.o.position.set(p.at[i].x, high, p.at[i].z - 0.4); o.add(x.o) })
+    const name = new THREE.Object3D()
+    name.position.set(0, high, size.d / 2 - 0.72)
+    o.add(name)
+    this.names.set(key, { o: name, room: size.w - 0.3 })
+    return { o, size }
+  }
+
+  private area(a: Area) {
+    const base = new THREE.Color(a.color)
+    const folders = a.folders.map((f) => this.plate(f.key, f.bots.map((b) => this.family(b, a.color)), 0.2, 0.25, 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), 1.8))
+    return this.plate(a.key, folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), 1.6)
+  }
+
+  // A robot with its forks before it, all on one disc when there are any.
+  private family(b: Bot, color: string): { o: THREE.Object3D; size: Size } {
+    const o = new THREE.Group(), cols = Math.min(4, Math.max(1, b.forks.length)), wide = WIDE * 0.76
+    const rows = Math.ceil(b.forks.length / cols), size = { w: Math.max(WIDE, cols * wide + (rows ? 0.4 : 0)), d: DEEP + rows * DEEP * 0.78 }
+    const stand = (x: Bot, scale: number, at: [number, number], room: number) => {
+      const r = robot(x.kind, color, this.bots.size)
+      r.o.scale.setScalar(scale)
+      r.o.position.set(at[0], 0.02, at[1])
+      r.o.userData.key = x.key
+      o.add(r.o)
+      this.bots.set(x.key, { ...r, room })
+    }
+    const head = -size.d / 2 + 1.25
+    if (rows) {
+      o.add(rounded(size.w - 0.1, 0.08, size.d - 0.1, 0.035, paint(new THREE.Color(color).lerp(new THREE.Color(PAPER), 0.4)), 0, 0.02))
+      const line = paint(color, 0.35)
+      for (let r = 0; r < rows; r++) {
+        const n = Math.min(cols, b.forks.length - r * cols), z = head + DEEP * 0.95 + r * DEEP * 0.78
+        for (let i = 0; i < n; i++) {
+          const x = (i - (n - 1) / 2) * wide
+          if (r === 0) { // from the one it came from
+            const far = Math.hypot(x, z - head), l = box(0.06, 0.03, far - 0.9, line, x / 2, 0.08, (z + head) / 2)
+            l.rotation.y = Math.atan2(x, z - head)
+            o.add(l)
+          }
+          stand(b.forks[r * cols + i], SMALL, [x, z], wide - 0.15)
+        }
+      }
+    }
+    stand(b, 1, [0, head], size.w - 0.2)
+    return { o, size }
   }
 
   // at is the session under a point of the window.
@@ -248,7 +320,7 @@ export class Space {
   private frameAll() {
     const b = new THREE.Box3().setFromObject(this.world)
     if (b.isEmpty()) return
-    b.min.x -= 0.3; b.max.x += 0.3; b.max.z += 1.6 // names
+    b.min.x -= 0.3; b.max.x += 0.3; b.max.z += 0.4
     const { min, max } = b, v = new THREE.Vector3(), mid = b.getCenter(new THREE.Vector3())
     this.look.target.set(mid.x, 0, mid.z)
     const fits = (far: number) => {
@@ -285,19 +357,19 @@ export class Space {
   }
 
   private draw(t: number) {
-    for (const d of this.desks.values()) d.move(moving ? t : 1.3)
+    for (const b of this.bots.values()) b.move(moving ? t : 1.3)
     this.renderer.render(this.scene, this.camera)
     const w = this.host.clientWidth, h = this.host.clientHeight, v = new THREE.Vector3()
     const tall = h / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) // pixels of one unit, one unit away
-    const tell = (key: string, o: THREE.Object3D, front: number) => {
+    const tell = (key: string, o: THREE.Object3D, front: number, wide: number) => {
       o.getWorldPosition(v)
       v.z += front
       const far = v.distanceTo(this.camera.position)
       v.project(this.camera)
-      this.place(key, ((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h, v.z > 1 ? Infinity : far, (tall / far) * (GAP - 0.25))
+      this.place(key, ((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h, v.z > 1 ? Infinity : far, (tall / far) * wide)
     }
-    for (const [key, d] of this.desks) tell(key, d.o, 1.15)
-    for (const [key, o] of this.heads) tell(key, o, 0)
+    for (const [key, b] of this.bots) tell(key, b.o, b.o.scale.z * 0.55, b.room)
+    for (const [key, n] of this.names) tell(key, n.o, 0, n.room)
   }
 
   private clear() {
@@ -309,7 +381,7 @@ export class Space {
     this.scene.remove(this.world)
     this.world = new THREE.Group()
     this.scene.add(this.world)
-    this.desks.clear()
-    this.heads.clear()
+    this.bots.clear()
+    this.names.clear()
   }
 }

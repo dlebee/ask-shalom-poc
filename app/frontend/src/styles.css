@@ -471,15 +471,21 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .space-host canvas:active { cursor: grabbing; }
 .space-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .space-labels > * { position: absolute; left: 0; top: 0; }
-.desk-name { pointer-events: auto; max-width: var(--room, 168px); display: flex; flex-direction: column; border: 0; border-radius: 9px; padding: 3px 9px 4px; font-size: 11.5px; line-height: 1.3; text-align: center; color: var(--muted); background: color-mix(in srgb, var(--panel) 88%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
-.desk-name b { color: var(--fg); font-weight: 600; }
-.desk-name b, .desk-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desk-name:hover { z-index: 2000 !important; max-width: 340px; }
-.desk-name.kind-wait { box-shadow: inset 0 0 0 1.5px var(--dawn); }
-.desk-name.kind-idle span, .desk-name.kind-asleep span { display: none; }
-.desk-name.kind-asleep { opacity: .75; }
-.island-name { white-space: nowrap; font: 600 13px var(--font-display); margin-top: 6px; }
-.island-name .muted { font: 400 11.5px var(--font-body); }
+.bot-name { pointer-events: auto; max-width: var(--room, 168px); display: flex; flex-direction: column; border: 0; border-radius: 9px; padding: 3px 9px 4px; font-size: 11.5px; line-height: 1.3; text-align: center; color: var(--muted); background: color-mix(in srgb, var(--panel) 88%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.bot-name b { color: var(--fg); font-weight: 600; }
+.bot-name b, .bot-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-name:hover { z-index: 2000 !important; max-width: 340px; }
+.bot-name.kind-wait { box-shadow: inset 0 0 0 1.5px var(--dawn); }
+.bot-name.kind-idle span, .bot-name.kind-asleep span { display: none; }
+.bot-name.kind-asleep { opacity: .75; }
+.bot-name.fork { font-size: 10.5px; padding: 2px 6px 3px; }
+.area-name, .folder-name { max-width: var(--room, 200px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.area-name { font: 600 14px var(--font-display); color: #FFFFFF; }
+.folder-name { font: 500 12px var(--font-display); color: #1B2A41; }
 .space-foot { position: absolute; left: 14px; right: 14px; bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
 .space-foot button { pointer-events: auto; }
 .space-empty { position: absolute; inset: 40% 0 auto; text-align: center; }
+
+/* ---- notes of the program around the agent ---- */
+.app-note { align-self: center; font-size: 11.5px; color: var(--muted); text-align: center; }
+.app-note.inline { display: inline-block; border-radius: 999px; padding: 0 8px; background: var(--active); }

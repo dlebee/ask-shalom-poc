@@ -43,6 +43,18 @@ func (Program) ContextUse(_ []string, transcript string) (used, max int) {
 // notSaid are user lines Claude Code writes itself: slash commands and their output, reminders.
 var notSaid = regexp.MustCompile(`^(<(command-name|command-message|local-command-[a-z]+|system-reminder|bash-(input|stdout|stderr)|task-notification)>|Caveat: The messages below|\[Request interrupted)`)
 
+// events are what Claude Desktop tells a session in the user's place, with what to say of each instead.
+var events = map[string]string{
+	"side-sessions-event": "The sessions started from here have finished their turns",
+	"ci-monitor-event":    "News about a pull request",
+	"scheduled-task":      "A scheduled task started",
+}
+
+var event = regexp.MustCompile(`(?s)^<([a-z-]+)(?:\s[^>]*)?>.*</([a-z-]+)>$`)
+
+// around is what Claude Desktop puts next to the user's words: what is open beside the chat, and the marks of pasted text.
+var around = regexp.MustCompile(`(?s)^<artifact-view-context[^>]*>.*?</artifact-view-context>\s*|</?pasted_content[^>]*>`)
+
 func (Program) ParseTranscript(out string) []session.Message {
 	var msgs []session.Message
 	var asked time.Time // what it is answering; a note that its background work is done counts too
@@ -58,6 +70,10 @@ func (Program) ParseTranscript(out string) []session.Message {
 		at, err := time.Parse(time.RFC3339, m.At)
 		if m.Role == session.RoleYou {
 			asked = at
+			m.Text = strings.TrimSpace(around.ReplaceAllString(m.Text, ""))
+			if e := event.FindStringSubmatch(m.Text); e != nil && e[1] == e[2] && events[e[1]] != "" {
+				m.Role, m.Text = session.RoleNote, events[e[1]]
+			}
 		} else if err == nil && !asked.IsZero() {
 			m.Took = max(0, at.Sub(asked).Milliseconds())
 		}

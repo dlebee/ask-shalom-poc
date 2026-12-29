@@ -4,7 +4,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, CubeIcon, FolderIcon, Logo, SlidersIcon } from '../icons'
-import { type Group, HOME, byWorkspace, canStart, forksOf, isBusy, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
+import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { type OpenMenu, useArchive } from './Archive'
 import { SessionChat, useConversation } from './Chat'
@@ -30,6 +30,13 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   // Archived sessions are nowhere but in their own list in the menu.
   const agents = everything.map((a) => ({ ...a, sessions: (a.sessions ?? []).filter((s) => !s.archived) }))
   const away = everything.flatMap((a) => (a.sessions ?? []).filter((s) => s.archived).map((s) => ({ a, s })))
+  const hours = info.settings.recentHours || 4
+  const lately = `the last ${hours === 1 ? 'hour' : hours < 48 ? `${hours} hours` : `${Math.round(hours / 24)} days`}`
+  const [busyOnly, setBusyOnly] = useState(() => localStorage.getItem('menu.active') === 'yes')
+  const turnBusy = () => { setBusyOnly(!busyOnly); localStorage.setItem('menu.active', busyOnly ? 'no' : 'yes') }
+  // What the switch leaves, in the menu and in 3D: at work or used in the last hours, the one you have open, and the
+  // parents of those. What waits for you since longer is in its own list.
+  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || Date.now() - s.active < hours * 3600_000 || (!space && same(selected, inAgent(a, s))) || forksOf(a, s).some((f) => stays(a, f))
   const { openMenu, bringBack, ui } = useArchive(agents, setSelected, (p) => { if (same(p, selected)) select(null) })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
@@ -69,11 +76,11 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar agents={agents} away={away} selected={space ? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
+        <Sidebar lately={lately} busyOnly={busyOnly} turnBusy={turnBusy} stays={stays} agents={agents} away={away} selected={space ? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
           onSelect={(p) => { setStartIn(null); setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
         {space ? (
-          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView agents={agents} onOpen={setSelected} onMenu={openMenu} /></Suspense>
+          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} filter={busyOnly ? lately : ''} onOpen={setSelected} onMenu={openMenu} /></Suspense>
         ) : open ? (
           <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} info={info} agent={open} startIn={startIn} onOpen={setSelected} />
         ) : selected && !selected.session ? (
@@ -96,8 +103,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
 type Away = { a: AgentView; s: SessionView }
 
 // selected is null for Shalom, and undefined while the 3D view is there.
-function Sidebar({ agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent }: {
-  away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
+function Sidebar({ lately, busyOnly, turnBusy, stays, agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent }: {
+  lately: string; busyOnly: boolean; turnBusy: () => void; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
   agents: AgentView[]; selected: PaneRef | null | undefined; onSelect: (p: PaneRef | null) => void
   onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void
 }) {
@@ -105,10 +112,6 @@ function Sidebar({ agents, away, selected, inSpace, onSpace, onMenu, onBack, onS
   const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
   const [showAway, setShowAway] = useState(false)
   const [waiting, setWaiting] = useState(false) // only those that need you
-  const [busyOnly, setBusyOnly] = useState(() => localStorage.getItem('menu.active') === 'yes')
-  const turnBusy = () => { setBusyOnly(!busyOnly); localStorage.setItem('menu.active', busyOnly ? 'no' : 'yes') }
-  // What the switch leaves: at work, waiting for you or broken, the one you have open, and the parents of those.
-  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || isBusy(s) || same(selected, inAgent(a, s)) || forksOf(a, s).some((f) => stays(a, f))
   const folders = (a: AgentView) => byWorkspace(a).map((g) => ({ ...g, sessions: g.sessions.filter((s) => stays(a, s)) })).filter((g) => !busyOnly || g.sessions.length > 0 || g.state)
   const mixed = recent(agents).map((x) => ({ ...x, group: { ...x.group, sessions: x.group.sessions.filter((s) => stays(x.agent, s)) } })).filter((x) => x.group.sessions.length > 0)
   const targets = new Set(agents.map((a) => a.target))
@@ -132,14 +135,14 @@ function Sidebar({ agents, away, selected, inSpace, onSpace, onMenu, onBack, onS
         </div>
         <button class="icon-btn" aria-label="New agent" title="New agent" onClick={onNewAgent}>+</button>
       </div>
-      {agents.length > 0 && <button class="busy-switch" role="switch" aria-checked={busyOnly} title="Hide the sessions that aren't doing anything" onClick={turnBusy}>
+      {agents.length > 0 && <button class="busy-switch" role="switch" aria-checked={busyOnly} title={`Only what is at work or was used in ${lately}. Settings has the hours`} onClick={turnBusy}>
         <span class="track" aria-hidden="true" />Active only
       </button>}
       {need.length > 0 && <button class="waiting-row" aria-pressed={only} title={only ? 'Show all again' : 'Show only these'} onClick={() => setWaiting(!only)}>
         <span class="dot dot-needs-you" />{need.length} waiting for you
       </button>}
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
-      {!only && view === 'recent' && agents.length > 0 && mixed.length === 0 && <div class="side-empty">{agents.some((a) => a.sessions?.length) ? 'Nothing is working or waiting right now.' : 'No sessions yet.'}</div>}
+      {!only && view === 'recent' && agents.length > 0 && mixed.length === 0 && <div class="side-empty">{agents.some((a) => a.sessions?.length) ? `Nothing was used in ${lately}.` : 'No sessions yet.'}</div>}
       {only ? need.map(({ a, s }) => (
         <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))} onContextMenu={(e) => onMenu(e, inAgent(a, s), s)}>
           <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span class="of-agent" title={`On ${a.target}`}><Avatar of={a} small /><span>{a.name}</span></span></span>
