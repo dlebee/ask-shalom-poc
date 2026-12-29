@@ -16,6 +16,36 @@ import (
 // Mark is what a message has for each (Pictures.tsx writes the same).
 var Mark = regexp.MustCompile(`\s*\[picture, open it to see it: ([^\]\n]+)\]`)
 
+// attached takes the place of a Mark where the message has the picture itself; the path is for working with the file.
+var attached = regexp.MustCompile(`\[picture, you see it in this message; its file: ([^\]\n]+)\]`)
+
+// Attach gives the pictures of dir that text names, and text to go with them. What can't be read stays a path to open.
+func Attach(dir, text string) (string, []Picture) {
+	var out []Picture
+	for _, p := range In(text) {
+		if data, mime, err := OpenIn(dir, p); err == nil {
+			out = append(out, Picture{Mime: mime, Data: data})
+			text = strings.ReplaceAll(text, mark(p), "[picture, you see it in this message; its file: "+p+"]")
+		}
+	}
+	return text, out
+}
+
+// Detach has a text name them the usual way again.
+func Detach(text string) string {
+	return attached.ReplaceAllStringFunc(text, func(m string) string { return mark(attached.FindStringSubmatch(m)[1]) })
+}
+
+type Picture struct {
+	Mime string
+	Data []byte
+}
+
+// Block is one as a Claude message has it.
+func (p Picture) Block() map[string]any {
+	return map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": p.Mime, "data": p.Data}}
+}
+
 func mark(path string) string { return "[picture, open it to see it: " + path + "]" }
 
 // Most is the largest one taken, in bytes.
@@ -65,10 +95,12 @@ func Only(text string, paths []string) string {
 }
 
 // Open reads one of Dir, and nothing else.
-func Open(path string) (data []byte, mime string, err error) {
-	dir := Dir()
+func Open(path string) (data []byte, mime string, err error) { return OpenIn(Dir(), path) }
+
+// OpenIn reads one of dir, and nothing else.
+func OpenIn(dir, path string) (data []byte, mime string, err error) {
 	if dir == "" || filepath.Dir(path) != dir || filepath.Clean(path) != path {
-		return nil, "", fmt.Errorf("%s isn't a picture sent to Shalom", filepath.Base(path))
+		return nil, "", fmt.Errorf("%s isn't a picture sent from here", filepath.Base(path))
 	}
 	st, err := os.Lstat(path)
 	if err != nil {

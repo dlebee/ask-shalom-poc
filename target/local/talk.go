@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/pictures"
 	prog "github.com/dlebee/ask-shalom-poc/program/claude"
 	"github.com/dlebee/ask-shalom-poc/session"
 )
@@ -183,6 +184,7 @@ func entry(line []byte, calls map[string]call) []session.Message {
 				if w := passedOn.FindStringSubmatch(m.Text); w != nil {
 					m.Text = strings.TrimSpace(w[1])
 				}
+				m.Text = pictures.Detach(m.Text)
 			}
 		case "tool_use":
 			m.Role, m.Text = session.RoleTool, p.Name+": "+used(p.Input)

@@ -160,7 +160,7 @@ func (s *spare) ask(ctx context.Context, system, prompt string, look []shalom.Pi
 	if len(look) > 0 { // the conversation names them in the same order
 		var parts []any
 		for _, p := range look {
-			parts = append(parts, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": p.Mime, "data": p.Data}})
+			parts = append(parts, p.Block())
 		}
 		content = append(parts, map[string]any{"type": "text", "text": prompt})
 	}

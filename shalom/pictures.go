@@ -3,10 +3,7 @@ package shalom
 import "github.com/dlebee/ask-shalom-poc/pictures"
 
 // Picture is one that the user sent with a message.
-type Picture struct {
-	Mime string
-	Data []byte
-}
+type Picture = pictures.Picture
 
 const (
 	lookBack     = 3 // messages of the user: older pictures aren't looked at again, each costs time

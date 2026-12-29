@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/pictures"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 )
@@ -60,9 +61,22 @@ type ask struct {
 // job is what Claude Code is started with. asks gets what is still open whenever that changes.
 type job struct {
 	id, dir, model, effort, text string
-	mode                         string   // how much it asks (--permission-mode)
-	folders                      []string // it may work in these too
+	mode                         string             // how much it asks (--permission-mode)
+	folders                      []string           // it may work in these too
+	look                         []pictures.Picture // sent along
 	asks                         func([]ask)
+}
+
+// content is the message as Claude Code takes it.
+func (j job) content() any {
+	if len(j.look) == 0 {
+		return j.text
+	}
+	var parts []any
+	for _, p := range j.look {
+		parts = append(parts, p.Block())
+	}
+	return append(parts, map[string]any{"type": "text", "text": j.text})
 }
 
 func (c *claude) wake(r row, text string) error {
@@ -82,10 +96,11 @@ func (c *claude) wake(r row, text string) error {
 	}
 	folders := rec.folders()
 	if strings.Contains(text, c.pictures()+"/") {
-		folders = append(folders, c.pictures()) // to look at what was sent along
+		folders = append(folders, c.pictures()) // to work with the files too
 	}
+	text, look := pictures.Attach(c.pictures(), text)
 	t := &turn{}
-	run, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, mode: rec.Mode, folders: folders, asks: func(open []ask) {
+	run, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, look: look, mode: rec.Mode, folders: folders, asks: func(open []ask) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		t.asks, c.at = open, time.Time{}
@@ -190,7 +205,7 @@ func startClaude(j job) (r run, err error) {
 		return r, err
 	}
 	h := &host{in: in, asks: j.asks}
-	if err := h.say(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": j.text}}); err != nil {
+	if err := h.say(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": j.content()}}); err != nil {
 		h.other = err.Error()
 	}
 	gone := make(chan error, 1)

@@ -11,14 +11,14 @@ const markRE = /\s*\[picture, open it to see it: ([^\]\n]+)\]/g
 export const picturesIn = (l: DataTransfer | null) => [...(l?.files ?? [])].filter((f) => f.type.startsWith('image/'))
 
 // What is large is made smaller: the models don't see more than this anyway.
-const most = 2000, heavy = 4 << 20
+const most = 2000, heavy = 4 << 20 // as text, base64: a model takes 5 MB
 
 export async function readPicture(f: File): Promise<Picture> {
   const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error('That picture can’t be read.')); r.readAsDataURL(f) })
   const img = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That picture can’t be read.')); i.src = url })
   const by = Math.min(1, most / Math.max(img.naturalWidth, img.naturalHeight, 1))
   const id = Date.now() + Math.random()
-  if (by === 1 && f.size <= heavy && /^image\/(png|jpeg|gif|webp)$/.test(f.type)) return { id, url }
+  if (by === 1 && f.size * 4 / 3 <= heavy && /^image\/(png|jpeg|gif|webp)$/.test(f.type)) return { id, url }
   const c = document.createElement('canvas')
   c.width = Math.max(1, Math.round(img.naturalWidth * by))
   c.height = Math.max(1, Math.round(img.naturalHeight * by))

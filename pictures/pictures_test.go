@@ -41,4 +41,8 @@ func TestPictures(t *testing.T) {
 	if got := Only(text, nil); got != "Look at this" {
 		t.Errorf("%q", got)
 	}
+	with, look := Attach(dir, Only("Look", []string{at, "/gone.png"}))
+	if len(look) != 1 || with == Only("Look", []string{at, "/gone.png"}) || Detach(with) != Only("Look", []string{at, "/gone.png"}) {
+		t.Errorf("%q %d", with, len(look))
+	}
 }

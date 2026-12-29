@@ -2,14 +2,21 @@ package local
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dlebee/ask-shalom-poc/pictures"
 )
 
 // TestLinkForReal sends through the link into a Claude session of its own that stays open, and asks that session
@@ -29,6 +36,9 @@ func TestLinkForReal(t *testing.T) {
 	}
 	config, asked := desktopConfig(t, dir)
 	cmd := exec.Command(bin, "-p", "--mcp-config", config, "--strict-mcp-config", "--model", "haiku", "--plugin-dir", plugin, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	if mode := os.Getenv("LOCAL_LINK_MODE"); mode != "" {
+		cmd.Args = append(cmd.Args, "--permission-mode", mode)
+	}
 	cmd.Dir = dir
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "CLAUDE") && !strings.HasPrefix(e, "ASK_SHALOM_INSIDE") {
@@ -101,6 +111,25 @@ func TestLinkForReal(t *testing.T) {
 	chat, err := c.Chat(t.Context(), name)
 	if err != nil || len(chat.Messages) < 4 || chat.Messages[2].Text != "Fact 2: my dog is Waffle. Reply only: ok" {
 		t.Errorf("%v %+v", err, chat.Messages)
+	}
+	if os.Getenv("LOCAL_LINK_MODE") == "auto" { // a plugin can only give it the path, so it opens the file
+		img := image.NewRGBA(image.Rect(0, 0, 300, 200))
+		draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{250, 220, 0, 255}), image.Point{}, draw.Src)
+		var p bytes.Buffer
+		_ = png.Encode(&p, img)
+		at, err := pictures.Save(cl.pictures(), "20261229-180000-aa.png", p.Bytes(), time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		if err := c.Send(t.Context(), name, pictures.Only("Which color is this? One word.", []string{at})); err != nil {
+			t.Fatal(err)
+		}
+		got := (<-results).Text
+		t.Logf("picture: %q after %v", got, time.Since(start).Round(100*time.Millisecond))
+		if !strings.Contains(strings.ToLower(got), "yellow") {
+			t.Error("it didn't see the picture")
+		}
 	}
 	// Claude Desktop's tools, here a stand-in for them.
 	if err := os.MkdirAll(filepath.Join(cl.desktop, "o", "u"), 0o755); err != nil {
