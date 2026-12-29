@@ -22,7 +22,9 @@ function width(text: string, bold: boolean): number {
 
 const hits = (a: Box, b: Box) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
 
-export function layLabels(ls: Label[], wide: number): Map<string, Placed> {
+export function layLabels(all: Label[], wide: number, high: number): Map<string, Placed> {
+  // A robot out of sight has no label.
+  const ls = all.map((l) => l.body.r < 0 || l.body.l > wide || l.body.b < 0 || l.body.t > high ? { ...l, far: Infinity } : l)
   const out = new Map<string, Placed>(), taken: Box[] = []
   const order = ls.filter((l) => l.far !== Infinity).sort((a, b) => b.first - a.first || a.far - b.far)
   for (const l of ls) if (l.far === Infinity) out.set(l.key, { x: 0, y: 0, w: 48, z: 0, how: 'none' })

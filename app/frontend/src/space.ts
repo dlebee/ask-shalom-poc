@@ -241,11 +241,14 @@ export class Space {
     this.look = new OrbitControls(this.camera, this.renderer.domElement)
     this.look.enableDamping = moving
     this.look.maxPolarAngle = 1.08 // flatter, and they would stand in front of each other
-    this.look.minAzimuthAngle = -1.1 // names on the floor stay readable
-    this.look.maxAzimuthAngle = 1.1
+    // Like a map: dragging moves it, with the right button or a key held it turns.
+    this.look.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+    this.look.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }
+    this.look.screenSpacePanning = false
+    this.look.zoomToCursor = true
     this.look.minDistance = 5
     this.look.maxDistance = 90
-    this.look.addEventListener('start', () => { this.moved = true })
+    this.look.addEventListener('start', () => { this.moved = true; this.goal = null })
     this.sizes = new ResizeObserver(() => this.resize())
     this.sizes.observe(host)
     this.resize()
@@ -269,7 +272,8 @@ export class Space {
     const shown = areas.map((a) => this.area(a))
     const p = pack(shown.map((x) => x.size), 1.2, this.shape())
     shown.forEach((x, i) => { x.o.position.set(p.at[i].x, 0, p.at[i].z); this.world.add(x.o) })
-    if (!this.moved || !same) this.frameAll()
+    this.bounds.setFromObject(this.world)
+    if (!this.moved || !same && !this.inSight()) this.frameAll() // where you went stays
     this.draw(performance.now() / 1000)
   }
 
@@ -336,9 +340,57 @@ export class Space {
     return ''
   }
 
+  private bounds = new THREE.Box3()
+  private goal: { at: THREE.Vector3; far: number } | null = null // it is on its way there
+
+  private inSight() {
+    const v = new THREE.Vector3()
+    return [...this.bots.values()].some((b) => { b.o.getWorldPosition(v).project(this.camera); return v.z < 1 && Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.9 })
+  }
+
+  private go(at: THREE.Vector3, far: number) {
+    this.moved = true
+    this.goal = { at: at.clone().setY(0), far: Math.min(this.look.maxDistance, Math.max(this.look.minDistance, far)) }
+  }
+
+  // visit goes to a robot.
+  visit(key: string) {
+    const b = this.bots.get(key)
+    if (b) this.go(b.o.getWorldPosition(new THREE.Vector3()), Math.min(22, this.look.getDistance()))
+  }
+
+  // nearer than 1 comes closer; x and z go sideways and ahead, in parts of what is in sight; turn is an angle.
+  step({ nearer = 1, x = 0, z = 0, turn = 0 }) {
+    const from = this.goal ?? { at: this.look.target, far: this.look.getDistance() }, a = this.look.getAzimuthalAngle()
+    const by = new THREE.Vector3(x, 0, z).multiplyScalar(from.far).applyAxisAngle(new THREE.Vector3(0, 1, 0), a)
+    if (turn) {
+      this.moved = true
+      const off = this.camera.position.clone().sub(this.look.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn)
+      this.camera.position.copy(this.look.target).add(off)
+    } else this.go(from.at.clone().add(by), from.far * nearer)
+  }
+
+  // follow takes the camera a bit closer to its goal, and never lets the floor out of sight.
+  private follow() {
+    const t = this.look.target, was = t.clone()
+    if (this.goal) {
+      const k = moving ? 0.2 : 1, far = this.look.getDistance()
+      t.lerp(this.goal.at, k)
+      const off = this.camera.position.clone().sub(was).setLength(far + (this.goal.far - far) * k)
+      this.camera.position.copy(t).add(off)
+      if (t.distanceTo(this.goal.at) < 0.02 && Math.abs(far - this.goal.far) < 0.05) this.goal = null
+    }
+    if (this.bounds.isEmpty()) return
+    const at = t.clone()
+    t.clamp(this.bounds.min, this.bounds.max)
+    t.y = 0
+    this.camera.position.add(t.clone().sub(at))
+  }
+
   // reset shows everything again.
   reset() {
     this.moved = false
+    this.goal = null
     this.frameAll()
   }
 
@@ -394,6 +446,7 @@ export class Space {
     this.frame = requestAnimationFrame(this.tick) // the browser stops these while the window is hidden
     if (now - this.last < FRAME - 2) return
     this.last = now
+    this.follow()
     this.look.update()
     this.draw(now / 1000)
   }
