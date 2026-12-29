@@ -31,6 +31,11 @@ Settings live in `~/Library/Application Support/Ask Shalom/settings[-fake|-demo]
 
 ## Voice
 
+A call belongs to no chat: "Talk to Shalom" in the top bar starts one for all agents, and it has a strip under the
+top bar on every screen. Every answer is said once: by the call that waits for it, else by the watcher (`refresh`), which puts
+news from several agents that comes together into one update (`gather`). Answers show what they took: hearing you, routing, and
+the agent's own work.
+
 `internal/localvoice` listens with the microphone, finds pauses (0.6 s), turns speech into text with
 whisper.cpp and speaks with the system's voice. The bundle carries its own Whisper (`build/darwin/whisper.sh`); the app downloads the
 speech model (191 MB) into `~/Library/Application Support/Ask Shalom/models` when you first use it.

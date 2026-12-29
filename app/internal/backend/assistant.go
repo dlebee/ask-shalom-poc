@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -21,8 +22,20 @@ type ChatEntry struct {
 	Role  string   `json:"role"` // you, shalom
 	Text  string   `json:"text"`
 	Route *Route   `json:"route,omitempty"`
+	Also  []Route  `json:"also,omitempty"` // the others, when it was several things at once
 	Ask   *AskView `json:"ask,omitempty"`
 	Time  string   `json:"time"`
+	// Timing is how long an answer took, part by part.
+	Timing *Timing `json:"timing,omitempty"`
+}
+
+// Timing in milliseconds; 0 is a part that wasn't there or isn't known.
+type Timing struct {
+	Heard int64 `json:"heard,omitempty"` // from when you stopped talking to having your words
+	Live  bool  `json:"live,omitempty"`  // GPT heard you: working out what you want is in Heard
+	Held  int64 `json:"held,omitempty"`  // on a call, your words shown before they went
+	Route int64 `json:"route,omitempty"` // Shalom making up its mind, and passing it on
+	Agent int64 `json:"agent,omitempty"` // the agent's own work
 }
 
 // Route is the "→ agent · session" tag: where Shalom sent something, or where it came from.
@@ -50,9 +63,9 @@ type PaneRef struct {
 
 // turnResult collects what a turn's tool calls did, for the chat entry and the live pane.
 type turnResult struct {
-	route *Route
-	ask   *AskView
-	focus *PaneRef
+	routes []Route
+	ask    *AskView
+	focus  *PaneRef
 }
 
 // router returns Shalom (shalom/router) over the targets in the settings, rebuilt when they change.
@@ -120,6 +133,11 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 			continue
 		}
 		name := argOf(st.Args, "session")
+		if st.Tool == "send_to_session" || st.Tool == "start_session" {
+			defer func() {
+				b.working(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}, st.Done)
+			}()
+		}
 		if st.Tool == "start_session" {
 			if m := startedRE.FindStringSubmatch(st.Result); m != nil {
 				name = m[1]
@@ -129,7 +147,9 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 		if st.Tool == "show_pane" || st.Tool == "show_file" || st.Tool == "session_status" || st.Tool == "read_output" {
 			route.Dir = "from"
 		}
-		res.route = route
+		if !slices.Contains(res.routes, *route) {
+			res.routes = append(res.routes, *route)
+		}
 		res.focus = &PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}
 		for _, s := range a.Sessions {
 			if s.Name == name && s.State == "needs-you" && st.Tool != "answer" {
@@ -147,7 +167,24 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 	if res.focus != nil {
 		b.setFocus(*res.focus)
 	}
-	return b.entry("shalom", rep.Text, res.route, res.ask), nil
+	to := func(r Route) bool { return r.Dir == "to" }
+	if slices.ContainsFunc(res.routes, to) { // what it looked at on the way doesn't matter then
+		res.routes = slices.DeleteFunc(res.routes, func(r Route) bool { return !to(r) })
+	}
+	if len(res.routes) == 0 {
+		return b.entry("shalom", rep.Text, nil, res.ask), nil
+	}
+	e := b.entry("shalom", rep.Text, &res.routes[0], res.ask)
+	if e.Also = res.routes[1:]; len(e.Also) > 0 {
+		b.mu.Lock()
+		for i := range b.chat {
+			if b.chat[i].ID == e.ID {
+				b.chat[i].Also = e.Also
+			}
+		}
+		b.mu.Unlock()
+	}
+	return e, nil
 }
 
 var startedRE = regexp.MustCompile(`^Started session (\S+) in`)

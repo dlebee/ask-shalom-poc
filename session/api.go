@@ -126,6 +126,10 @@ type Message struct {
 	ID   string `json:"id"`   // stable while the session lives; a message keeps it as its text grows
 	Role string `json:"role"` // you, agent, tool
 	Text string `json:"text"` // Markdown for agent; one line saying what was used for tool
+	// At is when it was said (RFC 3339), Took the milliseconds from what the agent was asked to this.
+	// Both are left out when the program doesn't file them.
+	At   string `json:"at,omitempty"`
+	Took int64  `json:"took,omitempty"`
 }
 
 const (

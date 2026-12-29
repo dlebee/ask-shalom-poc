@@ -88,8 +88,18 @@ export interface ChatEntry {
     "role": string;
     "text": string;
     "route"?: Route | null;
+
+    /**
+     * the others, when it was several things at once
+     */
+    "also"?: Route[] | null;
     "ask"?: AskView | null;
     "time": string;
+
+    /**
+     * Timing is how long an answer took, part by part.
+     */
+    "timing"?: Timing | null;
 }
 
 /**
@@ -344,6 +354,36 @@ export interface TargetView {
     "error"?: string;
 }
 
+/**
+ * Timing in milliseconds; 0 is a part that wasn't there or isn't known.
+ */
+export interface Timing {
+    /**
+     * from when you stopped talking to having your words
+     */
+    "heard"?: number;
+
+    /**
+     * GPT heard you: working out what you want is in Heard
+     */
+    "live"?: boolean;
+
+    /**
+     * on a call, your words shown before they went
+     */
+    "held"?: number;
+
+    /**
+     * Shalom making up its mind, and passing it on
+     */
+    "route"?: number;
+
+    /**
+     * the agent's own work
+     */
+    "agent"?: number;
+}
+
 export type Transcript = shalom$0.Transcript;
 
 export type VoiceExtras = shalom$0.VoiceExtras;
@@ -421,4 +461,9 @@ export interface VoiceState {
      */
     "ring": number;
     "on": boolean;
+
+    /**
+     * Heard is how long it took to have your last words once you stopped talking, in milliseconds.
+     */
+    "heard"?: number;
 }

@@ -28,6 +28,8 @@ type VoiceState struct {
 	// Ring counts the calls to GPT. While On, the window carries the sound of the last one.
 	Ring int  `json:"ring"`
 	On   bool `json:"on"`
+	// Heard is how long it took to have your last words once you stopped talking, in milliseconds.
+	Heard int64 `json:"heard,omitempty"`
 }
 
 type voiceRun struct {
@@ -47,12 +49,14 @@ type voiceRun struct {
 	done    chan struct{}
 	// asked is the question each session had when you heard it: a yes answers that one and no later
 	// one.
-	asked map[PaneRef]string
-	live  shalom.LiveState // of a call with GPT
+	asked  map[PaneRef]string
+	live   shalom.LiveState // of a call with GPT
+	took   time.Duration    // to have your last words once you stopped talking
+	saying string           // what is being spoken
 }
 
 func (r *voiceRun) state() VoiceState {
-	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note, Text: r.pending, Ring: r.live.Ring, On: r.live.On}
+	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note, Text: r.pending, Ring: r.live.Ring, On: r.live.On, Heard: r.took.Milliseconds()}
 }
 
 func (b *Backend) voiceState() VoiceState {
@@ -177,6 +181,9 @@ func (b *Backend) hear(run *voiceRun, tr Transcript) {
 		return
 	}
 	run.partial = tr.Text
+	if tr.Final && tr.Text != "" {
+		run.took = tr.Took
+	}
 	if tr.Final {
 		run.heard, run.partial = strings.TrimSpace(run.heard+" "+tr.Text), ""
 	}
@@ -201,6 +208,7 @@ func (b *Backend) StopListening() (string, error) {
 	if run == nil || run.mode == "call" {
 		return "", nil
 	}
+	since := time.Now()
 	time.Sleep(lastWord)
 	run.cancel()
 	<-run.done
@@ -210,7 +218,9 @@ func (b *Backend) StopListening() (string, error) {
 	if run.dropped {
 		return "", nil
 	}
-	return strings.TrimSpace(run.heard + " " + run.partial), nil
+	text := strings.TrimSpace(run.heard + " " + run.partial)
+	b.dictated = heardWords{text, time.Since(since)}
+	return text, nil
 }
 
 func (b *Backend) endVoice(run *voiceRun) {
@@ -269,6 +279,7 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 	if run.to != nil {
 		start("", false) // a question already waiting is said first
 	}
+	cut := "" // what a sound stopped us saying
 	tk := time.NewTicker(300 * time.Millisecond)
 	defer tk.Stop()
 	for {
@@ -289,8 +300,17 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 				tctx, cancel := context.WithCancel(ctx)
 				cur.cancel()
 				cur.cancel = cancel
+				b.mu.Lock()
+				run.saying = ""
+				b.mu.Unlock()
 				b.setPhase(run, "answering", "")
-				go b.sayIn(tctx, run)(<-run.news, "")
+				go func() {
+					if s := b.gather(tctx, run, <-run.news); s != "" {
+						b.sayIn(tctx, run)(s, "")
+					} else if b.isAnswering(run) {
+						b.setPhase(run, "listening", "")
+					}
+				}()
 			}
 			continue
 		}
@@ -303,9 +323,10 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 		}
 		if !tr.Final {
 			b.mu.Lock()
-			speaking := run.phase == "answering"
+			speaking, saying := run.phase == "answering", run.saying
 			b.mu.Unlock()
 			if speaking {
+				cut = saying
 				cur.cancel()
 			}
 			continue
@@ -315,7 +336,13 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 		b.mu.Unlock()
 		if tr.Text != "" && !dropped {
 			start(tr.Text, tr.Doubt)
+		} else if cut != "" { // it was only a noise: say it again
+			select {
+			case run.news <- cut:
+			default:
+			}
 		}
+		cut = ""
 	}
 	cur.cancel()
 }
@@ -335,10 +362,56 @@ func (b *Backend) tell(key, text string) {
 	b.aloud(key, func() string { return text })
 }
 
+// gatherFor is how long it waits for more news before it tells the first.
+const gatherFor = 1200 * time.Millisecond
+
+// gather is first and what else came in meanwhile, as one update. When you start talking it puts them all
+// back, for the next quiet moment, and gives "".
+func (b *Backend) gather(ctx context.Context, run *voiceRun, first string) string {
+	news := []string{first}
+	over := time.After(gatherFor)
+	for more := true; more; {
+		select {
+		case s := <-run.news:
+			news = append(news, s)
+		case <-over:
+			more = false
+		case <-ctx.Done():
+			more = false
+		}
+	}
+	text := first
+	if len(news) > 1 && ctx.Err() == nil {
+		dctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		defer cancel()
+		one, err := b.router().Digest(dctx, news)
+		if err != nil { // then one after another
+			for i := range news {
+				news[i] = spoken(news[i])
+			}
+			one = strings.Join(news, " ")
+		}
+		text = one
+	}
+	if ctx.Err() == nil {
+		return text
+	}
+	for _, s := range news {
+		select {
+		case run.news <- s:
+		default:
+		}
+	}
+	return ""
+}
+
 // sayIn speaks in a call until ctx ends, and then listens again.
 func (b *Backend) sayIn(ctx context.Context, run *voiceRun) func(s, note string) {
 	return func(s, note string) {
 		if s = spoken(s); s != "" && ctx.Err() == nil {
+			b.mu.Lock()
+			run.saying = s
+			b.mu.Unlock()
 			b.setPhase(run, "answering", note)
 			if err := b.w.Voice.Speak(ctx, s); err != nil && ctx.Err() == nil {
 				note = "It can't speak: " + err.Error()
@@ -360,12 +433,17 @@ func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bo
 		}
 		return
 	}
+	b.mu.Lock()
+	tm := Timing{Heard: run.took.Milliseconds()}
+	b.mu.Unlock()
+	since := time.Now()
 	if !b.held(ctx, run) {
 		close(sent)
 		return
 	}
+	tm.Held = time.Since(since).Milliseconds()
 	b.setPhase(run, "sending", "")
-	d, err := b.deliver(ctx, run, text, doubt)
+	d, err := b.deliver(ctx, run, text, doubt, tm)
 	close(sent)
 	b.outcome(ctx, run, d, err, say, func() { b.setPhase(run, "working", "") })
 }
@@ -380,6 +458,13 @@ func (b *Backend) outcome(ctx context.Context, run *voiceRun, d delivery, err er
 	case d.pane == nil && d.follow == nil:
 		say(d.reply, "")
 	default:
+		p := d.pane
+		if p == nil {
+			p = d.follow
+		}
+		// Until this gives up, the answer is this call's to say. Afterwards the watcher says it (refresh).
+		leave := b.willSay(paneKey(*p))
+		defer leave(false)
 		if d.follow != nil { // Shalom passed it on: stay for the answer, unless you say something else
 			d.pane = d.follow
 			say("Sent to "+d.pane.Agent+".", "")
@@ -389,6 +474,7 @@ func (b *Backend) outcome(ctx context.Context, run *voiceRun, d delivery, err er
 		}
 		working()
 		s, err := b.waitTurn(ctx, *d.pane)
+		leave(ctx.Err() == nil && err == nil)
 		switch {
 		case ctx.Err() != nil:
 		case err != nil:
@@ -478,16 +564,16 @@ type delivery struct {
 	unanswered string      // or why a waiting question is still open
 }
 
-func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt bool) (delivery, error) {
+func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt bool, tm Timing) (delivery, error) {
 	toShalom := func(text string) (delivery, error) {
-		entries, err := b.Send(text)
+		entries, err := b.send(text, tm)
 		for _, e := range entries {
 			b.emit(EventChat, e)
 		}
 		d := delivery{entries: entries}
 		if len(entries) == 2 {
 			d.reply = entries[1].Text
-			if r := entries[1].Route; r != nil && r.Dir == "to" && r.Session != "" && entries[1].Ask == nil {
+			if r := entries[1].Route; r != nil && r.Dir == "to" && r.Session != "" && entries[1].Ask == nil && len(entries[1].Also) == 0 { // several: the watcher tells about each
 				d.follow = &PaneRef{Target: r.Target, Namespace: r.Namespace, Agent: r.Agent, Session: r.Session}
 			}
 		}
@@ -662,6 +748,8 @@ func (b *Backend) aloud(key string, text func() string) {
 	}
 	go func() {
 		if t := spoken(text()); t != "" {
+			b.loud.Lock() // after the one being read, not over it
+			defer b.loud.Unlock()
 			_ = b.ReadAloud(key, t)
 		}
 	}()

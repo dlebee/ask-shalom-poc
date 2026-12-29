@@ -44,3 +44,13 @@ func TestParseFirstCall(t *testing.T) {
 		t.Errorf("%+v %v", m, err)
 	}
 }
+
+func TestParseSeveral(t *testing.T) {
+	m, err := Parse("Sure:\n" + `[{"tool": "send_to_session", "arguments": {"agent": "docs"}}, {"tool": "show_pane"}, {"tool": "send_to_session", "arguments": {"agent": "docs"}}]`)
+	if err != nil || len(m.ToolCalls) != 2 || m.ToolCalls[0].Arguments["agent"] != "docs" || m.ToolCalls[1].Name != "show_pane" || m.ToolCalls[0].ID == m.ToolCalls[1].ID {
+		t.Errorf("%+v %v", m, err)
+	}
+	if m, _ := Parse(`{"reply": "Pick one: [{a}]"}`); m.Content != "Pick one: [{a}]" {
+		t.Errorf("%+v", m)
+	}
+}

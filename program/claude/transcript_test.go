@@ -46,10 +46,28 @@ func TestTranscript(t *testing.T) {
 		{Role: "tool", Text: "Bash: go test ./..."}, {Role: "tool", Text: "TodoWrite"}, {Role: "you", Text: "thanks"},
 	}
 	if got := (Program{}).ParseTranscript(string(out)); !slices.Equal(got, want) {
-		t.Fatalf("%q", got)
+		t.Fatalf("%+v", got)
 	}
 	argv = Program{}.Transcript("missing")
 	if exec.Command(argv[0], argv[1:]...).Run() == nil {
 		t.Error("a missing file must fail")
+	}
+}
+
+func TestTook(t *testing.T) {
+	got := Program{}.ParseTranscript(`{"role":"you","text":"go","at":"2026-12-29T03:00:00.000Z"}
+{"role":"tool","text":"Bash: ls","at":"2026-12-29T03:00:02.500Z"}
+{"role":"agent","text":"done","at":"2026-12-29T03:00:04.000Z"}
+{"role":"you","text":"<task-notification>later</task-notification>","at":"2026-12-29T04:00:00.000Z"}
+{"role":"agent","text":"that is done too","at":"2026-12-29T04:00:03.000Z"}
+{"role":"agent","text":"no time","at":null}`)
+	want := []int64{0, 2500, 4000, 3000, 0} // not an hour: it had nothing to do meanwhile
+	if len(got) != len(want) {
+		t.Fatalf("%+v", got)
+	}
+	for i := range want {
+		if got[i].Took != want[i] {
+			t.Errorf("%d: %d, want %d", i, got[i].Took, want[i])
+		}
 	}
 }

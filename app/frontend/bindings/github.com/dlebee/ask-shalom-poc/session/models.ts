@@ -24,6 +24,13 @@ export interface Message {
      * Markdown for agent; one line saying what was used for tool
      */
     "text": string;
+
+    /**
+     * At is when it was said (RFC 3339), Took the milliseconds from what the agent was asked to this.
+     * Both are left out when the program doesn't file them.
+     */
+    "at"?: string;
+    "took"?: number;
 }
 
 /**

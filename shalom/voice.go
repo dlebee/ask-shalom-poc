@@ -25,6 +25,8 @@ type Transcript struct {
 	// Dropped is what somebody else said, left out on purpose. It comes alone, after the final transcript
 	// it was cut from, and is only for showing.
 	Dropped string `json:"dropped,omitempty"`
+	// Took, on a final one, is from the end of the speech to having its words.
+	Took time.Duration `json:"-"`
 }
 
 // VoiceSetup says what a Voice still needs before it can listen.

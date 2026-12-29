@@ -6,6 +6,7 @@ import { VoiceTuning } from './VoiceTuning'
 import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
+import { CallStrip } from './Composer'
 import { ShalomModelFields } from './Models'
 
 type Props = {
@@ -42,6 +43,7 @@ export function SettingsScreen({ page, info, onPage, onSettings, onDone }: Props
           <button class="btn btn-primary" onClick={onDone}>Done</button>
         </div>
       </header>
+      <CallStrip />
       {page === 'targets' ? <Targets onSettings={onSettings} /> : <Voice info={info} onSettings={onSettings} />}
     </>
   )

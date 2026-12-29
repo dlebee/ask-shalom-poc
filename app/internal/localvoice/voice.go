@@ -205,6 +205,8 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		}(running)
 	}
 	finish := func() {
+		// The pause that told it was over counts too.
+		paused, since := time.Duration(max(0, len(audio)-voiced))*time.Second/Rate, time.Now()
 		if running != nil {
 			best, running = <-running, nil
 		}
@@ -239,7 +241,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 			if text := words(); text != "" || told {
 				tell()
 				mine(text)
-				out <- shalom.Transcript{Text: text, Final: true}
+				out <- shalom.Transcript{Text: text, Final: true, Took: paused + time.Since(since)}
 			}
 			return
 		}
@@ -260,7 +262,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		}
 		mine(text)
 		if told {
-			out <- shalom.Transcript{Text: text, Final: true, Doubt: doubt}
+			out <- shalom.Transcript{Text: text, Final: true, Doubt: doubt, Took: paused + time.Since(since)}
 		}
 		if sound == nil || &sound[0] != &said[0] { // say what was left out
 			if d := leftOut(words(), text); d != "" {

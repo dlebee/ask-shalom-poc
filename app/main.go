@@ -115,12 +115,13 @@ func main() {
 		MinWidth:  1024,
 		MinHeight: 640,
 		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 60,
+			InvisibleTitleBarHeight: 48,
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
 		BackgroundColour: application.NewRGB(0xFA, 0xF7, 0xF0),
 		URL:              "/" + os.Getenv("ASKSHALOM_START"),
 	})
+	stayAwake()
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

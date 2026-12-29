@@ -26,6 +26,7 @@ export type {
     Settings,
     SignInState,
     TargetView,
+    Timing,
     Transcript,
     VoiceExtras,
     VoiceLoad,

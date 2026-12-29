@@ -11,7 +11,7 @@ func (b *Backend) Answered(ctx context.Context, to PaneRef, text string, doubt b
 	if err != nil {
 		return "", err
 	}
-	d, err := b.deliver(ctx, &voiceRun{to: &to, asked: map[PaneRef]string{p: s.Ask}}, text, doubt)
+	d, err := b.deliver(ctx, &voiceRun{to: &to, asked: map[PaneRef]string{p: s.Ask}}, text, doubt, Timing{})
 	return d.unanswered, err
 }
 
@@ -19,3 +19,5 @@ func SetHold(d time.Duration) { holdFor = d }
 
 // Watch does what the app does by itself while it runs.
 func (b *Backend) Watch(ctx context.Context) { go b.watch(ctx) }
+
+func (b *Backend) Tell(text string) { b.tell("", text) }

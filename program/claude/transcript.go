@@ -5,14 +5,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
-// transcriptJQ keeps what was said and which tools ran, one {role,text} per line; tool results,
+// transcriptJQ keeps what was said and which tools ran, one {role,text,at} per line; tool results,
 // thinking, subagents and Claude Code's own notes stay out. -R with fromjson? passes over a last line
 // that is still being written.
-const transcriptJQ = `fromjson? | select((.type=="user" or .type=="assistant") and (.isMeta|not) and (.isSidechain|not) and (.isCompactSummary|not)) | (if .type=="assistant" and .message.model then {role:"model",text:.message.model} else empty end), (if .type=="assistant" and .message.usage then .message.usage | {role:"usage",text:([.input_tokens,.cache_read_input_tokens,.cache_creation_input_tokens,.output_tokens]|map(. // 0)|add|tostring)} else empty end), (.type as $t | .message.content | if type=="string" then [{type:"text",text:.}] else . end | .[]? | if .type=="text" then {role:(if $t=="user" then "you" else "agent" end),text:.text} elif .type=="tool_use" then {role:"tool",text:(.name+": "+((.input.command // .input.file_path // .input.pattern // .input.url // .input.query // .input.description // "")|tostring|.[0:400]))} else empty end)`
+const transcriptJQ = `fromjson? | select((.type=="user" or .type=="assistant") and (.isMeta|not) and (.isSidechain|not) and (.isCompactSummary|not)) | .timestamp as $at | ((if .type=="assistant" and .message.model then {role:"model",text:.message.model} else empty end), (if .type=="assistant" and .message.usage then .message.usage | {role:"usage",text:([.input_tokens,.cache_read_input_tokens,.cache_creation_input_tokens,.output_tokens]|map(. // 0)|add|tostring)} else empty end), (.type as $t | .message.content | if type=="string" then [{type:"text",text:.}] else . end | .[]? | if .type=="text" then {role:(if $t=="user" then "you" else "agent" end),text:.text} elif .type=="tool_use" then {role:"tool",text:(.name+": "+((.input.command // .input.file_path // .input.pattern // .input.url // .input.query // .input.description // "")|tostring|.[0:400]))} else empty end)) | .+{at:$at}`
 
 // Transcript reads the session's file: ~/.claude/projects/<folder>/<id>.jsonl. jq is one of the
 // toolchains every agent has.
@@ -44,6 +45,7 @@ var notSaid = regexp.MustCompile(`^(<(command-name|command-message|local-command
 
 func (Program) ParseTranscript(out string) []session.Message {
 	var msgs []session.Message
+	var asked time.Time // what it is answering; a note that its background work is done counts too
 	for _, l := range strings.Split(out, "\n") {
 		var m session.Message
 		if json.Unmarshal([]byte(l), &m) != nil || m.Role == roleUsage || m.Role == roleModel {
@@ -52,6 +54,12 @@ func (Program) ParseTranscript(out string) []session.Message {
 		m.Text = strings.TrimSpace(m.Text)
 		if m.Role == session.RoleTool {
 			m.Text = strings.TrimSuffix(m.Text, ":")
+		}
+		at, err := time.Parse(time.RFC3339, m.At)
+		if m.Role == session.RoleYou {
+			asked = at
+		} else if err == nil && !asked.IsZero() {
+			m.Took = max(0, at.Sub(asked).Milliseconds())
 		}
 		if m.Text == "" || m.Role == session.RoleYou && notSaid.MatchString(m.Text) {
 			continue

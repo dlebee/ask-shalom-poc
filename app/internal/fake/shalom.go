@@ -56,6 +56,9 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, _ []shalom.Tool
 		}
 	}
 	last := msgs[len(msgs)-1]
+	if strings.HasPrefix(last.Content, "News 1:") {
+		return say(fmt.Sprintf("%d agents have news.", strings.Count(last.Content, "News "))), nil
+	}
 	if strings.Contains(strings.ToLower(user), "take your time") { // to see what waiting looks like
 		select {
 		case <-ctx.Done():

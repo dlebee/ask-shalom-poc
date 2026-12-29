@@ -78,6 +78,11 @@ func NewWorld(seed bool) *World {
 			{Role: "tool", Text: "Grep: redirect_to"}, {Role: "tool", Text: "Read: internal/auth/session.go"}, {Role: "tool", Text: "Execute: go test ./internal/auth/ -run Redirect"},
 			{Role: "agent", Text: "Found it. `Redirect` runs **before** the new session is saved:\n\n1. The reset signs you out\n2. The redirect checks the *old* session\n3. It sends you back to `/login`\n\n```go\nif err := store.Save(ctx, s); err != nil {\n\treturn err\n}\nhttp.Redirect(w, r, next, http.StatusSeeOther)\n```\n\n## What changes\n\n- `session.go`: save first, then redirect\n- `session_test.go`: a test for the reset path\n\nSee https://go.dev/doc/ for the handler rules."},
 		}
+		began := time.Now().Add(-4 * time.Minute)
+		for i, after := range []time.Duration{0, 3 * time.Second, 5 * time.Second, 41 * time.Second, 67 * time.Second} {
+			m := &b.sessions["fix-login"].said[i]
+			m.At, m.Took = began.Add(after).Format(time.RFC3339), after.Milliseconds()
+		}
 		far := 60
 		b.sessions["fix-login"].Note, b.sessions["fix-login"].Progress = "Tests pass, now the reset path", &far
 		b.sessions["fix-login"].Page = &session.Page{Path: "/home/agent/work/dashboard.html"}

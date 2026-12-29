@@ -77,8 +77,10 @@ func (v *voice) wait(t *testing.T, n int) string {
 	return ""
 }
 
+var holdOnce sync.Once // tests side by side share it
+
 func setup(t *testing.T) (*backend.Backend, *voice, func(agent, session string) string) {
-	backend.SetHold(300 * time.Millisecond)
+	holdOnce.Do(func() { backend.SetHold(300 * time.Millisecond) })
 	w, v := fake.Wiring(true), &voice{}
 	w.Voice = v
 	b, err := backend.New(w, filepath.Join(t.TempDir(), "settings.json"))
@@ -288,5 +290,100 @@ func TestCallSaysStarted(t *testing.T) {
 	v.hear("ask fresh to say hello", true) // and the call goes on
 	if got := v.wait(t, 2); got == "" {
 		t.Fatal("nothing said")
+	}
+}
+
+func (v *voice) all() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.spoken)
+}
+
+// A noise stops what is being said, so that you can speak. When it turns out to be nothing, it is said again.
+func TestNoiseLosesNothing(t *testing.T) {
+	b, v, _ := setup(t)
+	v.slow = time.Second
+	if err := b.StartListening("call", nil); err != nil {
+		t.Fatal(err)
+	}
+	defer b.StopVoice()
+	v.hear("anything waiting on me?", true)
+	first := v.wait(t, 1)
+	v.hear("", false)
+	v.hear("", true)
+	if again := v.wait(t, 2); again != first {
+		t.Fatalf("%q, then %q", first, again)
+	}
+}
+
+// The answer to something you asked is said once, also when you said something else meanwhile.
+func TestAnswerSaidOnce(t *testing.T) {
+	for _, more := range []bool{false, true} {
+		t.Run(map[bool]string{false: "waiting", true: "moved on"}[more], func(t *testing.T) {
+			t.Parallel()
+			b, v, _ := setup(t)
+			b.Watch(t.Context())
+			time.Sleep(300 * time.Millisecond) // it knows the sessions
+			if err := b.StartListening("call", nil); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(b.StopVoice)
+			v.hear("ask builder to write the docs in session docs", true)
+			v.wait(t, 1)
+			if more {
+				v.hear("anything waiting on me?", true)
+			}
+			count := func() (n int) {
+				for _, s := range v.all() {
+					if strings.Contains(s, "Waiting for your next message") {
+						n++
+					}
+				}
+				return n
+			}
+			for i := 0; count() == 0; i++ {
+				if i == 200 {
+					t.Fatalf("never said: %q", v.all())
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			time.Sleep(3 * time.Second) // the watcher looks every 2
+			if n := count(); n != 1 {
+				t.Fatalf("said %d times: %q", n, v.all())
+			}
+		})
+	}
+}
+
+func TestTiming(t *testing.T) {
+	b, v, _ := setup(t)
+	if err := b.StartListening("call", nil); err != nil {
+		t.Fatal(err)
+	}
+	defer b.StopVoice()
+	v.in <- shalom.Transcript{Text: "anything waiting on me?", Final: true, Took: 700 * time.Millisecond}
+	v.wait(t, 1)
+	c := b.Chat()
+	tm := c[len(c)-1].Timing
+	if tm == nil || tm.Heard != 700 || tm.Held < 250 || tm.Held > 900 || tm.Agent != 0 {
+		t.Fatalf("%+v", tm)
+	}
+}
+
+// Two agents that have news at the same time are told about in one go.
+func TestNewsTogether(t *testing.T) {
+	b, v, _ := setup(t)
+	if err := b.StartListening("call", nil); err != nil {
+		t.Fatal(err)
+	}
+	defer b.StopVoice()
+	b.Tell("builder answered. All green.")
+	b.Tell("reviewer needs you. Merge it?")
+	if got := v.wait(t, 1); got != "2 agents have news." {
+		t.Fatalf("%q", got)
+	}
+	b.Tell("builder answered. All green.")
+	if got := v.wait(t, 2); got != "builder answered. All green." {
+		t.Fatalf("%q", got)
 	}
 }

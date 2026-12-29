@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -109,8 +111,9 @@ func (m *Model) Close() error {
 }
 
 const protocol = `
-You can call tools. Answer with exactly ONE JSON object and nothing else, no code fences:
-  {"tool": "<tool name>", "arguments": {...}}   to call one tool, or
+You can call tools. Answer with exactly ONE JSON value and nothing else, no code fences:
+  {"tool": "<tool name>", "arguments": {...}}   to call one tool,
+  [{"tool": ...}, {"tool": ...}]                to call several, when the user asked for more than one thing, or
   {"reply": "<text for the user>"}              to answer the user.
 After a tool call you will see its result and answer again. These are your only tools: never use one of your own, and don't look at files.`
 
@@ -138,8 +141,15 @@ func render(msgs []shalom.Message, tools []shalom.Tool) (system, prompt string) 
 		case "user":
 			fmt.Fprintf(&conv, "USER: %s\n", x.Content)
 		case "assistant":
+			var calls []any
 			for _, tc := range x.ToolCalls {
-				b, _ := json.Marshal(map[string]any{"tool": tc.Name, "arguments": tc.Arguments})
+				calls = append(calls, map[string]any{"tool": tc.Name, "arguments": tc.Arguments})
+			}
+			if len(calls) > 0 {
+				b, _ := json.Marshal(calls)
+				if len(calls) == 1 {
+					b, _ = json.Marshal(calls[0])
+				}
 				fmt.Fprintf(&conv, "YOU: %s\n", b)
 			}
 			if x.Content != "" {
@@ -291,6 +301,30 @@ func Parse(s string) (shalom.Message, error) {
 	s = strings.TrimPrefix(s, "```")
 	s = strings.TrimSuffix(s, "```")
 	s = strings.TrimSpace(s)
+	type call struct {
+		Tool      string         `json:"tool"`
+		Arguments map[string]any `json:"arguments"`
+	}
+	if i := strings.Index(s, "["); i >= 0 && strings.HasPrefix(strings.TrimSpace(s[i+1:]), "{") && !strings.Contains(s[:i], "{") {
+		var list []call
+		if json.NewDecoder(strings.NewReader(s[i:])).Decode(&list) == nil {
+			var calls []shalom.ToolCall
+			for _, c := range list {
+				if c.Arguments == nil {
+					c.Arguments = map[string]any{}
+				}
+				again := slices.ContainsFunc(calls, func(o shalom.ToolCall) bool {
+					return o.Name == c.Tool && reflect.DeepEqual(o.Arguments, c.Arguments)
+				})
+				if c.Tool != "" && !again {
+					calls = append(calls, shalom.ToolCall{ID: fmt.Sprintf("call_%d", len(calls)), Name: c.Tool, Arguments: c.Arguments})
+				}
+			}
+			if len(calls) > 0 {
+				return shalom.Message{Role: "assistant", ToolCalls: calls}, nil
+			}
+		}
+	}
 	if i := strings.Index(s, "{"); i >= 0 {
 		if j := strings.LastIndex(s, "}"); j > i {
 			var v struct {

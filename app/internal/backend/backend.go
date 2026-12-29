@@ -64,9 +64,14 @@ type Backend struct {
 	chat     []ChatEntry
 	seq      int
 	focus    *PaneRef
-	last     map[string]string  // agent/session -> state, for "it's done" notices
-	voice    *voiceRun          // nil: not listening
-	speak    context.CancelFunc // stops what is being read aloud
+	last     map[string]string    // agent/session -> state, for "it's done" notices
+	since    map[string]time.Time // the same -> when it began on what it is working on
+	waiters  map[string]int       // the same -> calls waiting to say its answer
+	said     map[string]time.Time // the same -> when a call last had its answer to say
+	dictated heardWords           // what click to talk heard last
+	loud     sync.Mutex           // one answer is read aloud at a time
+	voice    *voiceRun            // nil: not listening
+	speak    context.CancelFunc   // stops what is being read aloud
 	speakN   int
 	emit     func(name string, data any)
 	cancel   context.CancelFunc
@@ -91,7 +96,7 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
+	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, since: map[string]time.Time{}, waiters: map[string]int{}, said: map[string]time.Time{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
 	b.firstModel()
 	return b, nil
 }
@@ -417,6 +422,18 @@ func (b *Backend) Chat() []ChatEntry {
 
 // Send is a message to Shalom. It returns your entry and Shalom's answer.
 func (b *Backend) Send(text string) ([]ChatEntry, error) {
+	b.mu.Lock()
+	d := b.dictated
+	b.dictated = heardWords{}
+	b.mu.Unlock()
+	var tm Timing
+	if d.text != "" && strings.Contains(text, d.text) {
+		tm.Heard = d.took.Milliseconds()
+	}
+	return b.send(text, tm)
+}
+
+func (b *Backend) send(text string, tm Timing) ([]ChatEntry, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, nil
@@ -434,7 +451,9 @@ func (b *Backend) Send(text string) ([]ChatEntry, error) {
 	b.asking[n] = cancel
 	b.mu.Unlock()
 	b.emit(EventThinking, true)
+	t0 := time.Now()
 	reply, err := b.runTurn(ctx, text)
+	tm.Route = time.Since(t0).Milliseconds()
 	b.mu.Lock()
 	delete(b.asking, n)
 	left := len(b.asking) > 0
@@ -445,6 +464,7 @@ func (b *Backend) Send(text string) ([]ChatEntry, error) {
 	} else if err != nil {
 		reply = b.entry("shalom", "Something went wrong: "+err.Error(), nil, nil)
 	}
+	reply = b.timed(reply, tm)
 	go b.refresh(context.Background())
 	b.aloud(reply.ID, func() string { return reply.Text })
 	return []ChatEntry{me, reply}, nil
@@ -467,6 +487,7 @@ func (b *Backend) SendDirect(p PaneRef, text string) error {
 	} else if s.State == "needs-you" {
 		return fmt.Errorf("%s is waiting for your answer first: approve it or not", p.Agent)
 	}
+	b.working(p, time.Now())
 	return b.TypeInTerminal(p, text)
 }
 
@@ -512,9 +533,12 @@ func (b *Backend) TypeInTerminal(p PaneRef, text string) error {
 		b.aloud(paneKey(p), func() string {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			defer cancel()
+			leave := b.willSay(paneKey(p))
+			defer leave(false)
 			if s, err := b.waitTurn(ctx, p); err != nil || s.State != "done" && s.State != "idle" {
 				return ""
 			}
+			leave(true)
 			return b.lastAnswer(ctx, p)
 		})
 	}
@@ -634,15 +658,81 @@ func (b *Backend) watch(ctx context.Context) {
 	}
 }
 
-// answered says what an agent came back with, not only that it did.
-func (b *Backend) answered(agent, name string, r *Route) {
+// working notes when a session was given something to do.
+func (b *Backend) working(p PaneRef, at time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if key := paneKey(p); b.since[key].IsZero() || b.last[key] != "running" && b.last[key] != "needs-you" {
+		b.since[key] = at
+	}
+}
+
+// heardWords is what click to talk heard, and how long that took once you had stopped.
+type heardWords struct {
+	text string
+	took time.Duration
+}
+
+func (b *Backend) timed(e ChatEntry, tm Timing) ChatEntry {
+	e.Timing = &tm
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.chat {
+		if b.chat[i].ID == e.ID {
+			b.chat[i].Timing = &tm
+		}
+	}
+	return e
+}
+
+// willSay keeps the watcher from saying a session's answer as well. The function it gives ends that; have:
+// the answer came and is being said. Only its first call counts.
+func (b *Backend) willSay(key string) func(have bool) {
+	b.mu.Lock()
+	b.waiters[key]++
+	b.mu.Unlock()
+	var once sync.Once
+	return func(have bool) {
+		once.Do(func() {
+			b.mu.Lock()
+			defer b.mu.Unlock()
+			if b.waiters[key]--; b.waiters[key] == 0 {
+				delete(b.waiters, key)
+			}
+			if have {
+				b.said[key] = time.Now()
+			}
+		})
+	}
+}
+
+// isSaid: somebody is waiting to say this session's answer, or has just had it.
+func (b *Backend) isSaid(key string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.waiters[key] > 0 || time.Since(b.said[key]) < 10*time.Second
+}
+
+// answered says what an agent came back with, not only that it did. aloud: no call is saying it.
+func (b *Backend) answered(agent, name string, r *Route, took time.Duration, aloud bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	text := gist(b.lastAnswer(ctx, PaneRef{Target: r.Target, Namespace: r.Namespace, Agent: agent, Session: name}))
+	full := b.lastAnswer(ctx, PaneRef{Target: r.Target, Namespace: r.Namespace, Agent: agent, Session: name})
+	text := gist(full)
 	if text == "" {
 		text = agent + " answered in " + name + "."
+		full = text
+	} else {
+		full = agent + " answered. " + full
 	}
-	b.emit(EventChat, b.entry("shalom", text, r, nil))
+	e := b.entry("shalom", text, r, nil)
+	if took > 0 {
+		e = b.timed(e, Timing{Agent: took.Milliseconds()})
+	}
+	b.emit(EventChat, e)
+	if aloud {
+		b.tell(e.ID, full)
+	}
 }
 
 // hasStarted is true once for an agent that was starting. It waits a little for word on whether the
@@ -689,6 +779,19 @@ func (b *Backend) refresh(ctx context.Context) {
 			b.mu.Lock()
 			prev, seen := b.last[key]
 			b.last[key] = s.State
+			var took time.Duration
+			switch at := b.since[key]; {
+			case s.State == "running" && prev != "running" && prev != "needs-you":
+				delete(b.said, key)
+				if at.IsZero() && seen {
+					b.since[key] = time.Now()
+				}
+			case s.State != "running" && s.State != "needs-you" && seen && prev != s.State:
+				if !at.IsZero() {
+					took = time.Since(at)
+				}
+				delete(b.since, key)
+			}
 			b.mu.Unlock()
 			if !seen || prev == s.State {
 				continue
@@ -697,13 +800,21 @@ func (b *Backend) refresh(ctx context.Context) {
 			switch s.State {
 			case "done", "idle":
 				if prev == "running" {
-					go b.answered(a.Name, s.Name, r)
+					go b.answered(a.Name, s.Name, r, took, !b.isSaid(key))
 				}
 			case "needs-you":
 				ask := &AskView{Route: *r, Question: s.Ask}
-				b.emit(EventChat, b.entry("shalom", a.Name+" needs you: "+s.Ask, r, ask))
+				e := b.entry("shalom", a.Name+" needs you: "+s.Ask, r, ask)
+				b.emit(EventChat, e)
+				if !b.isSaid(key) {
+					b.tell(e.ID, a.Name+" needs you. "+strings.ReplaceAll(strings.TrimPrefix(s.Ask, signIn), " · ", ". "))
+				}
 			case "failed":
-				b.emit(EventChat, b.entry("shalom", s.Name+" on "+a.Name+" failed.", r, nil))
+				e := b.entry("shalom", s.Name+" on "+a.Name+" failed.", r, nil)
+				b.emit(EventChat, e)
+				if !b.isSaid(key) {
+					b.tell(e.ID, e.Text)
+				}
 			}
 		}
 	}

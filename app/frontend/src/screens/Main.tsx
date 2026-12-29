@@ -5,9 +5,9 @@ import { Brand, Logo, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
-import { Avatar, ModeBadge, PaneNote, StateText, errText, stateLabel } from './common'
+import { Avatar, ModeBadge, PaneNote, StateText, Times, errText, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
-import { Composer } from './Composer'
+import { CallStrip, Composer, TalkButton } from './Composer'
 import { Divider, useSize } from './Divider'
 import { FileList, FileViewer, Files, LivePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
@@ -52,8 +52,9 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
     <>
       <header class="topbar">
         <div class="topbar-left"><Brand /><ModeBadge mode={info.mode} /></div>
-        <button class="link-btn" onClick={onSettings}><SlidersIcon />Settings</button>
+        <div class="topbar-right"><TalkButton info={info} /><button class="link-btn" onClick={onSettings}><SlidersIcon />Settings</button></div>
       </header>
+      <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
         <Sidebar agents={agents} selected={selected} onSelect={setSelected} onNewAgent={onNewAgent} />
         <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
@@ -149,7 +150,7 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
   }
 
   const tag = (r: NonNullable<ChatEntry['route']>) => (
-    <button class="route-chip" title="Show it live" onClick={() => {
+    <button key={`${r.agent}/${r.session}`} class="route-chip" title="Show it live" onClick={() => {
       const p = { target: r.target, namespace: r.namespace, agent: r.agent, session: r.session }
       r.session ? Backend.SetFocus(p) : onAgent(p)
     }}>
@@ -161,8 +162,7 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
     <section class="middle beside" aria-label="Talking to Shalom">
       <div class="agent-head">
         <div class="middle-head">
-          <h1>Shalom</h1>
-          <span class="head-sub">Say or type anything. It goes to the right agent.</span>
+          <h1 title="Say or type anything. It goes to the right agent.">Shalom</h1>
         </div>
         <ShalomModel context={context} />
       </div>
@@ -177,9 +177,13 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
           <div class="bubble-me" key={e.id}>{e.text}</div>
         ) : (
           <div class="shalom-says" key={e.id}>
-            {e.route && tag(e.route)}
             <span>{e.text}</span>
-            <SpeakerButton id={e.id} read={() => Backend.ReadAloud(e.id, e.text)} />
+            <div class="said-meta">
+              {e.route && tag(e.route)}
+              {(e.also ?? []).map(tag)}
+              <Times t={e.timing} sent={e.route?.dir === 'to'} />
+              <SpeakerButton id={e.id} read={() => Backend.ReadAloud(e.id, e.text)} />
+            </div>
             {e.ask && (e.ask.answered ? (
               <span class="small muted">{e.ask.answered === 'approved' ? 'You approved.' : 'You said not yet.'}</span>
             ) : e.ask.question.startsWith('sign in:') ? (
@@ -275,25 +279,42 @@ function Live({ agents, focus, file, onFile, onOpen }: {
   const all = agents.flatMap((a) => (a.sessions ?? []).map((s) => ({ s, p: { target: a.target, namespace: a.namespace, agent: a.name, session: s.name } as PaneRef })))
   const at = (state: string) => all.find((x) => x.s.state === state)
   const now = (focus && all.find((x) => same(x.p, focus))) || at('needs-you') || at('running') || all[all.length - 1]
+  const [many, setMany] = useState(localStorage.getItem('side-by-side') === 'on')
+  const [off, setOff] = useState<string[]>([]) // left out of it
+  const shown = many ? all.filter((x) => !off.includes(refKey(x.p))) : []
+  const turn = () => { localStorage.setItem('side-by-side', many ? 'off' : 'on'); setMany(!many) }
+  const pick = (p: PaneRef) => {
+    if (!many) return Backend.SetFocus(p)
+    const k = refKey(p)
+    setOff(off.includes(k) ? off.filter((x) => x !== k) : [...off, k])
+  }
   return (
-    <aside class="live" aria-label="The agent at work">
+    <aside class="live" aria-label="The agents at work">
       {all.length > 1 && (
-        <div class="pane-tabs" role="tablist" aria-label="Sessions">
-          {all.map((x) => (
-            <button key={refKey(x.p)} role="tab" aria-selected={x === now} class={x.s.state === 'needs-you' ? 'needs' : ''} onClick={() => Backend.SetFocus(x.p)}>
-              <span class={`dot dot-${x.s.state}`} />{x.p.agent} · {x.p.session}
-            </button>
-          ))}
+        <div class="live-bar">
+          <div class="pane-tabs" role="group" aria-label={many ? 'Sessions to show' : 'Session to show'}>
+            {all.map((x) => (
+              <button key={refKey(x.p)} aria-pressed={many ? shown.includes(x) : x === now} class={x.s.state === 'needs-you' ? 'needs' : ''} onClick={() => pick(x.p)}>
+                <span class={`dot dot-${x.s.state}`} />{x.p.agent} · {x.p.session}
+              </button>
+            ))}
+          </div>
+          <button class="btn btn-outline btn-sm" aria-pressed={many} title={many ? 'Show one session' : 'Show all sessions at once'} onClick={turn}>{many ? 'One' : 'Side by side'}</button>
         </div>
       )}
-      {now ? <LiveSession key={refKey(now.p)} pane={now.p} file={file && same(file, now.p) ? file.path : ''} onFile={(path) => onFile(path ? { ...now.p, path } : null)} onOpen={() => onOpen(now.p)} />
+      {many && all.length > 1 && !file ? (
+        <div class="many">
+          {shown.map((x) => <LiveSession key={refKey(x.p)} small pane={x.p} file="" onFile={(path) => onFile(path ? { ...x.p, path } : null)} onOpen={() => onOpen(x.p)} />)}
+          {!shown.length && <span class="muted">Pick the sessions to see above.</span>}
+        </div>
+      ) : now ? <LiveSession key={refKey(now.p)} pane={file ? { target: file.target, namespace: file.namespace, agent: file.agent, session: file.session } : now.p} file={file ? file.path : ''} onFile={(path) => onFile(path ? { ...now.p, path } : null)} onOpen={() => onOpen(now.p)} />
         : <div class="pane pane-empty"><span class="muted">No agent is working yet. Ask Shalom to start something, and you'll see it here.</span></div>}
     </aside>
   )
 }
 
 // The conversation, or the terminal for a session that keeps none.
-function LiveSession({ pane, file, onFile, onOpen }: { pane: PaneRef; file: string; onFile: (path: string) => void; onOpen: () => void }) {
+function LiveSession({ pane, file, small, onFile, onOpen }: { pane: PaneRef; file: string; small?: boolean; onFile: (path: string) => void; onOpen: () => void }) {
   const talk = useConversation(pane)
   const [list, setList] = useState(false)
   const [choice, setChoice] = useState<'chat' | 'page' | null>(null)
@@ -306,7 +327,7 @@ function LiveSession({ pane, file, onFile, onOpen }: { pane: PaneRef; file: stri
   if (onPage) file = '' // the page Shalom opens is the live one
   const made = (talk?.files ?? []).filter((f) => f.listed)
   return (
-    <div class="pane">
+    <div class={`pane${small ? ' small-pane' : ''}`}>
       {!file && <div class="pane-head">
         <h2>{pane.agent} · {pane.session}</h2>
         {talk?.state && <StateText state={talk.state} />}
@@ -318,7 +339,7 @@ function LiveSession({ pane, file, onFile, onOpen }: { pane: PaneRef; file: stri
             <button aria-pressed={onPage} onClick={() => pick('page')}>Page</button>
           </div>
         )}
-        {made.length > 0 && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
+        {made.length > 0 && !small && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
         <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
       </div>}
       {!file && <PaneNote note={talk?.note} progress={talk?.progress} />}
@@ -368,9 +389,8 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
     <section class="middle" aria-label={`${pane.agent} · ${pane.session}`}>
       <div class="agent-head">
         <div class="middle-head">
-          <button class="back-btn" onClick={onAgent}>← All of {pane.agent}'s sessions</button>
-          <h1>{pane.agent} · {pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
-          <span class="head-sub">Straight to this session, without Shalom.</span>
+          <button class="back-btn" title={`All of ${pane.agent}'s sessions`} aria-label={`All of ${pane.agent}'s sessions`} onClick={onAgent}>←</button>
+          <h1 title="Straight to this session, without Shalom">{pane.agent} · {pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
         </div>
         <div class="head-tools">
         {talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}

@@ -5,7 +5,7 @@ import { Empty } from './screens/Empty'
 import { SettingsScreen } from './screens/Settings'
 import { MainScreen } from './screens/Main'
 import { CreateAgent } from './screens/CreateAgent'
-import { CallBar, Voice } from './screens/Composer'
+import { Voice } from './screens/Composer'
 import { follow } from './livecall'
 
 export type Route = 'empty' | 'targets' | 'voice' | 'main'
@@ -101,7 +101,6 @@ export function App() {
           onCreated={() => { setCreateOpen(false); Backend.Agents().then((a) => setAgents(a ?? [])) }}
         />
       )}
-      {voice.mode === 'call' && route !== 'main' && <div class="call-float"><CallBar voice={voice} /></div>}
     </div>
     </Voice.Provider>
   )

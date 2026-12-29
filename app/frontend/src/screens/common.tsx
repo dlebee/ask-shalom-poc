@@ -1,4 +1,5 @@
 // Small pieces shared by the screens.
+import type { Timing } from '../api'
 
 export function ModeBadge({ mode }: { mode: string }) {
   if (mode === 'real') return null
@@ -43,6 +44,28 @@ export function ago(iso: string, now: number): string {
   if (s < 3600) return `${Math.round(s / 60)} min ago`
   if (s < 86400) return `${Math.round(s / 3600)} h ago`
   return `${Math.round(s / 86400)} d ago`
+}
+
+// 800 -> "0.8 s", 12300 -> "12 s", 65000 -> "1 min 5 s"
+export function took(ms: number): string {
+  if (ms < 9950) return `${(ms / 1000).toFixed(1)} s`
+  const s = Math.round(ms / 1000)
+  if (s < 60) return `${s} s`
+  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`
+  return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`
+}
+
+// What an answer took, part by part: hearing you, deciding and passing it on, and the agent's own work.
+export function Times({ t, sent }: { t?: Timing | null; sent: boolean }) {
+  if (!t) return null
+  const parts = [
+    t.heard && { k: t.live ? 'Heard and understood' : 'Heard', ms: t.heard, why: t.live ? 'From when you stopped talking until GPT had worked out what you want' : 'From when you stopped talking until your words were there' },
+    t.held && { k: 'held', ms: t.held, why: 'Your words were shown first, so you could take them back' },
+    t.route && { k: sent ? 'routed' : 'answered', ms: t.route, why: sent ? 'Shalom deciding who gets it, and passing it on' : 'Shalom thinking and answering' },
+    t.agent && { k: 'worked', ms: t.agent, why: 'From when the agent got it until it was done, with any wait for you' },
+  ].filter((x) => !!x)
+  if (!parts.length) return null
+  return <span class="times">{parts.map((p, i) => <span key={p.k} title={p.why}>{i > 0 && ' · '}{i ? p.k : p.k[0].toUpperCase() + p.k.slice(1)} {took(p.ms)}</span>)}</span>
 }
 
 export function errText(e: unknown): string {

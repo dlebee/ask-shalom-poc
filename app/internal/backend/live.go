@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
 )
@@ -63,7 +64,9 @@ func (b *Backend) liveCall(ctx context.Context, run *voiceRun) {
 	type ask struct {
 		text  string
 		doubt bool
+		tm    Timing
 	}
+	var talked time.Time // when words of yours last came in
 	asks := make(chan ask, 32)
 	busy, greeted := 0, false
 	small, handed := "", false // the last words GPT didn't hand over; or it did, before they were final
@@ -107,14 +110,14 @@ func (b *Backend) liveCall(ctx context.Context, run *voiceRun) {
 			select {
 			case a = <-asks:
 			case s := <-run.news:
-				say(s, "")
+				say(b.gather(ctx, run, s), "")
 				continue
 			case <-ctx.Done():
 				return
 			}
 			var d delivery
 			var err error
-			work(func() { d, err = b.deliver(ctx, run, a.text, a.doubt) })
+			work(func() { d, err = b.deliver(ctx, run, a.text, a.doubt, a.tm) })
 			wctx, cancel := context.WithCancel(ctx)
 			if p := d.pane; p != nil || d.follow != nil {
 				if p == nil {
@@ -153,13 +156,22 @@ func (b *Backend) liveCall(ctx context.Context, run *voiceRun) {
 	}
 	c.Ask = func(text string, doubt bool) {
 		handed, small = small == "", ""
+		tm := Timing{Live: true}
+		if !talked.IsZero() {
+			took := time.Since(talked)
+			tm.Heard = took.Milliseconds()
+			change(func() { run.took = took })
+		}
 		select {
-		case asks <- ask{text, doubt}:
+		case asks <- ask{text, doubt, tm}:
 		default:
 		}
 	}
 	c.Said = func(l shalom.LiveLine, final bool) {
 		if l.Mine {
+			if !final {
+				talked = time.Now()
+			}
 			b.emit(EventTranscript, Transcript{Text: l.Text, Final: final})
 		}
 		switch {

@@ -5,7 +5,7 @@ import { Backend } from '../api'
 import type { Conversation, File, Message, PaneRef } from '../api'
 import { Markdown } from '../markdown'
 import { FileCard } from './Files'
-import { errText } from './common'
+import { errText, took } from './common'
 
 export function useConversation(p: PaneRef): Conversation | null {
   const [talk, setTalk] = useState<Conversation | null>(null)
@@ -65,9 +65,9 @@ export function SessionChat({ talk, agent, sent, onSeen, onAnswer }: {
       {!talk && <span class="muted">Reading the conversation…</span>}
       {talk && msgs.length === 0 && sent.length === 0 && !talk.error && talk.state !== 'needs-you' &&
         <span class="muted">Nothing said yet. Send {agent} its first message.</span>}
-      {rows(msgs, talk?.files ?? [])}
+      {rows(msgs, talk?.files ?? [], talk?.state !== 'running')}
       {sent.map((t, i) => <div key={`s${i}`} class="bubble-me sending">{t}</div>)}
-      {talk?.state === 'running' && <span class="working">Working…</span>}
+      {talk?.state === 'running' && <Working since={begun(last)} />}
       {talk?.state === 'needs-you' && !talk.ask?.startsWith('sign in:') && (
         <div class="ask-card">
           <span>{talk.ask || `${agent} is waiting for your answer.`}</span>
@@ -94,7 +94,22 @@ function cards(msgs: Message[], files: File[]): Map<string, File[]> {
   return at
 }
 
-function rows(msgs: Message[], files: File[]): ComponentChildren[] {
+// When the agent was given what it is working on; 0 when that isn't known.
+const begun = (m?: Message) => (m?.at ? Date.parse(m.at) - (m.role === 'you' ? 0 : m.took ?? 0) : 0)
+
+function Working({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
+  return <span class="working">Working…{since > 0 && now - since >= 1000 && ` ${took(Math.floor((now - since) / 1000) * 1000).replace('.0', '')}`}</span>
+}
+
+// The last message of an answer says how long it took: you speak next, it was given something new, or it is over.
+const isLast = (msgs: Message[], i: number, over: boolean) => {
+  const m = msgs[i], next = msgs[i + 1]
+  return !!m.took && (next ? next.role === 'you' || (next.took ?? 0) < m.took : over)
+}
+
+function rows(msgs: Message[], files: File[], over: boolean): ComponentChildren[] {
   const show = cards(msgs, files)
   const out: ComponentChildren[] = []
   for (let i = 0; i < msgs.length; i++) {
@@ -108,6 +123,7 @@ function rows(msgs: Message[], files: File[]): ComponentChildren[] {
       out.push(<Markdown key={m.id} text={m.text} />)
       for (const f of (show.get(m.id) ?? []).slice(0, 4)) out.push(<FileCard key={`${m.id}-${f.path}`} file={f} />)
     }
+    if (isLast(msgs, i, over)) out.push(<span key={`${msgs[i].id}-t`} class="times" title={`Done ${new Date(msgs[i].at!).toLocaleTimeString()}`}>Took {took(msgs[i].took!)}</span>)
   }
   return out
 }
