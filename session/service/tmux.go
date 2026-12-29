@@ -184,14 +184,20 @@ func (t Tmux) Capture(ctx context.Context, name string, history int) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	return screenLines(out), nil
+}
+
+// screenLines cuts a screen into lines without the empty end. Claude Code draws with spaces that don't
+// break (after ❯ and ⎿): they are plain ones here, so nothing that reads a screen has to know.
+func screenLines(out string) []string {
+	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(out, "\u00a0", " "), "\n"), "\n")
 	for i, l := range lines {
 		lines[i] = strings.TrimRight(l, " ")
 	}
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	return lines, nil
+	return lines
 }
 
 // SetMark and Mark keep a value on the tmux server, which both containers of a pod reach.

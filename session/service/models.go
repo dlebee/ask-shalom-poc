@@ -120,7 +120,7 @@ func (s *Service) SetModel(ctx context.Context, name string, pick session.ModelP
 		if err := s.cfg.Tmux.SendText(ctx, name, line); err != nil {
 			return err
 		}
-		if err := s.switched(ctx, name, before, pick); err != nil {
+		if err := s.switched(ctx, name, line, before, pick); err != nil {
 			return err
 		}
 		if before, err = s.cfg.Tmux.Capture(ctx, name, 0); err != nil {
@@ -132,7 +132,7 @@ func (s *Service) SetModel(ctx context.Context, name string, pick session.ModelP
 
 // switched waits for the program's answer. The one from the last time can still be on the screen: the
 // same words again only count once there has been time for others.
-func (s *Service) switched(ctx context.Context, name string, before []string, pick session.ModelPick) error {
+func (s *Service) switched(ctx context.Context, name, line string, before []string, pick session.ModelPick) error {
 	old, _ := s.cfg.Program.Switched(before)
 	said, done := "", false
 	for n := range 40 {
@@ -156,6 +156,11 @@ func (s *Service) switched(ctx context.Context, name string, before []string, pi
 		}
 		if said, done = s.cfg.Program.Switched(now); said != "" && said != old {
 			break
+		}
+		if n >= 10 {
+			if said, done = s.cfg.Program.Switched(answerTo(line, now)); said != "" {
+				break
+			}
 		}
 		if n >= 10 && s.uses(now, pick) { // it says nothing when it already had it
 			return nil
@@ -201,12 +206,27 @@ func sizeOf(s string) int {
 	return n * unit
 }
 
-// typing: the command is still in the message box.
+// prompted is a line with a prompt sign: the message box, or something said earlier. In a box with
+// borders the sign comes after one.
+var prompted = regexp.MustCompile(`^[\s│┃]*[❯>](?:\s+(.*?))?[\s│┃]*$`)
+
+// typing: the command is still in the message box, which is the last prompt on the screen. The ones
+// above it are what was said before, and stay there.
 func typing(screen []string) bool {
-	for _, l := range screen[max(0, len(screen)-8):] {
-		if strings.Contains(l, "❯ /model") || strings.Contains(l, "❯ /effort") || strings.Contains(l, "> /model") {
-			return true
+	for i := len(screen) - 1; i >= 0; i-- {
+		if m := prompted.FindStringSubmatch(screen[i]); m != nil {
+			return strings.HasPrefix(m[1], "/model") || strings.HasPrefix(m[1], "/effort")
 		}
 	}
 	return false
+}
+
+// answerTo is what the screen shows after the last time line was said.
+func answerTo(line string, screen []string) []string {
+	for i := len(screen) - 1; i >= 0; i-- {
+		if m := prompted.FindStringSubmatch(screen[i]); m != nil && strings.TrimSpace(m[1]) == line {
+			return screen[i+1:]
+		}
+	}
+	return nil
 }

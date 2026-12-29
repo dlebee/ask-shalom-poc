@@ -3,6 +3,7 @@ package kevasoctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -69,6 +70,10 @@ func DoJSON(ctx context.Context, hc *http.Client, method, path string, in, out a
 		return err
 	}
 	if resp.StatusCode >= 300 {
+		var said struct{ Error string }
+		if json.Unmarshal(data, &said) == nil && said.Error != "" {
+			return errors.New(said.Error) // in words for people already
+		}
 		return fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(data)))
 	}
 	if out == nil || len(data) == 0 {

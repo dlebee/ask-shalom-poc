@@ -9,7 +9,7 @@ import (
 )
 
 // Claude Code has no command that lists models, so these are its aliases for the latest of each; [1m]
-// asks for the big window. Not tried on a signed-in agent yet.
+// asks for the big window.
 func (Program) Models() []string { return nil }
 
 func (Program) ParseModels(string) []session.Model {

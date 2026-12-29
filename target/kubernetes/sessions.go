@@ -211,6 +211,10 @@ func (s *sessions) do(ctx context.Context, method, path string, in, out any) err
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		var said struct{ Error string }
+		if json.Unmarshal(msg, &said) == nil && said.Error != "" {
+			return errors.New(said.Error) // in words for people already
+		}
 		return fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(msg)))
 	}
 	if out == nil {
