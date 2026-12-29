@@ -20,7 +20,7 @@ func TestActive(t *testing.T) {
 	line := func(kind string, at time.Time, more string) string {
 		return `{"type":"` + kind + `","timestamp":"` + at.Format(time.RFC3339) + `"` + more + "}\n"
 	}
-	talk := line("user", said.Add(-time.Hour), "") + line("assistant", said, "") +
+	talk := line("user", said.Add(-time.Hour), "") + line("assistant", said, `,"uuid":"last"`) +
 		line("user", said.Add(time.Hour), `,"isMeta":true`) + line("system", said.Add(2*time.Hour), "") + `{"type":"assis`
 	if err := os.WriteFile(filepath.Join(dir, "talked.jsonl"), []byte(talk), 0o600); err != nil {
 		t.Fatal(err)
@@ -33,6 +33,20 @@ func TestActive(t *testing.T) {
 	later := said.Add(24 * time.Hour)
 	recs := map[string]record{"talked": {ActiveAt: said.Add(-time.Minute).UnixMilli()}, "recorded": {ActiveAt: later.UnixMilli()}}
 	c.c.active(rows, recs)
+	wait := func(state, message, want string) {
+		t.Helper()
+		r := recs["talked"]
+		r.Last.Category, r.Last.Needs, r.Last.Message = "blocked", "Pick\n a colour", message
+		one := []row{{id: "talked", Session: session.Session{State: state}}}
+		c.c.active(one, map[string]record{"talked": r})
+		if one[0].Waiting != want {
+			t.Errorf("%s, after %q: waiting %q, want %q", state, message, one[0].Waiting, want)
+		}
+	}
+	wait("idle", "last", "Pick a colour")
+	wait(session.Asleep, "last", "Pick a colour")
+	wait("running", "last", "")
+	wait("idle", "earlier", "") // something was said since
 	for i, want := range []time.Time{said, later, started} {
 		if !rows[i].Active.Equal(want) {
 			t.Errorf("%s: %v, want %v", rows[i].id, rows[i].Active, want)

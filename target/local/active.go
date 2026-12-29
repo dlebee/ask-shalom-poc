@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/session"
 )
 
 // When something was last said in a session. The time of its file doesn't tell: Claude also writes to it when it
@@ -20,9 +23,10 @@ type lastSaid struct {
 	mod  time.Time
 	size int64
 	at   time.Time
+	id   string // of that message
 }
 
-// active sets when each session was last used: by Claude Desktop's records, or by the conversation, which also
+// active sets when each session was last used and whether it waits for the user. Last used is by Claude Desktop's records, or by the conversation, which also
 // has what Ask Shalom went on with. Without either it is when the session started.
 func (c *claude) active(rows []row, recs map[string]record) {
 	if now := c.now(); now.Sub(c.pathsAt) > time.Minute {
@@ -41,8 +45,17 @@ func (c *claude) active(rows []row, recs map[string]record) {
 		if ms := recs[r.id].ActiveAt; ms > 0 {
 			r.Active = time.UnixMilli(ms)
 		}
-		if at := c.said(c.paths[r.id]); at.After(r.Active) {
-			r.Active = at
+		said := c.said(c.paths[r.id])
+		if said.at.After(r.Active) {
+			r.Active = said.at
+		}
+		// Claude Desktop notes when a turn ended with something for the user to do. It holds until anything is said.
+		if last := recs[r.id].Last; last.Category == "blocked" && last.Message != "" && last.Message == said.id &&
+			(r.State == string(v1.SessionIdle) || r.State == session.Asleep) {
+			r.Waiting = strings.Join(strings.Fields(last.Needs), " ")
+			if r.Waiting == "" {
+				r.Waiting = "It stopped and needs you."
+			}
 		}
 		if r.Active.IsZero() {
 			r.Active = r.Started
@@ -50,32 +63,32 @@ func (c *claude) active(rows []row, recs map[string]record) {
 	}
 }
 
-func (c *claude) said(path string) time.Time {
+func (c *claude) said(path string) lastSaid {
 	st, err := os.Stat(path)
 	if path == "" || err != nil {
-		return time.Time{}
+		return lastSaid{}
 	}
 	had, ok := c.last[path]
 	if ok && had.mod.Equal(st.ModTime()) && had.size == st.Size() {
-		return had.at
+		return had
 	}
-	if at := lastIn(path, st.Size()); !at.IsZero() {
-		had.at = at
+	if at, id := lastIn(path, st.Size()); !at.IsZero() {
+		had.at, had.id = at, id
 	}
 	had.mod, had.size = st.ModTime(), st.Size()
 	c.last[path] = had
-	return had.at
+	return had
 }
 
-func lastIn(path string, size int64) time.Time {
+func lastIn(path string, size int64) (time.Time, string) {
 	f, err := os.Open(path)
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, ""
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.NewSectionReader(f, max(0, size-tail), tail))
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, ""
 	}
 	for len(b) > 0 {
 		i := bytes.LastIndexByte(b, '\n')
@@ -83,13 +96,14 @@ func lastIn(path string, size int64) time.Time {
 		b = b[:max(i, 0)]
 		var e struct {
 			Type string    `json:"type"`
+			ID   string    `json:"uuid"`
 			At   time.Time `json:"timestamp"`
 			Meta bool      `json:"isMeta"`
 			Side bool      `json:"isSidechain"`
 		}
 		if json.Unmarshal(line, &e) == nil && (e.Type == "user" || e.Type == "assistant") && !e.Meta && !e.Side && !e.At.IsZero() {
-			return e.At
+			return e.At, e.ID
 		}
 	}
-	return time.Time{}
+	return time.Time{}, ""
 }

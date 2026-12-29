@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard, Model, ModelPick, Workspace } from '../api'
-import { HOME, canStart } from '../workspaces'
+import { HOME, canStart, shownState } from '../workspaces'
 import { FolderIcon } from '../icons'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
@@ -16,8 +16,8 @@ const rank = (s: string) => { const i = order.indexOf(s); return i < 0 ? order.l
 
 function summary(cards: SessionCard[]): string {
   const n = new Map<string, number>()
-  for (const c of [...cards].sort((a, b) => rank(a.state) - rank(b.state))) {
-    const l = stateLabel[c.state] ?? c.state
+  for (const c of [...cards].sort((a, b) => rank(shownState(a)) - rank(shownState(b)))) {
+    const l = stateLabel[shownState(c)] ?? c.state
     n.set(l, (n.get(l) ?? 0) + 1)
   }
   return [...n].map(([l, k]) => `${k} ${l === 'needs you' && k > 1 ? 'need you' : l}`).join(' · ')
@@ -63,8 +63,8 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
   }
 
   const cards = [...(view?.sessions ?? [])].sort((a, b) =>
-    rank(a.state) - rank(b.state) || (b.started ?? '').localeCompare(a.started ?? ''))
-  const asleep = cards.filter((c) => c.state === 'asleep').length
+    rank(shownState(a)) - rank(shownState(b)) || (b.started ?? '').localeCompare(a.started ?? ''))
+  const asleep = cards.filter((c) => shownState(c) === 'asleep').length
   const ready = agent.phase === 'Ready'
 
   return (
@@ -89,12 +89,12 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
         {!ready && <p class="note">{agent.phase === 'Failed' ? `This agent failed to start. ${agent.message ?? ''}` : `This agent is starting. ${agent.message ?? ''}`}</p>}
         {ready && !view && <p class="note">Reading its sessions…</p>}
         {ready && view && !view.error && cards.length === 0 && <p class="note">{agent.computer ? 'No Claude session was used on this computer lately.' : `No sessions yet. Start one here, or ask Shalom to give ${agent.name} something to do.`}</p>}
-        {cards.filter((c) => all || c.state !== 'asleep').map((c) => (
-          <article key={c.name} class={`session-card${c.state === 'needs-you' ? ' needs' : ''}`}>
+        {cards.filter((c) => all || shownState(c) !== 'asleep').map((c) => (
+          <article key={c.name} class={`session-card${shownState(c) === 'needs-you' ? ' needs' : ''}`}>
             <button class="session-open" onClick={() => onOpen({ ...ref, session: c.name })} aria-label={`Open ${c.name}`}>
               <span class="session-top">
                 <b>{c.name}</b>
-                <StateText state={c.state} />
+                <StateText state={shownState(c)} />
               </span>
               <span class="session-sub">
                 {c.workspace && c.workspace !== HOME && <span class="in-folder" title={`Workspace ${c.workspace}`}><FolderIcon /> {c.workspace}</span>}
@@ -102,6 +102,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
                 {c.started && <span>{c.state === 'asleep' ? 'last used' : 'started'} {ago(c.started, Date.now())}</span>}
                 {(c.model || c.context) && <span class="use" title={[c.model, useText(c.context)].filter(Boolean).join('\n')}><ModelUse model={c.model} context={c.context} /></span>}
               </span>
+              {c.waiting && <span>{c.waiting}</span>}
               <PaneNote note={c.note} progress={c.progress} />
               {agent.computer ? null : c.said ? <div class="session-said"><Markdown text={c.said} /></div> : <span class="session-preview">
                 {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}

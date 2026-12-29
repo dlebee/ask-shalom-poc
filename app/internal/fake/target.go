@@ -81,6 +81,9 @@ func NewWorld(seed bool) *World {
 			if h := map[string]time.Duration{"Checkout bug": 3, "Old checkout": 90, "Holiday photos": 200, "Tax letters": 26, "Look at the old logs": 70, "Try another payment form": 30}[s[0]]; h > 0 {
 				fs.Started = time.Now().Add(-h * time.Hour)
 			}
+			if w := map[string]string{"Old checkout": "Say which payment form to keep.", "Try another payment form": "Approve the new form's colours."}[s[0]]; w != "" {
+				fs.Waiting = w
+			}
 			if s[2] == "needs-you" {
 				fs.Ask, fs.AskThere = "It is asking you something. Answer it in Claude.", true
 			}

@@ -30,6 +30,7 @@ Rules:
 - A session never ends by itself. "ready" means it has given its last answer and waits for more; "running" means it is working; "failed" means its program broke, and a new message starts it again.
 - "Why is X done/ready/stopped": call session_status, then say in your own words what it did last and that it is ready for more.
 - A session in state needs-you: answer only when the user clearly says yes/approve or no/decline.
+- "waiting for the user" in the list: it stopped and needs something from them; any message goes on with it. "What is waiting for me": name those and the ones in state needs-you. What it needs: session_status, "waiting".
 - An agent with a PROBLEM in the list can't work: when the user asks about it or gives it work, tell them the problem and what to do about it, and send it nothing.
 - The app itself tells the user, in this chat, when an agent has started, when a session finishes and when one needs them. Asked to let them know, say they will be told; do not say they must ask again.
 - Signing in is the user's own step, with the Sign in button; you can't do it for them.
@@ -103,20 +104,23 @@ func (r *Router) agentsNote(ctx context.Context) string {
 		var ss []string
 		asleep := 0
 		for _, s := range a.Sessions {
-			if s.State == session.Asleep {
+			if s.State == session.Asleep && !a.Waits[s.Name] {
 				asleep++
 			}
 		}
 		asleep = max(0, asleep-named)
 		hide := asleep // the oldest come first
 		for _, s := range a.Sessions {
-			if s.State == session.Asleep && hide > 0 {
+			if s.State == session.Asleep && !a.Waits[s.Name] && hide > 0 {
 				hide--
 				continue
 			}
 			state := tools.StateWord(string(s.State))
 			if a.Problem != "" && state == "needs-you" { // it asks for the sign-in, not for a yes or no
 				state = "waits for sign-in"
+			}
+			if a.Waits[s.Name] {
+				state += ", waiting for the user"
 			}
 			x := s.Name + " (" + state
 			if t := a.Titles[s.Name]; t != "" {

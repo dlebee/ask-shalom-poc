@@ -20,6 +20,16 @@ function LinkSetup({ link, setLink }: { link: string; setLink: (s: string) => vo
     setAsking(false)
     try { setLink(await how()); setFresh(isNew) } catch (e) { setError(errText(e)) }
   }
+  if (asking && link === 'installed') return (
+    <div class="stack-2" role="group" aria-label="Remove the extension?">
+      <b>Remove “Ask Shalom Link” from Claude Code?</b>
+      <span class="small">You can't write from here to a session that is open in Claude then. The others still work.</span>
+      <span class="ask-actions">
+        <button class="btn btn-hi" onClick={() => set(Backend.RemoveLink, false)}>Remove</button>
+        <button class="btn btn-outline" onClick={() => setAsking(false)}>Cancel</button>
+      </span>
+    </div>
+  )
   if (asking) return (
     <div class="stack-2" role="group" aria-label="Install the extension?">
       <b>Add “Ask Shalom Link” to Claude Code?</b>
@@ -34,12 +44,32 @@ function LinkSetup({ link, setLink }: { link: string; setLink: (s: string) => vo
   return (
     <div class="stack-2">
       {link === 'installed'
-        ? <button class="btn btn-outline btn-sm" onClick={() => set(Backend.RemoveLink, false)}>Remove extension</button>
+        ? <button class="btn btn-outline btn-sm" onClick={() => setAsking(true)}>Remove extension…</button>
         : link && <button class="btn btn-hi" onClick={() => setAsking(true)}>{link === 'old' ? 'Update extension…' : 'Install extension…'}</button>}
       {error ? <span class="err small">{error}</span>
         : fresh ? <span class="small muted">Quit and reopen Claude for the sessions open now</span>
         : link === 'missing' && <span class="small muted">Only needed to write to sessions while they are open in Claude</span>}
     </div>
+  )
+}
+
+// RemoveRow stands in the target's place until the owner has said yes or no.
+function RemoveRow({ t, onRemove, onCancel }: { t: TargetView; onRemove: () => void; onCancel: () => void }) {
+  return (
+    <tr>
+      <td colSpan={7}>
+        <div class="stack-2" role="group" aria-label={`Remove ${t.ref.name}?`}>
+          <b>Remove {t.ref.name} from Ask Shalom?</b>
+          <span class="small">{t.ref.platform === 'local'
+            ? 'Its sessions leave the menu. In Claude they stay as they are, and the Claude Code extension stays too.'
+            : 'Its agents leave the menu. They keep running there, nothing on the cluster is deleted.'} You can add it again any time.</span>
+          <span class="ask-actions">
+            <button class="btn btn-hi" onClick={onRemove}>Remove</button>
+            <button class="btn btn-outline" onClick={onCancel}>Cancel</button>
+          </span>
+        </div>
+      </td>
+    </tr>
   )
 }
 
@@ -120,7 +150,9 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
       await load()
     } catch (e) { setError(errText(e)) }
   }
+  const [removing, setRemoving] = useState('') // asked for, not confirmed yet
   const remove = async (name: string) => {
+    setRemoving('')
     onSettings(await Backend.RemoveTarget(name))
     await load()
   }
@@ -170,7 +202,9 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
               <th scope="col" style={{ width: '4%' }}><span class="sr-only">Remove</span></th>
             </tr></thead>
             <tbody>
-              {targets.map((t) => t.ref.platform === 'local' ? (
+              {targets.map((t) => removing === t.ref.name ? (
+                <RemoveRow key={t.ref.name} t={t} onRemove={() => remove(t.ref.name)} onCancel={() => setRemoving('')} />
+              ) : t.ref.platform === 'local' ? (
                 <tr key={t.ref.name}>
                   <th scope="row">{t.ref.name}</th>
                   <td>{platformLabel(t.ref.platform)}</td>
@@ -178,7 +212,7 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
                   <td class={link === 'installed' ? 'ok' : 'muted'}>{link === 'installed' ? 'Claude Code extension installed' : link === 'old' ? 'Claude Code extension, out of date' : 'No extension'}</td>
                   <td>{t.error ? <span class="err small">{t.error}</span> : <LinkSetup link={link} setLink={setLink} />}</td>
                   <td class="muted">—</td>
-                  <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Stop showing it. Your sessions stay as they are" onClick={() => remove(t.ref.name)}>×</button></td>
+                  <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Stop showing it. Your sessions stay as they are" onClick={() => setRemoving(t.ref.name)}>×</button></td>
                 </tr>
               ) : (
                 <tr key={t.ref.name}>
@@ -203,7 +237,7 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
                       ) : <Controller t={t} now={now} />}
                   </td>
                   <td class={t.health.definitionInstalled ? '' : 'muted'}>{t.health.definitionInstalled ? t.agents : '—'}</td>
-                  <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Remove from this Mac" onClick={() => remove(t.ref.name)}>×</button></td>
+                  <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Remove from this Mac" onClick={() => setRemoving(t.ref.name)}>×</button></td>
                 </tr>
               ))}
             </tbody>

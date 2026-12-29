@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, FolderIcon, Logo, SlidersIcon } from '../icons'
-import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, recent, workspaceOf } from '../workspaces'
+import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
@@ -86,7 +86,10 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
 }) {
   const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
   const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
+  const [waiting, setWaiting] = useState(false) // only those that need you
   const targets = new Set(agents.map((a) => a.target))
+  const need = agents.flatMap((a) => (a.sessions ?? []).filter(needsYou).map((s) => ({ a, s }))).sort((x, y) => y.s.active - x.s.active)
+  const only = waiting && need.length > 0
   const place = (a: AgentView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })
   const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} />)
   const about = (g: Group) => g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`
@@ -98,14 +101,22 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
       </button>
       <div class="side-label">
         <div class="seg" role="group" aria-label="Order of the menu">
-          <button aria-pressed={view === 'agents'} title="Each agent with its folders" onClick={() => show('agents')}>By agent</button>
-          <button aria-pressed={view === 'recent'} title="The folders of all agents, last used first" onClick={() => show('recent')}>Recent</button>
+          <button aria-pressed={!only && view === 'agents'} title="Each agent with its folders" onClick={() => { setWaiting(false); show('agents') }}>By agent</button>
+          <button aria-pressed={!only && view === 'recent'} title="The folders of all agents, last used first" onClick={() => { setWaiting(false); show('recent') }}>Recent</button>
         </div>
         <button class="icon-btn" aria-label="New agent" title="New agent" onClick={onNewAgent}>+</button>
       </div>
+      {need.length > 0 && <button class="waiting-row" aria-pressed={only} title={only ? 'Show all again' : 'Show only these'} onClick={() => setWaiting(!only)}>
+        <span class="dot dot-needs-you" />{need.length} waiting for you
+      </button>}
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
-      {view === 'recent' && agents.length > 0 && !agents.some((a) => a.sessions?.length) && <div class="side-empty">No sessions yet.</div>}
-      {view === 'recent' ? recent(agents).map(({ agent: a, group: g }) => (
+      {!only && view === 'recent' && agents.length > 0 && !agents.some((a) => a.sessions?.length) && <div class="side-empty">No sessions yet.</div>}
+      {only ? need.map(({ a, s }) => (
+        <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))}>
+          <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span title={`On ${a.target}`}>{a.name}</span></span>
+          {(s.waiting || s.ask) && <span class="waits-for">{s.waiting || s.ask}</span>}
+        </button>
+      )) : view === 'recent' ? recent(agents).map(({ agent: a, group: g }) => (
         <div key={`${a.target}/${a.namespace}/${a.name}/${g.name}`} class="sessions in-workspace recent" role="group" aria-label={`${g.name}, ${a.name}`}>
           <div class="workspace-row">
             <FolderIcon /><span class="session-name" title={about(g)}>{g.name}</span>
@@ -153,19 +164,19 @@ function SessionRow({ agent: a, s, selected, onSelect }: { agent: AgentView; s: 
   const [open, setOpen] = useState(false)
   const at = (x: SessionView) => inAgent(a, x)
   const row = (x: SessionView) => (
-    <button key={x.name} class={`session-btn${x.state === 'needs-you' ? ' needs' : ''}${x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} title={x.title || x.name}>
-      <span class={`dot dot-${x.state}`} title={stateLabel[x.state] ?? x.state} /><span class="session-name">{x.name}</span>
-      <span class="sr-only">{stateLabel[x.state] ?? x.state}</span>
+    <button key={x.name} class={`session-btn${needsYou(x) ? ' needs' : x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} title={[x.title || x.name, x.waiting].filter(Boolean).join('\n')}>
+      <span class={`dot dot-${shownState(x)}`} title={stateLabel[shownState(x)] ?? x.state} /><span class="session-name">{x.name}</span>
+      <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span>
     </button>
   )
   const forks = forksOf(a, s)
-  const asleep = forks.filter((x) => x.state === 'asleep')
+  const asleep = forks.filter((x) => x.state === 'asleep' && !needsYou(x))
   return (
     <>
       {row(s)}
       {forks.length > 0 && (
         <div class="forks" role="group" aria-label={`Forks of ${s.name}`}>
-          {forks.filter((x) => x.state !== 'asleep').map(row)}
+          {forks.filter((x) => !asleep.includes(x)).map(row)}
           {asleep.length > 0 && <Fold open={open} onTurn={() => setOpen(!open)}>{asleep.length} asleep</Fold>}
           {asleep.filter((x) => open || same(selected, at(x))).map(row)}
         </div>
@@ -420,6 +431,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
 }
 
 function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
+  const waits = agent?.sessions?.find((s) => s.name === pane.session)?.waiting
   const own = !!agent && isComputer(agent) // its chat and files: the rest is in the program on that computer
   const [text, setText] = useState('')
   const [error, setError] = useState('')
@@ -464,6 +476,7 @@ function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane
         </div>
       </div>
       {agent && <SignInCard agent={agent} />}
+      {waits && sent.length === 0 && <p class="waits-line"><span class="dot dot-needs-you" />{waits}</p>}
       <Files.Provider value={{ files: talk?.files ?? [], open: setFile }}>
       {view === 'term' ? <DirectTerm pane={pane} />
         : file ? <FileViewer key={file} pane={pane} path={file} onClose={() => setFile('')} />

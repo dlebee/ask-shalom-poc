@@ -62,6 +62,7 @@ type Set struct {
 }
 
 type details struct {
+	waits  map[string]bool   // sessions that stopped and need the user, by name
 	titles map[string]string // by session
 	in     map[string]string // by session: its workspace, where that isn't session.DefaultWorkspace
 	work   []session.Workspace
@@ -491,6 +492,8 @@ type AgentRow struct {
 	// Workspaces are its projects, session.DefaultWorkspace left out; In says which sessions are in one.
 	Workspaces []string          `json:"workspaces,omitempty"`
 	In         map[string]string `json:"sessionWorkspaces,omitempty"`
+	// Waits are the sessions that stopped and need something from the user; any message goes on with them.
+	Waits map[string]bool `json:"waiting,omitempty"`
 }
 
 func rows(idx []entry) []AgentRow {
@@ -573,7 +576,7 @@ func (s *Set) AgentRows(ctx context.Context) []AgentRow {
 	more := s.detailsOf(ctx, idx)
 	for i := range out {
 		d := more[key(idx[i])]
-		out[i].Titles, out[i].Workspaces, out[i].In = d.titles, d.names(), d.in
+		out[i].Titles, out[i].Workspaces, out[i].In, out[i].Waits = d.titles, d.names(), d.in, d.waits
 		if out[i].Problem == "" {
 			out[i].Problem = d.login
 		}
@@ -613,7 +616,7 @@ func (s *Set) detailsOf(ctx context.Context, idx []entry) map[string]details {
 			if err != nil {
 				return
 			}
-			d := details{titles: map[string]string{}, in: map[string]string{}}
+			d := details{titles: map[string]string{}, in: map[string]string{}, waits: map[string]bool{}}
 			var both sync.WaitGroup
 			both.Go(func() { d.work, _ = c.Workspaces(ctx) })
 			ss, err := c.List(ctx)
@@ -623,6 +626,9 @@ func (s *Set) detailsOf(ctx context.Context, idx []entry) map[string]details {
 				return
 			}
 			for _, x := range ss {
+				if x.Waiting != "" {
+					d.waits[x.Name] = true
+				}
 				if x.State == string(v1.SessionNeedsYou) && strings.HasPrefix(x.Ask, loginAsk) {
 					d.login = signedOut(e)
 				}

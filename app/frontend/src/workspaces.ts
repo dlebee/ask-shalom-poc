@@ -6,7 +6,7 @@ export const HOME = 'home'
 export type Group = { name: string; state: string; message: string; sessions: SessionView[] }
 
 // The last used first. All that work or need you now count as equal, so they keep their places.
-const used = (s: SessionView) => s.state === 'running' || s.state === 'needs-you' ? Infinity : s.active
+const used = (s: SessionView) => s.state === 'running' || s.state === 'needs-you' || s.waiting ? Infinity : s.active
 const usedWithForks = (a: AgentView, s: SessionView) => Math.max(used(s), ...forksOf(a, s).map(used))
 const usedIn = (a: AgentView, g: Group) => Math.max(-1, ...g.sessions.map((s) => usedWithForks(a, s)))
 const order = (x: number, y: number, a: string, b: string) => x === y ? a.localeCompare(b) : y > x ? 1 : -1
@@ -28,6 +28,10 @@ export function byWorkspace(a: AgentView): Group[] {
 export const recent = (agents: AgentView[]) => agents
   .flatMap((agent) => byWorkspace(agent).filter((g) => g.sessions.length > 0).map((group) => ({ agent, group })))
   .sort((x, y) => order(usedIn(x.agent, x.group), usedIn(y.agent, y.group), `${x.group.name} ${x.agent.name}`, `${y.group.name} ${y.agent.name}`))
+
+// needsYou: it asks something right now, or it stopped with something for you to do.
+export const shownState = (s: { state: string; waiting?: string }) => s.waiting ? 'needs-you' : s.state
+export const needsYou = (s: SessionView) => shownState(s) === 'needs-you'
 
 // A session's parent is the one it was forked from, if that is listed. Forks are shown under it, also when
 // they work in another folder.

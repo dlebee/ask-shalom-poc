@@ -59,6 +59,9 @@ type Session struct {
 	Ask string `json:"ask,omitempty"`
 	// AskThere: it can only be answered in the program itself, not through Ask Shalom.
 	AskThere bool `json:"askThere,omitempty"`
+	// Waiting is what it needs from the user since it stopped, in few words. Unlike with State needs-you nothing
+	// is held up in it: any message goes on with it.
+	Waiting string `json:"waiting,omitempty"`
 	// Context is how full the model's context is, when known.
 	Context *Context `json:"context,omitempty"`
 	// Model is the one in use, as the program names it, e.g. "Grok 4.7 (high)".

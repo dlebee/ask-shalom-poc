@@ -293,6 +293,11 @@ export interface SessionCard {
     "askThere"?: boolean;
 
     /**
+     * as in SessionView
+     */
+    "waiting"?: string;
+
+    /**
      * RFC 3339
      */
     "started"?: string;
@@ -331,6 +336,11 @@ export interface SessionView {
     "parent"?: string;
     "state": string;
     "title"?: string;
+
+    /**
+     * what it needs since it stopped; any message goes on with it
+     */
+    "waiting"?: string;
 
     /**
      * when it was last used, ms since 1970; now while it works or needs you

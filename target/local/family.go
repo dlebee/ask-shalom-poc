@@ -24,7 +24,12 @@ type record struct {
 	Model    string `json:"model"`
 	Effort   string `json:"effort"`
 	Fork     string `json:"forkedFromSessionId"`
-	Spawned  struct {
+	Last     struct {
+		Category string `json:"status_category"`
+		Needs    string `json:"needs_action"`
+		Message  string `json:"summarizes_uuid"`
+	} `json:"postTurnSummary"` // how its last turn ended
+	Spawned struct {
 		From string `json:"sessionId"`
 		Side bool   `json:"btw"` // a side chat
 	} `json:"spawnedFrom"`
