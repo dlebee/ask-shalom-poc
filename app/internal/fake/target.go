@@ -35,6 +35,7 @@ type cluster struct {
 }
 
 type agent struct {
+	archived map[string]bool
 	a        v1.Agent
 	created  time.Time
 	sessions map[string]*fsession
@@ -91,6 +92,9 @@ func NewWorld(seed bool) *World {
 				fs.Parent = "Checkout bug"
 			}
 			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + ". What I found is in `out/report.html`."}}
+			if step := map[string]string{"Storefront redesign": "Bash: git push origin redesign", "Checkout fix, take two": "Edit: /Users/you/storefront/src/payment.tsx"}[s[0]]; step != "" {
+				fs.said = append(fs.said, session.Message{Role: "tool", Text: step})
+			}
 		}
 		b := w.seedAgent(personal, "kevaso", "builder", "claude", "personal-w1")
 		b.addSession("fix-login", "Fix the login redirect", "running", testScript(), "done", "", 8)
@@ -435,9 +439,39 @@ func (s *sessions) List(context.Context) ([]session.Session, error) {
 		if fs.Page != nil { // it changes every few seconds
 			fs.Page = &session.Page{Path: fs.Page.Path, Version: fmt.Sprint(time.Now().Unix() / 4)}
 		}
-		out = append(out, fs.Session)
+		if !s.a.archived[fs.Name] {
+			out = append(out, fs.Session)
+		}
 	}
 	return out, nil
+}
+
+// Archive is Claude Desktop's on this computer; elsewhere there is none.
+func (s *sessions) Archive(_ context.Context, name string) (string, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return "", err
+	}
+	if s.a.a.Metadata.Name != local.Name {
+		return "", target.ErrArchiveHere
+	}
+	if fs.State == "running" || fs.State == "needs-you" {
+		return "", fmt.Errorf("%s is still at work. Archive it when it is done", name)
+	}
+	if s.a.archived == nil {
+		s.a.archived = map[string]bool{}
+	}
+	s.a.archived[name] = true
+	return "id of " + name, nil
+}
+
+func (s *sessions) Unarchive(_ context.Context, id string) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	delete(s.a.archived, strings.TrimPrefix(id, "id of "))
+	return nil
 }
 
 func (s *sessions) Start(_ context.Context, req session.StartRequest) (session.Session, error) {

@@ -23,7 +23,7 @@ function LinkSetup({ link, setLink }: { link: string; setLink: (s: string) => vo
   if (asking && link === 'installed') return (
     <div class="stack-2" role="group" aria-label="Remove the extension?">
       <b>Remove “Ask Shalom Link” from Claude Code?</b>
-      <span class="small">You can't write from here to a session that is open in Claude then. The others still work.</span>
+      <span class="small">You can't write from here to a session that is open in Claude then, or archive one of Claude Desktop. The others still work.</span>
       <span class="ask-actions">
         <button class="btn btn-hi" onClick={() => set(Backend.RemoveLink, false)}>Remove</button>
         <button class="btn btn-outline" onClick={() => setAsking(false)}>Cancel</button>
@@ -33,8 +33,8 @@ function LinkSetup({ link, setLink }: { link: string; setLink: (s: string) => vo
   if (asking) return (
     <div class="stack-2" role="group" aria-label="Install the extension?">
       <b>Add “Ask Shalom Link” to Claude Code?</b>
-      <span class="small">Claude loads it into every session it starts, in the terminal and in Claude Desktop's Code tab. It passes on the messages you write in Ask Shalom.</span>
-      <span class="small muted">No microphone, nothing sent anywhere, and your conversations aren't read. Any program you run on this Mac could leave a message for it too.</span>
+      <span class="small">Claude loads it into every session it starts, in the terminal and in Claude Desktop's Code tab. It passes on the messages you write in Ask Shalom, and has Claude Desktop archive a session when you choose that here.</span>
+      <span class="small muted">No microphone, nothing sent anywhere, and your conversations aren't read. Any program you run on this Mac could leave a message or such a request for it too.</span>
       <span class="ask-actions">
         <button class="btn btn-hi" onClick={() => set(Backend.InstallLink, true)}>Install</button>
         <button class="btn btn-outline" onClick={() => setAsking(false)}>Cancel</button>
@@ -252,7 +252,7 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
             <b>Your own Claude sessions</b>
             <button class="btn btn-primary btn-sm" onClick={addMac}>Add</button>
           </div>
-          <div class="card-row"><span class="note">See your recent Claude sessions on this Mac, by folder, and talk to them through Shalom. Ask Shalom reads what is said in one only when you open it or ask about it. Shalom's model does see the names of the sessions and folders.</span></div>
+          <div class="card-row"><span class="note">See your recent Claude sessions on this Mac, by folder, and talk to them through Shalom. Ask Shalom reads what is said in one only when you open it or ask about it, and in the 3D view the last step of those at work. Shalom's model does see the names of the sessions and folders.</span></div>
           <div class="card-row"><span class="note">It goes on with the same conversations, also when Claude is closed.</span></div>
         </div>
       </section>}

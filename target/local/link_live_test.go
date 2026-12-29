@@ -27,7 +27,8 @@ func TestLinkForReal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(bin, "-p", "--model", "haiku", "--plugin-dir", plugin, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	config, asked := desktopConfig(t, dir)
+	cmd := exec.Command(bin, "-p", "--mcp-config", config, "--strict-mcp-config", "--model", "haiku", "--plugin-dir", plugin, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
 	cmd.Dir = dir
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "CLAUDE") && !strings.HasPrefix(e, "ASK_SHALOM_INSIDE") {
@@ -100,6 +101,24 @@ func TestLinkForReal(t *testing.T) {
 	chat, err := c.Chat(t.Context(), name)
 	if err != nil || len(chat.Messages) < 4 || chat.Messages[2].Text != "Fact 2: my dog is Waffle. Reply only: ok" {
 		t.Errorf("%v %+v", err, chat.Messages)
+	}
+	// Claude Desktop's tools, here a stand-in for them.
+	if err := os.MkdirAll(filepath.Join(cl.desktop, "o", "u"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cl.desktop, "o", "u", "local_me.json"), fmt.Appendf(nil, `{"sessionId":"local_me","cliSessionId":%q,"title":"Me","cwd":%q}`, id, dir), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cl.at = time.Time{}
+	if err := cl.archive(t.Context(), "local_other", true); err != nil {
+		t.Error(err)
+	}
+	if err := cl.archive(t.Context(), "local_other", false); err == nil || !strings.Contains(err.Error(), "It is not archived") {
+		t.Error(err)
+	}
+	b, _ := os.ReadFile(asked)
+	if string(b) != `["archive_session", "local_other"]`+"\n"+`["unarchive_session", "local_other"]`+"\n" {
+		t.Errorf("asked %q", b)
 	}
 	_ = in.Close()
 	_ = cmd.Wait()

@@ -463,7 +463,7 @@ func (b *Backend) ShalomContext() session.Context {
 }
 
 func (b *Backend) Agents() []AgentView {
-	return b.fl.agents(context.Background(), b.st.get().Targets)
+	return b.agents(context.Background())
 }
 
 // AddWorkspace makes a folder for sessions on an agent, or starts to clone a repo into one.
@@ -870,7 +870,7 @@ func (b *Backend) started(a AgentView) {
 }
 
 func (b *Backend) refresh(ctx context.Context) {
-	agents := b.fl.agents(ctx, b.st.get().Targets)
+	agents := b.agents(ctx)
 	b.emit(EventAgents, agents)
 	for _, a := range agents {
 		if b.hasStarted(a) {

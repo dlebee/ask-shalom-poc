@@ -1,10 +1,12 @@
 import type { ComponentChildren } from 'preact'
+import { lazy, Suspense } from 'preact/compat'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
-import { Brand, FolderIcon, Logo, SlidersIcon } from '../icons'
+import { Brand, CubeIcon, FolderIcon, Logo, SlidersIcon } from '../icons'
 import { type Group, HOME, byWorkspace, canStart, forksOf, isBusy, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
+import { type OpenMenu, useArchive } from './Archive'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
 import { Avatar, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
@@ -14,13 +16,21 @@ import { Divider, useSize } from './Divider'
 import { FileList, FileViewer, Files, LivePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
 
+const SpaceView = lazy(() => import('./Space')) // three.js comes only when it is wanted
+
 type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onChanged: (s: Settings) => void; onNewAgent: () => void }
 
 const same = (a?: PaneRef | null, b?: PaneRef | null) =>
   !!a && !!b && a.target === b.target && a.namespace === b.namespace && a.agent === b.agent && a.session === b.session
 
-export function MainScreen({ info, agents, onSettings, onChanged, onNewAgent }: Props) {
-  const [selected, setSelected] = useState<PaneRef | null>(null) // null = Shalom; no session = the agent's overview
+export function MainScreen({ info, agents: everything, onSettings, onChanged, onNewAgent }: Props) {
+  const [selected, select] = useState<PaneRef | null>(null) // null = Shalom; no session = the agent's overview
+  const [space, setSpace] = useState(false) // the 3D view, in place of that
+  const setSelected = (p: PaneRef | null) => { setSpace(false); select(p) }
+  // Archived sessions are nowhere but in their own list in the menu.
+  const agents = everything.map((a) => ({ ...a, sessions: (a.sessions ?? []).filter((s) => !s.archived) }))
+  const away = everything.flatMap((a) => (a.sessions ?? []).filter((s) => s.archived).map((s) => ({ a, s })))
+  const { openMenu, bringBack, ui } = useArchive(agents, setSelected, (p) => { if (same(p, selected)) select(null) })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
   const [file, setFile] = useState<FileAt | null>(null) // the one open in the pane next to Shalom
@@ -59,10 +69,12 @@ export function MainScreen({ info, agents, onSettings, onChanged, onNewAgent }: 
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar agents={agents} selected={selected} onNewAgent={onNewAgent}
+        <Sidebar agents={agents} away={away} selected={space ? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
           onSelect={(p) => { setStartIn(null); setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
-        {open ? (
+        {space ? (
+          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView agents={agents} onOpen={setSelected} onMenu={openMenu} /></Suspense>
+        ) : open ? (
           <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} info={info} agent={open} startIn={startIn} onOpen={setSelected} />
         ) : selected && !selected.session ? (
           <section class="middle"><p class="note">{selected.agent} isn't there any more.</p></section>
@@ -76,16 +88,22 @@ export function MainScreen({ info, agents, onSettings, onChanged, onNewAgent }: 
           </>
         )}
       </div>
+      {ui}
     </>
   )
 }
 
-function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
-  agents: AgentView[]; selected: PaneRef | null; onSelect: (p: PaneRef | null) => void
+type Away = { a: AgentView; s: SessionView }
+
+// selected is null for Shalom, and undefined while the 3D view is there.
+function Sidebar({ agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent }: {
+  away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
+  agents: AgentView[]; selected: PaneRef | null | undefined; onSelect: (p: PaneRef | null) => void
   onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void
 }) {
   const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
   const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
+  const [showAway, setShowAway] = useState(false)
   const [waiting, setWaiting] = useState(false) // only those that need you
   const [busyOnly, setBusyOnly] = useState(() => localStorage.getItem('menu.active') === 'yes')
   const turnBusy = () => { setBusyOnly(!busyOnly); localStorage.setItem('menu.active', busyOnly ? 'no' : 'yes') }
@@ -97,7 +115,7 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
   const need = agents.flatMap((a) => (a.sessions ?? []).filter(needsYou).map((s) => ({ a, s }))).sort((x, y) => y.s.active - x.s.active)
   const only = waiting && need.length > 0
   const place = (a: AgentView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })
-  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} shows={(f) => stays(a, f)} />)
+  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} onMenu={onMenu} shows={(f) => stays(a, f)} />)
   const many = (a: AgentView) => byWorkspace(a).length > 1 // else its folder needs no name
   const about = (g: Group) => g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`
   return (
@@ -106,6 +124,7 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
         <Logo size={28} label="" />
         <b>Shalom</b>
       </button>
+      <button class="space-item" aria-pressed={inSpace} title="See all your sessions at work, in 3D" onClick={onSpace}><CubeIcon />3D view</button>
       <div class="side-label">
         <div class="seg" role="group" aria-label="Order of the menu">
           <button aria-pressed={!only && view === 'agents'} title="Each agent with its folders" onClick={() => { setWaiting(false); show('agents') }}>By agent</button>
@@ -122,7 +141,7 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
       {!only && view === 'recent' && agents.length > 0 && mixed.length === 0 && <div class="side-empty">{agents.some((a) => a.sessions?.length) ? 'Nothing is working or waiting right now.' : 'No sessions yet.'}</div>}
       {only ? need.map(({ a, s }) => (
-        <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))}>
+        <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))} onContextMenu={(e) => onMenu(e, inAgent(a, s), s)}>
           <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span class="of-agent" title={`On ${a.target}`}><Avatar of={a} small /><span>{a.name}</span></span></span>
           {(s.waiting || s.ask) && <span class="waits-for">{s.waiting || s.ask}</span>}
         </button>
@@ -158,6 +177,13 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
           ))}
         </div>
       ))}
+      {!only && away.length > 0 && <Fold open={showAway} onTurn={() => setShowAway(!showAway)}>{away.length} archived here</Fold>}
+      {!only && showAway && away.map(({ a, s }) => (
+        <div key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="away" onContextMenu={(e) => onMenu(e, inAgent(a, s), s)}>
+          <Avatar of={a} small /><span class="session-name" title={`${s.name}, on ${a.name}`}>{s.name}</span>
+          <button class="btn btn-outline btn-sm" onClick={() => onBack(inAgent(a, s), '', s.name)}>Bring back</button>
+        </div>
+      ))}
     </nav>
   )
 }
@@ -170,11 +196,11 @@ function Fold({ open, onTurn, children }: { open: boolean; onTurn: () => void; c
 }
 
 // A session, and its forks under it. Those asleep are folded away; the one you have open never is.
-function SessionRow({ agent: a, s, selected, onSelect, shows }: { agent: AgentView; s: SessionView; shows: (f: SessionView) => boolean; selected: PaneRef | null; onSelect: (p: PaneRef) => void }) {
+function SessionRow({ agent: a, s, selected, onSelect, onMenu, shows }: { agent: AgentView; s: SessionView; onMenu: OpenMenu; shows: (f: SessionView) => boolean; selected: PaneRef | null | undefined; onSelect: (p: PaneRef) => void }) {
   const [open, setOpen] = useState(false)
   const at = (x: SessionView) => inAgent(a, x)
   const row = (x: SessionView) => (
-    <button key={x.name} class={`session-btn${needsYou(x) ? ' needs' : x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} title={[x.title || x.name, x.waiting].filter(Boolean).join('\n')}>
+    <button key={x.name} class={`session-btn${needsYou(x) ? ' needs' : x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} onContextMenu={(e) => onMenu(e, at(x), x)} title={[x.title || x.name, x.waiting].filter(Boolean).join('\n')}>
       <span class={`dot dot-${shownState(x)}`} title={stateLabel[shownState(x)] ?? x.state} /><span class="session-name">{x.name}</span>
       <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span>
     </button>

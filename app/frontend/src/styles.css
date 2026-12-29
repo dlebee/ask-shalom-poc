@@ -450,3 +450,36 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .live-page { position: relative; flex: 1; min-height: 0; display: flex; }
 .live-page .coming { position: absolute; inset: 0; visibility: hidden; }
 .live-mark { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* ---- a session's menu, archiving ---- */
+.context-menu { position: fixed; z-index: 60; min-width: 170px; padding: 5px; display: flex; flex-direction: column; background: var(--panel); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
+.context-menu button { border: 0; border-radius: 6px; background: transparent; color: var(--fg); font-size: 13px; text-align: left; padding: 6px 10px; }
+.context-menu button:hover:not(:disabled), .context-menu button:focus-visible { background: var(--active); }
+.context-menu button:disabled { color: var(--muted); opacity: .7; }
+.toast { position: fixed; z-index: 55; left: 50%; bottom: 74px; transform: translateX(-50%); max-width: min(620px, 90vw); display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; font-size: 13px; background: var(--panel); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
+.archive-ask { width: 440px; }
+.away { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; font-size: 12.5px; color: var(--muted); min-width: 0; }
+.away .session-name { flex: 1; }
+
+/* ---- the 3D view ---- */
+.space-item { display: flex; align-items: center; gap: 12px; padding: 5px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 13px; text-align: left; }
+.space-item:hover { background: var(--chip); color: var(--fg); }
+.space-item[aria-pressed="true"] { background: var(--active); color: var(--fg); }
+.space { flex: 1 1 0; min-width: 0; position: relative; display: flex; flex-direction: column; overflow: hidden; background: radial-gradient(120% 90% at 50% 20%, var(--panel), var(--bg)); }
+.space-host { flex: 1; min-height: 0; position: relative; }
+.space-host canvas { position: absolute; inset: 0; display: block; cursor: grab; }
+.space-host canvas:active { cursor: grabbing; }
+.space-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.space-labels > * { position: absolute; left: 0; top: 0; }
+.desk-name { pointer-events: auto; max-width: var(--room, 168px); display: flex; flex-direction: column; border: 0; border-radius: 9px; padding: 3px 9px 4px; font-size: 11.5px; line-height: 1.3; text-align: center; color: var(--muted); background: color-mix(in srgb, var(--panel) 88%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.desk-name b { color: var(--fg); font-weight: 600; }
+.desk-name b, .desk-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-name:hover { z-index: 2000 !important; max-width: 340px; }
+.desk-name.kind-wait { box-shadow: inset 0 0 0 1.5px var(--dawn); }
+.desk-name.kind-idle span, .desk-name.kind-asleep span { display: none; }
+.desk-name.kind-asleep { opacity: .75; }
+.island-name { white-space: nowrap; font: 600 13px var(--font-display); margin-top: 6px; }
+.island-name .muted { font: 400 11.5px var(--font-body); }
+.space-foot { position: absolute; left: 14px; right: 14px; bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
+.space-foot button { pointer-events: auto; }
+.space-empty { position: absolute; inset: 40% 0 auto; text-align: center; }

@@ -87,6 +87,7 @@ type aboutFile struct {
 	ID         string `json:"id"`  // Claude's, or with IsApp Claude Desktop's
 	PID        int    `json:"pid"` // of the session that has the mod
 	IsApp      bool   `json:"isApp"`
+	Can        string `json:"can"`        // more than messages: archives
 	SessionPID int    `json:"sessionPid"` // with IsApp: of the session texts are passed on to
 }
 

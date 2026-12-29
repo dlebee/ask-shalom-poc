@@ -69,6 +69,14 @@ export function AnswerSession(p: $models.PaneRef, approve: boolean): $Cancellabl
     return $Call.ByID(476126378, p, approve);
 }
 
+/**
+ * Archive puts a session away: in its own program when that has an archive, as Claude Desktop does, else in this
+ * app only, where it goes on to exist. The id, for Unarchive, is empty then.
+ */
+export function Archive(p: $models.PaneRef): $CancellablePromise<string> {
+    return $Call.ByID(1040252570, p);
+}
+
 export function CancelSignIn(): $CancellablePromise<void> {
     return $Call.ByID(3015259264);
 }
@@ -406,6 +414,13 @@ export function TrySpeaker(id: string): $CancellablePromise<void> {
  */
 export function TypeInTerminal(p: $models.PaneRef, text: string): $CancellablePromise<void> {
     return $Call.ByID(2927568799, p, text);
+}
+
+/**
+ * Unarchive brings one back, by the id that Archive gave.
+ */
+export function Unarchive(p: $models.PaneRef, id: string): $CancellablePromise<void> {
+    return $Call.ByID(1453333847, p, id);
 }
 
 /**

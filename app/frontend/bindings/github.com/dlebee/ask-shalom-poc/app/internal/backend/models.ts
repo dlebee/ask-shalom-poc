@@ -348,6 +348,16 @@ export interface SessionView {
     "active": number;
     "ask"?: string;
     "askThere"?: boolean;
+
+    /**
+     * put away here; the menu keeps it apart
+     */
+    "archived"?: boolean;
+
+    /**
+     * it works in a git worktree, which may go when it is archived
+     */
+    "worktree"?: boolean;
 }
 
 /**
@@ -372,6 +382,12 @@ export interface Settings {
      * Ollama is where the local models run; empty: this Mac.
      */
     "ollama"?: string;
+
+    /**
+     * Archived are the sessions put away in this app only, by target/namespace/agent/session, and when (ms). One
+     * that is used after that is shown again.
+     */
+    "archived"?: { [_ in string]?: number } | null;
 }
 
 /**

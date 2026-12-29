@@ -29,6 +29,7 @@ const (
 type row struct {
 	session.Session
 	id            string // Claude's own
+	host          string // Claude Desktop's, when it is one of its sessions
 	pid           int
 	dir           string // its workspace's folder
 	model, effort string // as Claude Desktop has them
@@ -182,7 +183,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 		dir := project(real(s.CWD), c.home)
 		dirs[dir] = ""
 		named[name]++
-		rows = append(rows, row{id: s.ID, pid: s.PID, dir: dir, cwd: real(s.CWD), model: recs[s.ID].Model, effort: recs[s.ID].Effort, Session: session.Session{Name: name, State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
+		rows = append(rows, row{id: s.ID, host: recs[s.ID].ID, pid: s.PID, dir: dir, cwd: real(s.CWD), model: recs[s.ID].Model, effort: recs[s.ID].Effort, Session: session.Session{Name: name, Worktree: recs[s.ID].ID != "" && isWorktree(real(s.CWD), c.home), State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
 	}
 	c.nameDirs(dirs)
 	for i := range rows {
@@ -287,6 +288,16 @@ func project(dir, home string) string {
 		return d
 	}
 	return dir
+}
+
+// isWorktree: dir is in a git worktree, not in the main folder of its project.
+func isWorktree(dir, home string) bool {
+	for d := dir; d != home && d != filepath.Dir(d); d = filepath.Dir(d) {
+		if st, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			return !st.IsDir()
+		}
+	}
+	return false
 }
 
 // origin is the remote a project was cloned from, without credentials, "" when there is none.

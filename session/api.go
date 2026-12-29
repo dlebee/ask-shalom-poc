@@ -59,6 +59,8 @@ type Session struct {
 	Ask string `json:"ask,omitempty"`
 	// AskThere: it can only be answered in the program itself, not through Ask Shalom.
 	AskThere bool `json:"askThere,omitempty"`
+	// Worktree: it works in a git worktree of its workspace, on the owner's computer.
+	Worktree bool `json:"worktree,omitempty"`
 	// Waiting is what it needs from the user since it stopped, in few words. Unlike with State needs-you nothing
 	// is held up in it: any message goes on with it.
 	Waiting string `json:"waiting,omitempty"`

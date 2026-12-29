@@ -7,7 +7,7 @@ import { Markdown } from '../markdown'
 import { FileCard } from './Files'
 import { Clock, errText, took } from './common'
 
-export function useConversation(p: PaneRef): Conversation | null {
+export function useConversation(p: PaneRef, every = 1000): Conversation | null {
   const [talk, setTalk] = useState<Conversation | null>(null)
   useEffect(() => {
     let alive = true
@@ -18,7 +18,7 @@ export function useConversation(p: PaneRef): Conversation | null {
       if (!alive) return
       // A failed read keeps what was there and says so.
       setTalk((old) => (c!.error && old ? { ...old, error: c!.error } : c))
-      timer = window.setTimeout(tick, 1000)
+      timer = window.setTimeout(tick, every)
     }
     tick()
     return () => { alive = false; clearTimeout(timer) }

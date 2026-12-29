@@ -1,10 +1,12 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-// Takes the messages the Ask Shalom app leaves for this session, and nothing else: no microphone, no network,
-// and it reads nothing that is said here. The app's side is target/local/send.go.
+// Takes what the Ask Shalom app leaves for this session, messages and requests to archive a session, and nothing
+// else: no microphone, no network, and it reads nothing that is said here. The app's side is target/local/send.go
+// and archive.go.
 //
 // While the session is open, <id>.json in ~/.shalom/claude says that it takes messages. Each file <id>.in/*.txt is
 // one message, taken once, in the order of their names. For one that can't be delivered, <name>.refused says why.
+// <name>.archive asks Claude Desktop to archive a session, or to bring one back; <name>.done says that it did.
 type $ = EngineInterface
 
 let dir = '', id = '', pid = 0
@@ -14,8 +16,23 @@ const about = () => `${dir}/${id}.json`
 const box = () => `${dir}/${id}.in`
 
 const announce = async ($: $) => {
-  await $.fs.write(`${about()}.part`, JSON.stringify({ id, pid }))
+  await $.fs.write(`${about()}.part`, JSON.stringify({ id, pid, can: 'archive' }))
   await $.fs.rename(`${about()}.part`, about())
+}
+
+const archive = async ($: $, at: string) => {
+  const mine = `${at}.taken`
+  try { await $.fs.rename(at, mine) } catch { return }
+  const answer = at.slice(0, -'.archive'.length)
+  try {
+    const want = JSON.parse(await $.fs.read(mine)) as { session: string; archive: boolean }
+    const r = await $.mcp.call('ccd_session_mgmt', want.archive ? 'archive_session' : 'unarchive_session',
+      { session_id: want.session, ...(want.archive ? { reason: 'You chose Archive in Ask Shalom' } : {}) })
+    if (r.isError) throw new Error(r.content.map(b => ('text' in b ? String(b.text) : '')).join(' '))
+    await $.fs.write(`${answer}.done`, '')
+  } catch (e) {
+    await $.fs.write(`${answer}.refused`, (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 400))
+  } finally { await $.fs.remove(mine).catch(() => {}) }
 }
 
 const take = async ($: $) => {
@@ -24,7 +41,9 @@ const take = async ($: $) => {
   try {
     if (!(await $.fs.exists(about()))) await announce($)
     if (!(await $.fs.exists(box()))) return
-    const names = (await $.fs.list(box())).map(f => f.name).filter(n => n.endsWith('.txt')).sort()
+    const all = (await $.fs.list(box())).map(f => f.name)
+    for (const name of all.filter(n => n.endsWith('.archive'))) void archive($, `${box()}/${name}`).catch(() => {}) // may wait for the user
+    const names = all.filter(n => n.endsWith('.txt')).sort()
     for (const name of names) {
       const at = `${box()}/${name}`, mine = `${at}.taken`
       try { await $.fs.rename(at, mine) } catch { continue } // the app took it back

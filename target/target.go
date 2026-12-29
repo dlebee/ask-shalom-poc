@@ -4,6 +4,7 @@ package target
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,6 +102,16 @@ type SessionClient interface {
 type Handler interface {
 	Handled(ctx context.Context, name string) error
 }
+
+// Archiver is a SessionClient of a program that has an archive of its own. Archive returns what Unarchive needs to
+// bring the session back, or ErrArchiveHere for one that the program can't archive.
+type Archiver interface {
+	Archive(ctx context.Context, name string) (id string, err error)
+	Unarchive(ctx context.Context, id string) error
+}
+
+// ErrArchiveHere: whoever shows the session can only stop showing it.
+var ErrArchiveHere = errors.New("its program has no archive")
 
 // Opener builds a Target from a Ref; each platform registers one.
 type Opener func(ctx context.Context, ref Ref) (Target, error)
