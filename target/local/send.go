@@ -45,15 +45,21 @@ const arrives = 20 * time.Second // the mod looks for texts more than once a sec
 
 // receives: the session has the mod, and it is this session's, not one that was left behind.
 func (c *claude) receives(r row) bool {
-	b, err := os.ReadFile(filepath.Join(c.mods, r.id+".json"))
-	if err != nil {
-		return false
+	for range 3 { // the mod may be writing it just now
+		b, err := os.ReadFile(filepath.Join(c.mods, r.id+".json"))
+		if err != nil {
+			return false
+		}
+		var about struct {
+			ID  string `json:"id"`
+			PID int    `json:"pid"`
+		}
+		if json.Unmarshal(b, &about) == nil {
+			return about.ID == r.id && about.PID == r.pid
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
-	var about struct {
-		ID  string `json:"id"`
-		PID int    `json:"pid"`
-	}
-	return json.Unmarshal(b, &about) == nil && about.ID == r.id && about.PID == r.pid
+	return false
 }
 
 func (c *client) Send(ctx context.Context, name, text string) error {
@@ -95,7 +101,7 @@ func put(box string, at time.Time, text string) (string, error) {
 	if e := f.Close(); err == nil {
 		err = e
 	}
-	file := filepath.Join(box, fmt.Sprintf("%020d.txt", at.UnixNano()))
+	file := filepath.Join(box, fmt.Sprintf("%d.txt", at.UnixNano()))
 	if err == nil {
 		err = os.Rename(f.Name(), file)
 	}

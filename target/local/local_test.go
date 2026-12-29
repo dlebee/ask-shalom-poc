@@ -229,7 +229,11 @@ func TestSend(t *testing.T) {
 	if err := c.Send(t.Context(), "docs", "hi"); err == nil || !strings.Contains(err.Error(), "can't receive") {
 		t.Fatal(err)
 	}
-	about("0") // the test's list has no pid
+	about(`0,"said":"half wri`) // as it is while the mod writes it
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		about("0") // the test's list has no pid
+	}()
 	if err := c.Send(t.Context(), "docs", " run the tests "); err != nil {
 		t.Fatal(err)
 	}
