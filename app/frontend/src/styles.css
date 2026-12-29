@@ -436,6 +436,9 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .call-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dawn); flex: none; }
 .call-dot.waiting { background: var(--muted); }
 .call-dot.listening, .call-dot.hearing, .call-dot.answering { animation: pulse 1.2s ease-in-out infinite alternate; }
+.mute { flex: none; display: flex; align-items: center; gap: 5px; border: 0; border-radius: 999px; padding: 4px 12px 4px 9px; font: 500 13px var(--font-body); background: var(--panel); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border); }
+.mute svg { width: 15px; height: 15px; }
+.mute.on { background: var(--btn-bg); color: var(--btn-fg); box-shadow: none; }
 .hangup { flex: none; border: 0; border-radius: 999px; padding: 4px 14px; font: 500 13px var(--font-body); background: var(--ember); color: #FAF7F0; }
 @keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .dot, .call-dot { animation: none !important; } }

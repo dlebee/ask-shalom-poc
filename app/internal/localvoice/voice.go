@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -21,6 +22,7 @@ const needWhisper = "This copy of Ask Shalom is missing its speech program; inst
 
 type Voice struct {
 	src  Source
+	off  *atomic.Bool // muted
 	play Player
 	w    *whisper
 	me   *person
@@ -43,7 +45,8 @@ func New(dir string, src Source, play Player) *Voice {
 	if play == nil {
 		play = speakers{}
 	}
-	return &Voice{src: src, play: play, w: &whisper{dir: dir}, me: &person{dir: dir}, k: &kokoro{dir: dir}, percent: -1}
+	off := &atomic.Bool{}
+	return &Voice{src: muted{src, off}, off: off, play: play, w: &whisper{dir: dir}, me: &person{dir: dir}, k: &kokoro{dir: dir}, percent: -1}
 }
 
 // Warm wakes the synthesizer: its first words take most of a second, later ones a tenth of that.

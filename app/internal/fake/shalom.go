@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -221,9 +222,13 @@ func (m *Memory) Recent(context.Context) ([]shalom.Message, error) {
 
 // Voice is a stub shalom.Voice: it "hears" canned sentences word by word and speaks nothing.
 type Voice struct {
-	mu sync.Mutex
-	n  int
+	mu  sync.Mutex
+	n   int
+	off atomic.Bool
 }
+
+// Mute implements shalom.VoiceMuter.
+func (v *Voice) Mute(on bool) { v.off.Store(on) }
 
 var phrases = []string{
 	"Ask builder to run the tests on the login fix, and tell me when they're green",
@@ -236,6 +241,11 @@ func (v *Voice) Listen(ctx context.Context) (<-chan shalom.Transcript, error) {
 	go func() {
 		defer close(ch)
 		for {
+			for v.off.Load() {
+				if !sleep(ctx, 100*time.Millisecond) {
+					return
+				}
+			}
 			v.mu.Lock()
 			p := phrases[v.n%len(phrases)]
 			v.n++

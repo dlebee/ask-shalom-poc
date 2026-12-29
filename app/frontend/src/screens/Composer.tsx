@@ -4,14 +4,14 @@ import { createContext } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { AppInfo, PaneRef, Transcript, VoiceSetup, VoiceState } from '../api'
-import { MicIcon, PhoneIcon, StopIcon } from '../icons'
+import { MicIcon, MicOffIcon, PhoneIcon, StopIcon } from '../icons'
 import { openSound } from '../livecall'
 import { errText, took } from './common'
 import { Chosen, picturesIn, readPicture, withPictures } from './Pictures'
 import type { Picture } from './Pictures'
 import { VoiceSetupDialog, whoName } from './VoiceButtons'
 
-export const Voice = createContext<VoiceState>({ mode: '', phase: '', to: null, ring: 0, on: false })
+export const Voice = createContext<VoiceState>({ mode: '', phase: '', to: null, ring: 0, on: false, muted: false })
 
 const join = (a: string, b: string) => (a && b ? `${a.trimEnd()} ${b}` : a || b)
 
@@ -214,15 +214,18 @@ export function CallStrip() {
   const name = voice.to?.agent ?? 'Shalom'
   const doing: Record<string, string> = { opening: 'Getting ready…', calling: 'Connecting, just talk', hearing: 'Listening', waiting: 'Hung up. Say “Shalom” to go on', listening: 'Listening', holding: 'About to send', sending: 'Sending…', working: `${name} is working…`, answering: `${name} is speaking` }
   const words = live || voice.text
+  const deaf = voice.muted && ['listening', 'hearing', 'waiting'].includes(voice.phase)
   return (
     <section class="callstrip" aria-label={`Call with ${whoName(voice.to)}`}>
       <div class="callbar">
-        <span class={`call-dot ${voice.phase}`} aria-hidden="true" />
+        <span class={`call-dot ${deaf ? 'waiting' : voice.phase}`} aria-hidden="true" />
         <span class="call-who"><b>{voice.to ? `On a call with ${whoName(voice.to)}` : 'On a call with Shalom'}</b>{!voice.to && <span class="muted"> · all your agents</span>}</span>
-        <span class="call-doing" role="status">{doing[voice.phase] ?? ''}</span>
+        <span class="call-doing" role="status">{deaf ? 'You’re muted' : doing[voice.phase] ?? ''}</span>
         <span class={`call-text selectable${holding ? ' holding' : ''}`}>{words ? `“${words}”` : voice.note}</span>
         {!!voice.heard && !words && <span class="times" title="From when you stopped talking until your words were there">Heard in {took(voice.heard)}</span>}
         {holding && <button type="button" class="btn btn-outline btn-sm" onClick={() => Backend.TakeBack()}>Don't send</button>}
+        <button type="button" class={`mute${voice.muted ? ' on' : ''}`} aria-pressed={voice.muted} title={voice.muted ? 'It doesn’t hear you. Click to talk again' : 'Stay on the call without being heard'}
+          onClick={() => void Backend.Mute(!voice.muted).catch((e) => console.warn(errText(e)))}>{voice.muted ? <MicOffIcon /> : <MicIcon />}{voice.muted ? 'Unmute' : 'Mute'}</button>
         <button type="button" class="hangup" onClick={() => Backend.StopVoice()}>Hang up</button>
       </div>
       <NotYou dropped={dropped} />

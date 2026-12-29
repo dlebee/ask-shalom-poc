@@ -52,6 +52,14 @@ export function MicIcon() {
   )
 }
 
+export function MicOffIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 9v2a3 3 0 0 0 4.500 2.600M15 11V6a3 3 0 0 0-5.600-1.500M5 11a7 7 0 0 0 11 5.700M19 11a7 7 0 0 1-.6 2.800M12 18v3M4 4l16 16" />
+    </svg>
+  )
+}
+
 export function PhoneIcon() {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">

@@ -30,6 +30,8 @@ type VoiceState struct {
 	On   bool `json:"on"`
 	// Heard is how long it took to have your last words once you stopped talking, in milliseconds.
 	Heard int64 `json:"heard,omitempty"`
+	// Muted: the call goes on, but doesn't hear you.
+	Muted bool `json:"muted"`
 }
 
 type voiceRun struct {
@@ -53,10 +55,11 @@ type voiceRun struct {
 	live   shalom.LiveState // of a call with GPT
 	took   time.Duration    // to have your last words once you stopped talking
 	saying string           // what is being spoken
+	muted  bool
 }
 
 func (r *voiceRun) state() VoiceState {
-	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note, Text: r.pending, Ring: r.live.Ring, On: r.live.On, Heard: r.took.Milliseconds()}
+	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note, Text: r.pending, Ring: r.live.Ring, On: r.live.On, Heard: r.took.Milliseconds(), Muted: r.muted}
 }
 
 func (b *Backend) voiceState() VoiceState {
@@ -230,8 +233,37 @@ func (b *Backend) endVoice(run *voiceRun) {
 		return
 	}
 	b.voice = nil
+	b.deafen(false)
 	b.mu.Unlock()
 	b.emit(EventVoice, VoiceState{})
+}
+
+// Mute has a call not hear you, until it is turned off or the call ends. You still hear it, and what you said before
+// goes on its way.
+func (b *Backend) Mute(on bool) error {
+	b.mu.Lock()
+	run := b.voice
+	if run == nil || run.mode != "call" {
+		b.mu.Unlock()
+		return errors.New("there is no call")
+	}
+	if !b.deafen(on) {
+		b.mu.Unlock()
+		return errors.New("this voice can't be muted")
+	}
+	run.muted = on
+	st := run.state()
+	b.mu.Unlock()
+	b.emit(EventVoice, st)
+	return nil
+}
+
+func (b *Backend) deafen(on bool) bool {
+	m, ok := b.w.Voice.(shalom.VoiceMuter)
+	if ok {
+		m.Mute(on)
+	}
+	return ok
 }
 
 // StopVoice hangs up, or drops what is being heard, sending nothing ("never mind", Esc).

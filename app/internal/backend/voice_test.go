@@ -21,6 +21,7 @@ type voice struct {
 	spoken []string
 	cut    []string
 	slow   time.Duration
+	off    bool
 }
 
 func (v *voice) Listen(ctx context.Context) (<-chan shalom.Transcript, error) {
@@ -44,6 +45,8 @@ func (v *voice) Listen(ctx context.Context) (<-chan shalom.Transcript, error) {
 	}()
 	return out, nil
 }
+
+func (v *voice) Mute(on bool) { v.mu.Lock(); v.off = on; v.mu.Unlock() }
 
 func (v *voice) hear(text string, final bool) { v.in <- shalom.Transcript{Text: text, Final: final} }
 
@@ -402,5 +405,33 @@ func TestRoutingSplit(t *testing.T) {
 	}
 	if tm := e.Timing; tm.Look+tm.Think+tm.Pass > tm.Route+2 {
 		t.Fatalf("%+v", tm)
+	}
+}
+
+// Muted lasts until it is turned off or the call ends, and never reaches the next one.
+func TestMute(t *testing.T) {
+	b, v, _ := setup(t)
+	off := func() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.off }
+	if b.Mute(true) == nil || off() {
+		t.Error("muted without a call")
+	}
+	if err := b.StartListening("call", nil); err != nil {
+		t.Fatal(err)
+	}
+	defer b.StopVoice()
+	for _, on := range []bool{true, false, true} {
+		if err := b.Mute(on); err != nil || off() != on {
+			t.Error(on, err)
+		}
+	}
+	b.StopVoice()
+	if off() {
+		t.Error("still muted after hanging up")
+	}
+	if err := b.StartListening("dictate", nil); err != nil {
+		t.Fatal(err)
+	}
+	if b.Mute(true) == nil || off() {
+		t.Error("muted while dictating")
 	}
 }

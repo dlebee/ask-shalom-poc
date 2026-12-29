@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"sync/atomic"
 	"time"
 )
 
@@ -16,6 +17,33 @@ import (
 type Source interface {
 	Open(ctx context.Context) (<-chan []float32, error)
 }
+
+// muted is a Source that gives silence while off is set. The microphone stays open, so nothing is lost after.
+type muted struct {
+	Source
+	off *atomic.Bool
+}
+
+func (m muted) Open(ctx context.Context) (<-chan []float32, error) {
+	in, err := m.Source.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan []float32, 64)
+	go func() {
+		defer close(out)
+		for f := range in {
+			if m.off.Load() {
+				f = make([]float32, len(f))
+			}
+			out <- f
+		}
+	}()
+	return out, nil
+}
+
+// Mute implements shalom.VoiceMuter.
+func (v *Voice) Mute(on bool) { v.off.Store(on) }
 
 // Player plays one WAV file. It returns when the file ends, or with the sound off once ctx ends.
 type Player interface {

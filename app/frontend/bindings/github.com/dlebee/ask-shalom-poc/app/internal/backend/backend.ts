@@ -205,6 +205,14 @@ export function LiveSound($from: number, loud: boolean): $CancellablePromise<sha
     return $Call.ByID(2726121213, $from, loud);
 }
 
+/**
+ * Mute has a call not hear you, until it is turned off or the call ends. You still hear it, and what you said before
+ * goes on its way.
+ */
+export function Mute(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3117553213, on);
+}
+
 export function OpenFile(p: $models.PaneRef, path: string): $CancellablePromise<$models.FileView> {
     return $Call.ByID(2299894866, p, path);
 }

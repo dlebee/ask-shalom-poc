@@ -43,7 +43,7 @@ export function App() {
   const [route, setRoute] = useState<Route>('empty')
   const [createOpen, setCreateOpen] = useState(false)
   const [agents, setAgents] = useState<AgentView[]>([])
-  const [voice, setVoice] = useState<VoiceState>({ mode: '', phase: '', to: null, ring: 0, on: false })
+  const [voice, setVoice] = useState<VoiceState>({ mode: '', phase: '', to: null, ring: 0, on: false, muted: false })
   useTheme(info?.settings.theme)
 
   useEffect(() => {

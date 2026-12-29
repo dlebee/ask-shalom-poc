@@ -29,6 +29,9 @@ type Transcript struct {
 	Took time.Duration `json:"-"`
 }
 
+// VoiceMuter is a Voice that can stop hearing for a while, also for a LiveCaller. It goes on listening, to silence.
+type VoiceMuter interface{ Mute(on bool) }
+
 // VoiceSetup says what a Voice still needs before it can listen.
 type VoiceSetup struct {
 	Ready bool `json:"ready"`

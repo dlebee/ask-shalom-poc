@@ -571,4 +571,9 @@ export interface VoiceState {
      * Heard is how long it took to have your last words once you stopped talking, in milliseconds.
      */
     "heard"?: number;
+
+    /**
+     * Muted: the call goes on, but doesn't hear you.
+     */
+    "muted": boolean;
 }
