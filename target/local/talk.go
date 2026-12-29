@@ -39,7 +39,8 @@ func (c *client) Chat(ctx context.Context, name string) (session.Chat, error) {
 	if err != nil {
 		return session.Chat{}, err
 	}
-	return c.c.talk.read(transcript(c.c.home, r.id))
+	chat, err := c.c.talk.read(transcript(c.c.home, r.id))
+	return allowed(chat, r.dir), err
 }
 
 // transcript is a session's file, "" when it has none yet.
@@ -109,12 +110,13 @@ var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*|
 // tools used, and leaves out results, thinking, subagents and Claude Code's own notes.
 func said(in *bufio.Reader) ([]session.Message, error) {
 	var kept []string
+	calls := map[string]call{}
 	for {
 		line, err := in.ReadBytes('\n')
 		if err != nil && err != io.EOF {
 			return nil, err
 		}
-		for _, m := range entry(line) {
+		for _, m := range entry(line, calls) {
 			b, _ := json.Marshal(m)
 			kept = append(kept, string(b))
 		}
@@ -126,8 +128,14 @@ func said(in *bufio.Reader) ([]session.Message, error) {
 	return append([]session.Message{}, msgs[max(0, len(msgs)-mostSaid):]...), nil
 }
 
-// entry is what one line of the file holds.
-func entry(line []byte) []session.Message {
+// call is a tool that was used, until its result comes.
+type call struct {
+	name string
+	in   map[string]any
+}
+
+// entry is what one line of the file holds. calls are those before it without a result yet.
+func entry(line []byte, calls map[string]call) []session.Message {
 	var l struct {
 		Type      string `json:"type"`
 		UUID      string `json:"uuid"`
@@ -135,6 +143,7 @@ func entry(line []byte) []session.Message {
 		Meta      bool   `json:"isMeta"`
 		Side      bool   `json:"isSidechain"`
 		Compacted bool   `json:"isCompactSummary"`
+		Denial    string `json:"toolDenialKind"`
 		Message   struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
@@ -146,6 +155,9 @@ func entry(line []byte) []session.Message {
 		Type  string         `json:"type"`
 		Text  string         `json:"text"`
 		Name  string         `json:"name"`
+		ID    string         `json:"id"`
+		Of    string         `json:"tool_use_id"`
+		Said  any            `json:"content"`
 		Input map[string]any `json:"input"`
 	}
 	var parts []part
@@ -174,6 +186,13 @@ func entry(line []byte) []session.Message {
 			}
 		case "tool_use":
 			m.Role, m.Text = session.RoleTool, p.Name+": "+used(p.Input)
+			calls[p.ID] = call{p.Name, p.Input}
+		case "tool_result":
+			of, ok := calls[p.Of]
+			delete(calls, p.Of)
+			if s, isText := p.Said.(string); ok && isText && l.Denial == "automode-blocked" {
+				m.Role, m.Text, m.Blocked = session.RoleBlocked, "Stopped by auto mode: "+of.name+" "+used(of.in), blocked(of.name, of.in, s)
+			}
 		}
 		if m.Text != "" {
 			out = append(out, m)

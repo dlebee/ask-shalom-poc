@@ -4,6 +4,7 @@ package fake
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -100,6 +101,12 @@ func NewWorld(seed bool) *World {
 			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + ". What I found is in `out/report.html`, the plan in `out/plan.md`."}}
 			if step := map[string]string{"Storefront redesign": "Bash: git push origin redesign", "Checkout fix, take two": "Edit: /Users/you/storefront/src/payment.tsx"}[s[0]]; step != "" {
 				fs.said = append(fs.said, session.Message{Role: "tool", Text: step})
+			}
+			if s[0] == "Storefront redesign" {
+				fs.said = append(fs.said, session.Message{Role: session.RoleBlocked, Text: "Stopped by auto mode: Bash gh pr merge 12", Blocked: &session.Blocked{
+					Tool: "Bash", Command: "gh pr merge 12 --repo example/shop --squash", Reason: "Destructive or Unwanted Actions",
+					Only: []string{"Bash(gh pr merge 12 --repo example/shop --squash)"}, Alike: []string{"Bash(gh pr merge *)"}}},
+					session.Message{Role: "agent", Text: "Auto mode stopped the merge, so I left the pull request open."})
 			}
 		}
 		b := w.seedAgent(personal, "kevaso", "builder", "claude", "personal-w1")
@@ -568,6 +575,27 @@ func (s *sessions) Chat(_ context.Context, name string) (session.Chat, error) {
 		return session.Chat{Messages: []session.Message{}}, nil
 	}
 	return session.Chat{Available: true, Messages: basefake.Number(append(append([]session.Message{}, fs.said...), basefake.Conversation(fs.lines)...))}, nil
+}
+
+func (s *sessions) Allow(_ context.Context, name, message string, alike bool) ([]string, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return nil, err
+	}
+	for i := range fs.said {
+		if b := fs.said[i].Blocked; b != nil && fmt.Sprintf("m%d", i+1) == message {
+			now := *b
+			now.Allowed = true
+			fs.said[i].Blocked = &now
+			if alike {
+				return b.Alike, nil
+			}
+			return b.Only, nil
+		}
+	}
+	return nil, errors.New("that is no longer in the conversation")
 }
 
 func (s *sessions) Handled(_ context.Context, name string) error {

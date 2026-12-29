@@ -110,6 +110,12 @@ type Archiver interface {
 	Unarchive(ctx context.Context, id string) error
 }
 
+// Allower is a SessionClient of a program that stops some things by itself (session.Blocked). Allow adds the rules
+// that let one through from now on, on the user's own press only, and returns them.
+type Allower interface {
+	Allow(ctx context.Context, name, message string, alike bool) (rules []string, err error)
+}
+
 // ErrArchiveHere: whoever shows the session can only stop showing it.
 var ErrArchiveHere = errors.New("its program has no archive")
 

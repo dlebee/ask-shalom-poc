@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -125,6 +126,31 @@ func (b *Backend) Handled(p PaneRef) error {
 		return errors.New("sessions there can't be marked as done")
 	}
 	return h.Handled(context.Background(), p.Session)
+}
+
+// Allow lets through, from now on and in all of its project, what a session's program stopped by itself (the
+// message is the one that shows it): only that, or any like it. Then the session is told to try again. It is for
+// the user's own press: nothing Shalom can call leads here.
+func (b *Backend) Allow(p PaneRef, message string, alike bool) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	a, ok := sc.(target.Allower)
+	if !ok {
+		return errors.New("sessions there have no rules to add to")
+	}
+	rules, err := a.Allow(context.Background(), p.Session, message, alike)
+	if err != nil {
+		return err
+	}
+	said := "I pressed Allow in Ask Shalom, so this project's Claude settings now have the rule " + strings.Join(rules, ", ") +
+		". If it's still needed, try again what auto mode stopped."
+	if err := b.SendDirect(p, said); err != nil {
+		return fmt.Errorf("it's allowed now, but the session couldn't be told: %w", err)
+	}
+	return nil
 }
 
 // AnswerSession approves or declines what a session asks, from the agent overview. An open card for

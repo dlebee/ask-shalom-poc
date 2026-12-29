@@ -180,19 +180,34 @@ type Suggestion struct {
 
 type Message struct {
 	ID   string `json:"id"`   // stable while the session lives; a message keeps it as its text grows
-	Role string `json:"role"` // you, agent, tool, note
+	Role string `json:"role"` // you, agent, tool, note, blocked
 	Text string `json:"text"` // Markdown for agent; one line saying what was used for tool
 	// At is when it was said (RFC 3339), Took the milliseconds from what the agent was asked to this.
 	// Both are left out when the program doesn't file them.
 	At   string `json:"at,omitempty"`
 	Took int64  `json:"took,omitempty"`
+	// Blocked is what was stopped, for RoleBlocked.
+	Blocked *Blocked `json:"blocked,omitempty"`
+}
+
+// Blocked is something the agent wanted to do and its program stopped by itself, without asking the user.
+type Blocked struct {
+	Tool    string `json:"tool"`
+	Command string `json:"command,omitempty"`
+	Reason  string `json:"reason,omitempty"` // as the program names it
+	// The rules that would let it through from now on: only this, or any like it. Without either, it can't be
+	// allowed from outside.
+	Only    []string `json:"only,omitempty"`
+	Alike   []string `json:"alike,omitempty"`
+	Allowed bool     `json:"allowed,omitempty"` // by now
 }
 
 const (
-	RoleYou   = "you"
-	RoleAgent = "agent"
-	RoleTool  = "tool"
-	RoleNote  = "note" // told to the agent by the program around it, neither you nor the agent said it
+	RoleYou     = "you"
+	RoleAgent   = "agent"
+	RoleTool    = "tool"
+	RoleNote    = "note" // told to the agent by the program around it, neither you nor the agent said it
+	RoleBlocked = "blocked"
 )
 
 // Pane follows Kevaso's status pane shape, so Kevaso silos push it natively and the sidecar serves

@@ -296,6 +296,11 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .tools-used ul { margin: 6px 0 0; padding: 10px 12px; list-style: none; border-radius: 10px; background: var(--term); color: var(--term-fg); box-shadow: inset 0 0 0 1px var(--line); font: 400 12px/1.7 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .working { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; animation: glow 1.1s ease-in-out infinite alternate; }
 .ask-card { max-width: 760px; padding: 8px 12px; border-radius: 10px; background: var(--panel); box-shadow: inset 0 0 0 2px var(--dawn); display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.stopped { max-width: 760px; padding: 6px 12px; border-radius: 10px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); display: flex; flex-direction: column; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.stopped-head { display: flex; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stopped-head b { flex: none; font-weight: 600; }
+.stopped-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
+.stopped .ask-actions { flex-wrap: wrap; }
 .md { max-width: 760px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 6px; }
 .md p, .md ul, .md ol, .md h2, .md h3, .md h4, .md h5, .md h6, .md pre { margin: 0; }
 .md h2, .md h3, .md h4, .md h5, .md h6 { font: 600 14.5px/1.4 var(--font-display); }

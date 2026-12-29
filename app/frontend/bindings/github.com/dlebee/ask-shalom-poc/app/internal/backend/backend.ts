@@ -55,6 +55,15 @@ export function Agents(): $CancellablePromise<$models.AgentView[] | null> {
 }
 
 /**
+ * Allow lets through, from now on and in all of its project, what a session's program stopped by itself (the
+ * message is the one that shows it): only that, or any like it. Then the session is told to try again. It is for
+ * the user's own press: nothing Shalom can call leads here.
+ */
+export function Allow(p: $models.PaneRef, message: string, alike: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3066173701, p, message, alike);
+}
+
+/**
  * Answer approves or declines what a session asks, from the buttons in the chat.
  */
 export function Answer(entryID: string, approve: boolean): $CancellablePromise<$models.ChatEntry> {
