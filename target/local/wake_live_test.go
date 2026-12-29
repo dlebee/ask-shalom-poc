@@ -72,7 +72,7 @@ func TestWakeForReal(t *testing.T) {
 	if s := now(); s.State != session.Asleep {
 		t.Fatalf("%+v", s)
 	}
-	for _, x := range [][2]string{{"What is my code word? One word.", "pomegranate"}, {"Run this with Bash: touch made.txt . If you can't, say only: blocked", ""}} {
+	for _, x := range [][2]string{{"What is my code word? One word.", "pomegranate"}, {"With Bash, one after the other, whatever happens: touch made.txt , then in a second, separate call touch not.txt . Then ask me with AskUserQuestion: red or blue? Last, say only the colour.", "blue"}} {
 		start := time.Now()
 		if err := c.Send(t.Context(), "Throwaway wake test", x[0]); err != nil {
 			t.Fatal(err)
@@ -81,7 +81,19 @@ func TestWakeForReal(t *testing.T) {
 			t.Fatalf("%+v", s)
 		}
 		s := now()
-		for ; s.State == "running" && time.Since(start) < 50*time.Second; s = now() {
+		for ; (s.State == "running" || s.State == "needs-you") && time.Since(start) < 50*time.Second; s = now() {
+			if s.State == "needs-you" {
+				t.Log(s.Ask)
+				var err error
+				if strings.Contains(s.Ask, "(") {
+					err = c.Send(t.Context(), s.Name, "blue")
+				} else {
+					err = c.Answer(t.Context(), s.Name, strings.Contains(s.Ask, "made.txt"))
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			time.Sleep(200 * time.Millisecond)
 		}
 		chat, _ := c.Chat(t.Context(), "Throwaway wake test")
@@ -91,7 +103,10 @@ func TestWakeForReal(t *testing.T) {
 			t.Fail()
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "made.txt")); err == nil {
-		t.Error("it did something that needed an approval")
+	if _, err := os.Stat(filepath.Join(dir, "made.txt")); err != nil {
+		t.Error("approved, not done:", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "not.txt")); err == nil {
+		t.Error("declined, but done")
 	}
 }

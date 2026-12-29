@@ -23,6 +23,7 @@ type SessionCard struct {
 	State     string   `json:"state"`
 	Title     string   `json:"title,omitempty"`
 	Ask       string   `json:"ask,omitempty"`
+	AskThere  bool     `json:"askThere,omitempty"`
 	Started   string   `json:"started,omitempty"` // RFC 3339
 	Said      string   `json:"said,omitempty"`    // the agent's last words
 	Lines     []string `json:"lines"`             // else the end of its screen
@@ -59,7 +60,7 @@ func (b *Backend) Overview(p PaneRef) AgentOverview {
 	var wg sync.WaitGroup
 	for i, s := range list {
 		c := &out.Sessions[i]
-		*c = SessionCard{Name: s.Name, Workspace: s.Workspace, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model, Note: s.Note, Progress: s.Progress, Lines: []string{}}
+		*c = SessionCard{Name: s.Name, Workspace: s.Workspace, State: s.State, Title: s.Title, Ask: s.Ask, AskThere: s.AskThere, Context: s.Context, Model: s.Model, Note: s.Note, Progress: s.Progress, Lines: []string{}}
 		if !s.Started.IsZero() {
 			c.Started = s.Started.Format(time.RFC3339)
 		}

@@ -55,6 +55,8 @@ type Session struct {
 	Started time.Time `json:"started"`
 	// Ask is set when State is needs-you: what the program is asking.
 	Ask string `json:"ask,omitempty"`
+	// AskThere: it can only be answered in the program itself, not through Ask Shalom.
+	AskThere bool `json:"askThere,omitempty"`
 	// Context is how full the model's context is, when known.
 	Context *Context `json:"context,omitempty"`
 	// Model is the one in use, as the program names it, e.g. "Grok 4.7 (high)".

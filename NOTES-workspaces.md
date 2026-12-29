@@ -123,8 +123,8 @@ open ones are listed): a fork is under the first of its family that isn't archiv
 listed. The menu folds the sleeping ones away, and Shalom's model gets the last 8 by name.
 
 **Claude Desktop isn't needed (Dec 29).** A session nobody has open is continued with `claude -p --resume` in its folder
-(`target/local/wake.go`): same conversation, with the owner's settings. It can't ask for an approval, so it leaves those steps
-out and the session says so. It goes on when the app is closed. One that is open in Claude is left alone, or gets the words
+(`target/local/wake.go`): same conversation, with the owner's settings. Its approvals and questions come to Ask Shalom (`--permission-prompt-tool stdio`, as the Agent SDK does it): Approve, Not
+yet, or words. It goes on when the app is closed; an approval nobody can give then counts as a no. One that is open in Claude is left alone, or gets the words
 through the mod if that is loaded; the mod is optional and belongs to the separate extension.
 Checked: `LOCAL_WAKE=1 go test ./target/local -run TestWakeForReal`, and once with a session of Claude Desktop, which then
 had both messages. Not checked: Desktop opening a session while Ask Shalom's turn is still at work.

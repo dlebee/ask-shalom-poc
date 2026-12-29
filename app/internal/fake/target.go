@@ -79,7 +79,7 @@ func NewWorld(seed bool) *World {
 			fs := m.addSession(s[0], "", s[2], nil, "", "", 1)
 			fs.Workspace, fs.Note, fs.Model, fs.Context = s[1], s[3], "", nil
 			if s[2] == "needs-you" {
-				fs.Ask = "It is asking you something. Answer it in Claude."
+				fs.Ask, fs.AskThere = "It is asking you something. Answer it in Claude.", true
 			}
 			if s[0] == "Checkout fix, take two" || s[2] == session.Asleep && s[3] != "" {
 				fs.Parent = "Checkout bug"

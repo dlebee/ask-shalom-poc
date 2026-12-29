@@ -51,8 +51,8 @@ type claude struct {
 
 	alive func(pid int) bool
 
-	start func(job) (wait func() (int, error), err error) // wake.go
-	turns map[string]*turn                                // by session
+	start func(job) (wait func() error, err error) // wake.go
+	turns map[string]*turn                         // by session
 
 	desktop string          // where Claude Desktop keeps its records (family.go)
 	read    map[string]kept // by file

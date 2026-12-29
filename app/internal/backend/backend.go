@@ -900,7 +900,7 @@ func (b *Backend) refresh(ctx context.Context) {
 				}
 			case "needs-you":
 				ask := &AskView{Route: *r, Question: s.Ask}
-				if a.Computer {
+				if s.AskThere {
 					ask = nil // it is answered in the program itself
 				}
 				e := b.entry("shalom", a.Name+" needs you: "+s.Ask, r, ask)

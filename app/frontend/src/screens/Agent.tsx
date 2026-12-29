@@ -107,7 +107,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
                 {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}
               </span>}
             </button>
-            {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (agent.computer ? <div class="session-ask"><span>{c.ask}</span></div> : (
+            {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (c.askThere ? <div class="session-ask"><span>{c.ask}</span></div> : (
               <div class="session-ask">
                 <span>{c.ask || 'It is waiting for your answer.'}</span>
                 <div class="ask-actions">

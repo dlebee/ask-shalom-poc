@@ -179,8 +179,12 @@ func (c *client) Stop(context.Context, string) error {
 	return onlyOwn("it can't be stopped from here. Close it in Claude")
 }
 
-func (c *client) Answer(context.Context, string, bool) error {
-	return errors.New("approve or decline it in Claude itself: Ask Shalom can't answer for you on this computer")
+func (c *client) Answer(ctx context.Context, name string, approve bool) error {
+	r, err := c.c.find(ctx, name)
+	if err != nil {
+		return err
+	}
+	return c.c.answer(r, approve, "")
 }
 
 func (c *client) Output(context.Context, string, int) (session.Output, error) {

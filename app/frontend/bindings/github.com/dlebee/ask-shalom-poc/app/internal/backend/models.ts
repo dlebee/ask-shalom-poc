@@ -290,6 +290,7 @@ export interface SessionCard {
     "state": string;
     "title"?: string;
     "ask"?: string;
+    "askThere"?: boolean;
 
     /**
      * RFC 3339
@@ -331,6 +332,7 @@ export interface SessionView {
     "state": string;
     "title"?: string;
     "ask"?: string;
+    "askThere"?: boolean;
 }
 
 /**

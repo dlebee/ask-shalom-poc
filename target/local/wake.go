@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -20,15 +23,25 @@ import (
 
 // turn is one message being answered that way, or the last one that was.
 type turn struct {
-	over  time.Time // zero while it is at work
-	why   string    // what went wrong
-	asked int       // steps that wanted an approval, which nobody can give here, so they weren't done
+	over time.Time // zero while it is at work
+	why  string    // what went wrong
+	asks []ask     // what it waits for the user to say, the oldest first
 }
 
 func (t *turn) atWork() bool { return t != nil && t.over.IsZero() }
 
-// job is what Claude Code is started with.
-type job struct{ id, dir, model, effort, text string }
+// ask is a question of Claude Code's that only the user can answer.
+type ask struct {
+	id, text string
+	choice   bool // it wants words, not a yes
+	reply    func(yes bool, words string) error
+}
+
+// job is what Claude Code is started with. asks gets what is still open whenever that changes.
+type job struct {
+	id, dir, model, effort, text string
+	asks                         func([]ask)
+}
 
 func (c *claude) wake(r row, text string) error {
 	if st, err := os.Stat(r.cwd); err != nil || !st.IsDir() {
@@ -39,17 +52,21 @@ func (c *claude) wake(r row, text string) error {
 	if c.turns[r.id].atWork() {
 		return fmt.Errorf("not sent: %s is still working on your last message", r.Name)
 	}
-	wait, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text})
+	t := &turn{}
+	wait, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, asks: func(open []ask) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		t.asks, c.at = open, time.Time{}
+	}})
 	if err != nil {
 		return fmt.Errorf("not sent to %s: %w", r.Name, err)
 	}
-	t := &turn{}
 	c.turns[r.id], c.at = t, time.Time{}
 	go func() {
-		asked, err := wait()
+		err := wait()
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		t.over, t.asked, c.at = c.now(), asked, time.Time{}
+		t.over, t.asks, c.at = c.now(), nil, time.Time{}
 		if err != nil {
 			t.why = err.Error()
 		}
@@ -57,14 +74,37 @@ func (c *claude) wake(r row, text string) error {
 	return nil
 }
 
-// startClaude runs it in a session of its own, so it finishes its work also when the app is closed. It may do
-// what the owner's settings allow without asking, and no more.
-func startClaude(j job) (wait func() (int, error), err error) {
+// answer gives the user's yes, no or words to the oldest question of a session, if it has one.
+func (c *claude) answer(r row, yes bool, words string) error {
+	c.mu.Lock()
+	t := c.turns[r.id]
+	if !t.atWork() || len(t.asks) == 0 {
+		c.mu.Unlock()
+		if r.AskThere {
+			return errors.New("answer it in Claude: that is where this session is open")
+		}
+		return fmt.Errorf("%s isn't asking anything", r.Name)
+	}
+	a := t.asks[0]
+	if a.choice && yes && words == "" {
+		c.mu.Unlock()
+		return errors.New("it wants an answer in words: write it to the session")
+	}
+	t.asks, c.at = t.asks[1:], time.Time{} // so a second click doesn't answer the next one
+	c.mu.Unlock()
+	return a.reply(yes, words)
+}
+
+// startClaude runs it in a session of its own, writing to a file, so it finishes its work also when the app is
+// closed. It does what the owner's settings allow, and asks the user for anything else; with the app gone
+// nobody can answer, and Claude Code takes that for a no.
+func startClaude(j job) (wait func() error, err error) {
 	bin, err := cli.Find("claude")
 	if err != nil {
 		return nil, errors.New("Claude Code isn't installed on this computer")
 	}
-	args := []string{"-p", "--resume", j.id, "--output-format", "json", "--permission-mode", "default"}
+	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--permission-mode", "default", "--permission-prompt-tool", "stdio"}
 	if j.model != "" {
 		args = append(args, "--model", j.model)
 	}
@@ -72,47 +112,230 @@ func startClaude(j job) (wait func() (int, error), err error) {
 		args = append(args, "--effort", j.effort)
 	}
 	cmd := exec.Command(bin, args...)
-	cmd.Dir, cmd.Stdin, cmd.SysProcAttr = j.dir, strings.NewReader(j.text), &syscall.SysProcAttr{Setsid: true}
+	cmd.Dir, cmd.SysProcAttr = j.dir, &syscall.SysProcAttr{Setsid: true}
 	for _, e := range os.Environ() { // the app may itself have been started from a Claude session
 		if !strings.HasPrefix(e, "CLAUDE") || strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") {
 			cmd.Env = append(cmd.Env, e)
 		}
 	}
-	var out, errs bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errs
-	if err := cmd.Start(); err != nil {
+	out, err := os.CreateTemp("", "ask-shalom-*") // private to the owner
+	if err != nil {
 		return nil, err
 	}
-	return func() (int, error) {
-		err := cmd.Wait()
-		return outcome(out.Bytes(), errs.String(), err)
+	_ = os.Remove(out.Name()) // the two of us have it open; nothing stays behind
+	cmd.Stdout, cmd.Stderr = out, out
+	in, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		_ = out.Close()
+		return nil, err
+	}
+	h := &host{in: in, asks: j.asks}
+	if err := h.say(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": j.text}}); err != nil {
+		h.other = err.Error()
+	}
+	gone := make(chan error, 1)
+	go func() { gone <- cmd.Wait() }()
+	return func() error {
+		defer out.Close()
+		var at int64
+		var line []byte
+		buf := make([]byte, 64<<10)
+		read := func() {
+			for {
+				n, _ := out.ReadAt(buf, at)
+				if n == 0 {
+					return
+				}
+				at += int64(n)
+				line = append(line, buf[:n]...)
+				for {
+					l, rest, ok := bytes.Cut(line, []byte("\n"))
+					if !ok {
+						break
+					}
+					h.hear(l)
+					line = append([]byte(nil), rest...)
+				}
+			}
+		}
+		for {
+			select {
+			case err := <-gone:
+				read()
+				h.hear(line)
+				return h.outcome(err)
+			case <-time.After(100 * time.Millisecond):
+				read()
+			}
+		}
 	}, nil
 }
 
-// outcome reads what claude -p says at the end. The answer itself is read from the conversation.
-func outcome(out []byte, errs string, err error) (asked int, _ error) {
-	var r struct {
-		Type    string            `json:"type"`
-		Error   bool              `json:"is_error"`
-		Result  string            `json:"result"`
-		Denials []json.RawMessage `json:"permission_denials"`
+// host is Ask Shalom's side of a running Claude Code: it hears its events, a line of JSON each, and answers
+// what it asks (the same way the Agent SDK does).
+type host struct {
+	mu   sync.Mutex
+	in   io.WriteCloser
+	asks func([]ask)
+	open []ask
+
+	done  bool
+	why   string // the result, when it is an error
+	other string // the last line that wasn't an event
+}
+
+func (h *host) say(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
 	}
-	if json.Unmarshal(out, &r) != nil { // or all its events, the result last
-		var all []json.RawMessage
-		if json.Unmarshal(out, &all) == nil && len(all) > 0 {
-			_ = json.Unmarshal(all[len(all)-1], &r)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, err = h.in.Write(append(b, '\n'))
+	return err
+}
+
+// put changes what is open and says so.
+func (h *host) put(f func([]ask) []ask) {
+	h.mu.Lock()
+	h.open = f(h.open)
+	open := slices.Clone(h.open)
+	h.mu.Unlock()
+	h.asks(open)
+}
+
+func (h *host) drop(id string) {
+	h.put(func(a []ask) []ask { return slices.DeleteFunc(slices.Clone(a), func(x ask) bool { return x.id == id }) })
+}
+
+func (h *host) hear(line []byte) {
+	var e struct {
+		Type    string `json:"type"`
+		ID      string `json:"request_id"`
+		Error   bool   `json:"is_error"`
+		Result  string `json:"result"`
+		Request struct {
+			Subtype string          `json:"subtype"`
+			Tool    string          `json:"tool_name"`
+			Input   json.RawMessage `json:"input"`
+		} `json:"request"`
+	}
+	if line = bytes.TrimSpace(line); len(line) == 0 {
+		return
+	}
+	if json.Unmarshal(line, &e) != nil {
+		h.other = string(line)
+		return
+	}
+	switch e.Type {
+	case "result":
+		h.done = true
+		if h.why = ""; e.Error {
+			h.why, _, _ = strings.Cut(strings.TrimSpace(e.Result), "\n")
+			if h.why == "" {
+				h.why = "Claude Code stopped with an error"
+			}
 		}
-	}
-	if err == nil && !r.Error {
-		return len(r.Denials), nil
-	}
-	for _, why := range []string{r.Result, errs} {
-		if why, _, _ = strings.Cut(strings.TrimSpace(why), "\n"); why != "" {
-			return len(r.Denials), errors.New(why)
+		_ = h.in.Close() // it was one message
+	case "control_cancel_request":
+		h.drop(e.ID)
+	case "control_request":
+		respond := func(r map[string]any) error {
+			r["request_id"] = e.ID
+			return h.say(map[string]any{"type": "control_response", "response": r})
 		}
+		if e.Request.Subtype != "can_use_tool" {
+			_ = respond(map[string]any{"subtype": "error", "error": "Ask Shalom doesn't know " + e.Request.Subtype})
+			return
+		}
+		text, questions := asking(e.Request.Tool, e.Request.Input)
+		a := ask{id: e.ID, text: text, choice: len(questions) > 0}
+		a.reply = func(yes bool, words string) error {
+			h.drop(e.ID)
+			r := map[string]any{"behavior": "allow", "updatedInput": e.Request.Input}
+			switch {
+			case a.choice && words != "":
+				in, answers := map[string]any{}, map[string]string{}
+				_ = json.Unmarshal(e.Request.Input, &in)
+				for _, q := range questions {
+					answers[q] = words
+				}
+				in["answers"] = answers
+				r["updatedInput"] = in
+			case words != "":
+				r = map[string]any{"behavior": "deny", "message": "The user didn't approve this, and said instead: " + words}
+			case !yes:
+				r = map[string]any{"behavior": "deny", "message": "The user said: not yet. Don't do it another way; say what you need it for."}
+			}
+			return respond(map[string]any{"subtype": "success", "response": r})
+		}
+		h.put(func(l []ask) []ask { return append(slices.Clone(l), a) })
 	}
-	if err == nil {
-		err = errors.New("Claude Code stopped with an error")
+}
+
+func (h *host) outcome(err error) error {
+	switch {
+	case h.why != "":
+		return errors.New(h.why)
+	case h.done:
+		return nil
+	case h.other != "":
+		return errors.New(h.other)
+	case err != nil:
+		return err
 	}
-	return len(r.Denials), err
+	return errors.New("Claude Code stopped before it was done")
+}
+
+// asking puts what a tool wants to do into words. All of it: the user says yes to what they read here.
+// questions are set when Claude asks the user something itself.
+func asking(tool string, input json.RawMessage) (text string, questions []string) {
+	var in struct {
+		Command   string `json:"command"`
+		File      string `json:"file_path"`
+		URL       string `json:"url"`
+		Plan      string `json:"plan"`
+		Unboxed   bool   `json:"dangerouslyDisableSandbox"`
+		Questions []struct {
+			Question string `json:"question"`
+			Options  []struct {
+				Label string `json:"label"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	_ = json.Unmarshal(input, &in)
+	switch {
+	case tool == "AskUserQuestion" && len(in.Questions) > 0:
+		var all []string
+		for _, q := range in.Questions {
+			questions = append(questions, q.Question)
+			var labels []string
+			for _, o := range q.Options {
+				labels = append(labels, o.Label)
+			}
+			all = append(all, q.Question+" ("+strings.Join(labels, " / ")+")")
+		}
+		return strings.Join(all, " · ") + " Write your answer to it.", questions
+	case tool == "Bash" && in.Command != "":
+		text = "Run this command? " + in.Command
+		if in.Unboxed {
+			text = "Run this command outside the sandbox? " + in.Command
+		}
+	case tool == "Edit" || tool == "MultiEdit" || tool == "NotebookEdit":
+		text = "Change " + in.File + "?"
+	case tool == "Write":
+		text = "Write " + in.File + "?"
+	case tool == "Read":
+		text = "Read " + in.File + "?"
+	case tool == "WebFetch":
+		text = "Open " + in.URL + "?"
+	case tool == "ExitPlanMode":
+		text = "Go ahead with this plan? " + in.Plan
+	default:
+		text = "Use " + tool + "? " + string(input)
+	}
+	return text, nil
 }

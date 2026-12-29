@@ -110,12 +110,15 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 	if err != nil {
 		return err
 	}
-	if r.State == string(v1.SessionNeedsYou) {
+	if r.State == string(v1.SessionNeedsYou) && r.AskThere {
 		return fmt.Errorf("not sent: %s is asking you something. Answer it in Claude first", r.Name)
 	}
 	if r.ours || r.State == session.Asleep {
 		if text = strings.TrimSpace(text); text == "" {
 			return errors.New("nothing to send")
+		}
+		if r.State == string(v1.SessionNeedsYou) {
+			return c.c.answer(r, false, text)
 		}
 		return c.c.wake(r, text)
 	}
@@ -165,18 +168,17 @@ func put(box string, at time.Time, text string) (string, error) {
 // given to it wait for their turn, so its answer to something earlier isn't taken for the answer to them.
 func (c *claude) waiting(r *row) {
 	if t := c.turns[r.id]; t.atWork() {
-		r.ours, r.State = true, string(v1.SessionRunning)
+		if r.ours, r.State = true, string(v1.SessionRunning); len(t.asks) > 0 {
+			r.State, r.Ask = string(v1.SessionNeedsYou), t.asks[0].text
+		}
 		return
 	} else if r.State == session.Asleep {
 		if t == nil {
 			return
 		}
 		r.ours, r.State = true, string(v1.SessionIdle) // it has just answered
-		switch {
-		case t.why != "":
+		if t.why != "" {
 			r.State, r.Note = string(v1.SessionFailed), t.why
-		case t.asked > 0:
-			r.Note = "It needed your approval for something, so it left that out. Open it in Claude to approve."
 		}
 		return
 	}
@@ -185,7 +187,7 @@ func (c *claude) waiting(r *row) {
 		r.Note = CantReceive
 	}
 	if r.State == string(v1.SessionNeedsYou) {
-		r.Ask = "It is asking you something. Answer it in Claude."
+		r.Ask, r.AskThere = "It is asking you something. Answer it in Claude.", true
 	}
 	s, ok := c.sent[r.id]
 	if !ok {

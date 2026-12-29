@@ -1,8 +1,10 @@
 package local
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,15 +24,11 @@ func TestWake(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "local_1.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	type end struct {
-		asked int
-		err   error
-	}
 	var jobs []job
-	ends := make(chan end)
-	c.c.start = func(j job) (func() (int, error), error) {
+	ends := make(chan error)
+	c.c.start = func(j job) (func() error, error) {
 		jobs = append(jobs, j)
-		return func() (int, error) { e := <-ends; return e.asked, e.err }, nil
+		return func() error { return <-ends }, nil
 	}
 	is := func(state, note string) {
 		t.Helper()
@@ -50,7 +48,7 @@ func TestWake(t *testing.T) {
 	if err := c.Send(t.Context(), "Docs", " go on "); err != nil {
 		t.Fatal(err)
 	}
-	if want := (job{"abcd-1", home, "claude-x", "low", "go on"}); len(jobs) != 1 || jobs[0] != want {
+	if j := jobs[0]; len(jobs) != 1 || j.id != "abcd-1" || j.dir != home || j.model != "claude-x" || j.effort != "low" || j.text != "go on" {
 		t.Fatalf("%+v", jobs)
 	}
 	is("running", "")
@@ -60,45 +58,110 @@ func TestWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	*list = nil
-	ends <- end{}
-	is("idle", "")
-	for _, e := range []end{{2, nil}, {0, errors.New("Not logged in")}} {
-		if err := c.Send(t.Context(), "Docs", "again"); err != nil {
-			t.Fatal(err)
-		}
-		is("running", "")
-		ends <- e
-		if e.err != nil {
-			is("failed", "Not logged in")
-		} else {
-			is("idle", "needed your approval")
-		}
+	if err := c.Answer(t.Context(), "Docs", true); err == nil || !strings.Contains(err.Error(), "isn't asking") {
+		t.Fatal(err)
 	}
+	var got []string
+	one := func(name string, choice bool) ask {
+		return ask{id: name, text: name + "?", choice: choice, reply: func(yes bool, words string) error {
+			got = append(got, fmt.Sprint(name, yes, words))
+			return nil
+		}}
+	}
+	jobs[0].asks([]ask{one("a", false), one("b", true), one("c", false)})
+	is("needs-you", "")
+	if ss, _ := c.List(t.Context()); ss[0].Ask != "a?" || ss[0].AskThere {
+		t.Fatalf("%+v", ss)
+	}
+	if err := c.Answer(t.Context(), "Docs", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Answer(t.Context(), "Docs", true); err == nil || !strings.Contains(err.Error(), "in words") {
+		t.Fatal(err)
+	}
+	if err := errors.Join(c.Send(t.Context(), "Docs", "blue"), c.Answer(t.Context(), "Docs", false)); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(got) != "[atrue bfalseblue cfalse]" {
+		t.Fatal(got)
+	}
+	is("running", "")
+	ends <- nil
+	is("idle", "")
+	if err := c.Send(t.Context(), "Docs", "again"); err != nil {
+		t.Fatal(err)
+	}
+	is("running", "")
+	ends <- errors.New("Not logged in")
+	is("failed", "Not logged in")
 	*list = []listed{{home, "Docs", "abcd-1", 1, "idle", 8}} // the owner opens it in Claude
 	is("idle", CantReceive)
-	if err := c.Send(t.Context(), "Docs", "hi"); err == nil || !strings.Contains(err.Error(), "is open in Claude") || len(jobs) != 3 {
+	if err := c.Send(t.Context(), "Docs", "hi"); err == nil || !strings.Contains(err.Error(), "is open in Claude") || len(jobs) != 2 {
 		t.Fatalf("%v %d", err, len(jobs))
 	}
 	*list = nil
 	is("asleep", "")
 }
 
-func TestOutcome(t *testing.T) {
+type wire struct{ bytes.Buffer }
+
+func (*wire) Close() error { return nil }
+
+func TestHost(t *testing.T) {
+	const req = `{"type":"control_request","request_id":"%s","request":{"subtype":"can_use_tool","tool_name":"%s","input":%s}}`
+	var in wire
+	var open []ask
+	h := &host{in: &in, asks: func(a []ask) { open = a }}
+	hear := func(id, tool, input string) { h.hear([]byte(fmt.Sprintf(req, id, tool, input))) }
+	said := func(want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(in.String(), w) {
+				t.Errorf("%s: no %s", in.String(), w)
+			}
+		}
+		in.Reset()
+	}
+	hear("1", "Bash", `{"command":"touch x","timeout":5}`)
+	hear("2", "AskUserQuestion", `{"questions":[{"question":"Which?","options":[{"label":"Red"},{"label":"Blue"}]}]}`)
+	hear("3", "Write", `{"file_path":"/x"}`)
+	hear("4", "mcp__a__b", `{"to":"you"}`)
+	var texts []string
+	for _, a := range open {
+		texts = append(texts, a.text)
+	}
+	if got := strings.Join(texts, "|"); got != `Run this command? touch x|Which? (Red / Blue) Write your answer to it.|Write /x?|Use mcp__a__b? {"to":"you"}` {
+		t.Fatal(got)
+	}
+	all := open
+	_ = all[0].reply(true, "")
+	said(`"request_id":"1"`, `"behavior":"allow"`, `"command":"touch x"`, `"timeout":5`)
+	_ = all[1].reply(false, "blue")
+	said(`"allow"`, `"answers":{"Which?":"blue"}`)
+	_ = all[2].reply(false, "")
+	said(`"deny"`, "not yet")
+	if len(open) != 1 {
+		t.Fatal(open)
+	}
+	h.hear([]byte(`{"type":"control_cancel_request","request_id":"4"}`))
+	if len(open) != 0 {
+		t.Fatal(open)
+	}
+	h.hear([]byte(`{"type":"control_request","request_id":"5","request":{"subtype":"other"}}`))
+	said(`"subtype":"error"`)
 	for _, c := range []struct {
-		out, errs string
-		err       error
-		asked     int
-		why       string
+		line, want string
+		err        error
 	}{
-		{`{"type":"result","is_error":false,"result":"ok","permission_denials":[]}`, "", nil, 0, ""},
-		{`[{"type":"system"},{"type":"result","result":"ok","permission_denials":[{},{}]}]`, "", nil, 2, ""},
-		{`{"type":"result","is_error":true,"result":"Not logged in\nmore"}`, "", errors.New("exit 1"), 0, "Not logged in"},
-		{``, "No conversation found\n", errors.New("exit 1"), 0, "No conversation found"},
-		{``, "", errors.New("exit 1"), 0, "exit 1"},
+		{`{"type":"result","result":"ok"}`, "", nil},
+		{`{"type":"result","is_error":true,"result":"Not logged in\nmore"}`, "Not logged in", errors.New("exit 1")},
+		{"No conversation found", "No conversation found", errors.New("exit 1")},
+		{"", "exit 1", errors.New("exit 1")},
 	} {
-		asked, err := outcome([]byte(c.out), c.errs, c.err)
-		if asked != c.asked || (err != nil && err.Error() != c.why) || (err == nil && c.why != "") {
-			t.Errorf("%q: %d %v", c.out, asked, err)
+		h := &host{in: &in, asks: func([]ask) {}}
+		h.hear([]byte(c.line))
+		if err := h.outcome(c.err); (err == nil) != (c.want == "") || err != nil && err.Error() != c.want {
+			t.Errorf("%s: %v", c.line, err)
 		}
 	}
 }
