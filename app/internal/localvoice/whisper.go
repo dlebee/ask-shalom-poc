@@ -176,6 +176,9 @@ func (w *whisper) close() {
 	}
 }
 
+// made is what Whisper writes when it hears nothing much: it learned from videos with subtitles.
+var made = regexp.MustCompile(`(?i)^\W*((thanks|thank you)( so much| very much)? for watching|(please )?(like and )?subscribe( to (my|our|the) channel)?|(subtitles?|captions?) (by|provided by) .*)\W*$`)
+
 // Whisper marks sounds as [music] or (coughs).
 var marks = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)|♪`)
 
@@ -210,7 +213,7 @@ func (w *whisper) transcribe(ctx context.Context, audio []float32) (string, erro
 		return "", errors.New("speech to text: " + out.Error)
 	}
 	text := strings.Join(strings.Fields(marks.ReplaceAllString(out.Text, " ")), " ")
-	if strings.Trim(text, " .,!?-") == "" {
+	if strings.Trim(text, " .,!?-") == "" || made.MatchString(text) {
 		return "", nil
 	}
 	return text, nil

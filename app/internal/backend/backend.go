@@ -70,9 +70,10 @@ type Backend struct {
 	speakN   int
 	emit     func(name string, data any)
 	cancel   context.CancelFunc
-	tokens   int                // Shalom's model had this many in its context last time
-	learning context.CancelFunc // of LearnVoice
-	signIn   context.CancelFunc // the sign-in under way (signin.go)
+	tokens   int                  // Shalom's model had this many in its context last time
+	learning context.CancelFunc   // of LearnVoice
+	starting map[string]time.Time // agents that are starting -> when they were first seen ready
+	signIn   context.CancelFunc   // the sign-in under way (signin.go)
 
 	asks   int                        // turns so far
 	asking map[int]context.CancelFunc // the turns Shalom is thinking about
@@ -90,7 +91,7 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, emit: func(string, any) {}}
+	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
 	b.firstModel()
 	return b, nil
 }
@@ -644,10 +645,45 @@ func (b *Backend) answered(agent, name string, r *Route) {
 	b.emit(EventChat, b.entry("shalom", text, r, nil))
 }
 
+// hasStarted is true once for an agent that was starting. It waits a little for word on whether the
+// agent is signed in, which comes just after.
+func (b *Backend) hasStarted(a AgentView) bool {
+	key := a.Target + "/" + a.Namespace + "/" + a.Name
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch at, was := b.starting[key]; {
+	case a.Phase == string(v1.PhasePending):
+		b.starting[key] = time.Time{}
+	case a.Phase != string(v1.PhaseReady) || !was:
+	case at.IsZero() && a.Login == "":
+		b.starting[key] = time.Now()
+	case a.Login != "" || time.Since(at) > 15*time.Second:
+		delete(b.starting, key)
+		return true
+	}
+	return false
+}
+
+func (b *Backend) started(a AgentView) {
+	r := &Route{Dir: "from", Target: a.Target, Namespace: a.Namespace, Agent: a.Name}
+	text := a.Name + " has started."
+	var ask *AskView
+	if a.Login == "missing" || a.Login == "expired" {
+		text += " It needs you to sign in to " + a.ProgramLabel + "."
+		ask = &AskView{Route: *r, Question: "sign in: " + a.ProgramLabel} // the chat shows a Sign in button
+	}
+	e := b.entry("shalom", text, r, ask)
+	b.emit(EventChat, e)
+	b.tell(e.ID, text)
+}
+
 func (b *Backend) refresh(ctx context.Context) {
 	agents := b.fl.agents(ctx, b.st.get().Targets)
 	b.emit(EventAgents, agents)
 	for _, a := range agents {
+		if b.hasStarted(a) {
+			b.started(a)
+		}
 		for _, s := range a.Sessions {
 			key := a.Target + "/" + a.Namespace + "/" + a.Name + "/" + s.Name
 			b.mu.Lock()

@@ -149,8 +149,11 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
   }
 
   const tag = (r: NonNullable<ChatEntry['route']>) => (
-    <button class="route-chip" title="Show it live" onClick={() => Backend.SetFocus({ target: r.target, namespace: r.namespace, agent: r.agent, session: r.session })}>
-      {r.dir === 'from' ? '←' : '→'} {r.agent} · {r.session}
+    <button class="route-chip" title="Show it live" onClick={() => {
+      const p = { target: r.target, namespace: r.namespace, agent: r.agent, session: r.session }
+      r.session ? Backend.SetFocus(p) : onAgent(p)
+    }}>
+      {r.dir === 'from' ? '←' : '→'} {r.agent}{r.session && ` · ${r.session}`}
     </button>
   )
 

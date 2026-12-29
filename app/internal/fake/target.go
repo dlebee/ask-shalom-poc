@@ -130,6 +130,9 @@ func (w *World) run() {
 			for _, a := range c.agents {
 				if a.a.Status.Phase == v1.PhasePending && time.Since(a.created) > 2*time.Second {
 					a.a.Status.Phase = v1.PhaseReady
+					if a.a.Status.Login == nil {
+						a.a.Status.Login = &v1.LoginStatus{State: "missing"}
+					}
 					a.a.Status.Message = ""
 					a.addSession("main", "First session", "idle", nil, "", "", 1)
 					a.sessions["main"].lines = []string{banner(a.a.Spec.Program.Kind), "Ready. Send it something to do."}

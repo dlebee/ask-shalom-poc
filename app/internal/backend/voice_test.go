@@ -270,3 +270,23 @@ func TestHold(t *testing.T) {
 	}
 	t.Fatal("never sent")
 }
+
+// On a call, an agent that has just started is said out loud, without anybody asking.
+func TestCallSaysStarted(t *testing.T) {
+	b, v, _ := setup(t)
+	b.Watch(t.Context())
+	if err := b.StartListening("call", nil); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.StopVoice)
+	if _, err := b.CreateAgent(backend.CreateAgentRequest{Target: b.Agents()[0].Target, Name: "fresh", Program: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := v.wait(t, 1); !strings.HasPrefix(got, "fresh has started.") {
+		t.Fatalf("%q", got)
+	}
+	v.hear("ask fresh to say hello", true) // and the call goes on
+	if got := v.wait(t, 2); got == "" {
+		t.Fatal("nothing said")
+	}
+}

@@ -39,10 +39,11 @@ type voiceRun struct {
 	heard   string // finished sentences
 	partial string // the one being said
 	dropped bool
-	pending string    // on a call: your words, held for holdFor before they go
-	talking bool      // you are saying more
-	lastAt  time.Time // when you last said something
-	hold    func()    // takes the held words back
+	pending string      // on a call: your words, held for holdFor before they go
+	talking bool        // you are saying more
+	lastAt  time.Time   // when you last said something
+	news    chan string // on a call: what to say when there is a quiet moment
+	hold    func()      // takes the held words back
 	done    chan struct{}
 	// asked is the question each session had when you heard it: a yes answers that one and no later
 	// one.
@@ -111,7 +112,7 @@ func (b *Backend) StartListening(mode string, to *PaneRef) error {
 		h.Hint(b.names())
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &voiceRun{cancel: cancel, mode: mode, phase: "listening", to: to, done: make(chan struct{}), asked: map[PaneRef]string{}}
+	run := &voiceRun{cancel: cancel, mode: mode, phase: "listening", to: to, done: make(chan struct{}), news: make(chan string, 8), asked: map[PaneRef]string{}}
 	if mode == "call" && b.st.get().Voice.Engine == GPTLive {
 		if p := b.LiveProblem(); p != "" {
 			cancel()
@@ -268,7 +269,34 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 	if run.to != nil {
 		start("", false) // a question already waiting is said first
 	}
-	for tr := range ch {
+	tk := time.NewTicker(300 * time.Millisecond)
+	defer tk.Stop()
+	for {
+		var tr Transcript
+		var ok bool
+		select {
+		case tr, ok = <-ch:
+		case <-tk.C: // news waits until nobody is talking or working on something
+			b.mu.Lock()
+			quiet := run.phase == "listening" && !run.talking && run.pending == ""
+			b.mu.Unlock()
+			select {
+			case <-cur.sent:
+			default:
+				quiet = false // your words are on their way
+			}
+			if quiet && len(run.news) > 0 {
+				tctx, cancel := context.WithCancel(ctx)
+				cur.cancel()
+				cur.cancel = cancel
+				b.setPhase(run, "answering", "")
+				go b.sayIn(tctx, run)(<-run.news, "")
+			}
+			continue
+		}
+		if !ok {
+			break
+		}
 		b.hear(run, tr)
 		if tr.Dropped != "" {
 			continue
@@ -292,9 +320,24 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 	cur.cancel()
 }
 
-// turn delivers text and speaks what comes back. With no text it only says what is waiting.
-func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bool, sent chan struct{}) {
-	say := func(s, note string) {
+// tell says something nobody asked for just now: into the call if there is one, else aloud if that is on.
+func (b *Backend) tell(key, text string) {
+	b.mu.Lock()
+	run := b.voice
+	b.mu.Unlock()
+	if run != nil && run.mode == "call" {
+		select {
+		case run.news <- text:
+		default:
+		}
+		return
+	}
+	b.aloud(key, func() string { return text })
+}
+
+// sayIn speaks in a call until ctx ends, and then listens again.
+func (b *Backend) sayIn(ctx context.Context, run *voiceRun) func(s, note string) {
+	return func(s, note string) {
 		if s = spoken(s); s != "" && ctx.Err() == nil {
 			b.setPhase(run, "answering", note)
 			if err := b.w.Voice.Speak(ctx, s); err != nil && ctx.Err() == nil {
@@ -305,6 +348,11 @@ func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bo
 			b.setPhase(run, "listening", note)
 		}
 	}
+}
+
+// turn delivers text and speaks what comes back. With no text it only says what is waiting.
+func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bool, sent chan struct{}) {
+	say := b.sayIn(ctx, run)
 	if text == "" {
 		close(sent)
 		if p, s, err := b.pick(ctx, *run.to); err == nil && s.State == "needs-you" {

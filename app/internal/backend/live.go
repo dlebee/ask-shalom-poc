@@ -106,6 +106,9 @@ func (b *Backend) liveCall(ctx context.Context, run *voiceRun) {
 			var a ask
 			select {
 			case a = <-asks:
+			case s := <-run.news:
+				say(s, "")
+				continue
 			case <-ctx.Done():
 				return
 			}

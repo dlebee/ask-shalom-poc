@@ -16,3 +16,6 @@ func (b *Backend) Answered(ctx context.Context, to PaneRef, text string, doubt b
 }
 
 func SetHold(d time.Duration) { holdFor = d }
+
+// Watch does what the app does by itself while it runs.
+func (b *Backend) Watch(ctx context.Context) { go b.watch(ctx) }
