@@ -4,6 +4,9 @@ package target
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -101,6 +104,16 @@ func Open(ctx context.Context, ref Ref) (Target, error) {
 		return nil, &UnknownPlatformError{Platform: ref.Platform}
 	}
 	return o(ctx, ref)
+}
+
+// Path is where a Ref's config file is: "~/" is the home folder, as config files are shown and saved.
+func Path(config string) string {
+	if rest, ok := strings.CutPrefix(config, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, rest)
+		}
+	}
+	return config
 }
 
 type UnknownPlatformError struct{ Platform string }

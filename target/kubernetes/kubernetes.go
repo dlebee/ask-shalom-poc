@@ -48,7 +48,7 @@ type Target struct {
 // ~/.kube/config) and context (empty: the current one).
 func Open(_ context.Context, ref target.Ref) (target.Target, error) {
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
-	rules.ExplicitPath = ref.Config
+	rules.ExplicitPath = target.Path(ref.Config)
 	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, &clientcmd.ConfigOverrides{CurrentContext: ref.Context}).ClientConfig()
 	if err != nil {
 		return nil, fmt.Errorf("kubeconfig: %w", err)

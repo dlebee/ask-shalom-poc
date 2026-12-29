@@ -45,7 +45,7 @@ type Target struct {
 
 // Open builds the target from its ref (kvo config file and context).
 func Open(ref target.Ref) (*Target, error) {
-	c, err := ClientFromConfig(ref.Config, ref.Context)
+	c, err := ClientFromConfig(target.Path(ref.Config), ref.Context)
 	if err != nil {
 		return nil, err
 	}
