@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -277,6 +278,9 @@ func (t *Target) deleteHome(ctx context.Context, c *kv1.VolumeClaim) error {
 			if err = client.IgnoreNotFound(t.c.Delete(ctx, "Volume", "", volume)); err == nil {
 				return nil
 			}
+			if forbidden(err) { // a limited user (deploy/kevaso/user.yaml)
+				return fmt.Errorf("the agent is gone, but its disk stays: you may not delete volumes here. An admin can: kvo delete volume %s", volume)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -374,6 +378,9 @@ func (t *Target) fits(ctx context.Context, silo *kv1.Silo, size v1.Size) error {
 // ask-shalom, its ServiceAccount, ClusterRole and binding, its silo, and the binary in it.
 func (t *Target) InstallDefinition(ctx context.Context) error {
 	if err := t.apply(ctx, kevasodef.KindDefinition()); err != nil {
+		if forbidden(err) {
+			return fmt.Errorf("your sign-in may not install on this cluster: its admin does that once, with deploy/kevaso/setup-user.sh (%w)", err)
+		}
 		return fmt.Errorf("kind definition: %w", err)
 	}
 	for _, o := range controllerObjects() {
@@ -433,6 +440,11 @@ func (t *Target) InstallDefinition(ctx context.Context) error {
 			"sh", "-c", "pkill -HUP -f '^"+kevasodef.BinPath+" controller' || true")
 	}
 	return nil
+}
+
+func forbidden(err error) bool {
+	var e *client.Error
+	return errors.As(err, &e) && e.Code == http.StatusForbidden
 }
 
 func (t *Target) hostArch(ctx context.Context, host string) string {

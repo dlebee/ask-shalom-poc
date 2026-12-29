@@ -16,6 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	"github.com/dlebee/ask-shalom-poc/program"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -173,6 +174,47 @@ type TargetView struct {
 	// Size is what an agent that asks for nothing gets; an empty field is no limit.
 	Size  v1.Size `json:"size"`
 	Error string  `json:"error,omitempty"`
+	// Vault is the closed vault its access is kept in, when that is why it can't be reached.
+	Vault string `json:"vault,omitempty"`
+}
+
+// Vault is credential-vault as the Integrations page shows it.
+func (b *Backend) Vault() vault.State {
+	if b.w.Vault == nil {
+		return vault.State{Vaults: []vault.Vault{}}
+	}
+	return b.w.Vault.State(context.Background())
+}
+
+// OpenVault has the owner asked to open a vault, to reach target ("" for no one in particular).
+func (b *Backend) OpenVault(name, target string) (vault.State, error) {
+	if b.w.Vault == nil {
+		return b.Vault(), errors.New("credential-vault isn't installed on this Mac")
+	}
+	reason := "use its clusters for your agents"
+	if target != "" {
+		reason = "reach target " + target + " for your agents"
+	}
+	err := b.w.Vault.Open(context.Background(), name, reason)
+	if err == nil {
+		go b.refresh(context.Background())
+	}
+	return b.Vault(), err
+}
+
+// closedVault is the vault a context's credentials are in, if that is closed now. credential-vault puts its
+// name before the contexts it stands in for: "dev/my-cluster".
+func (b *Backend) closedVault(ref target.Ref) string {
+	name, _, ok := strings.Cut(ref.Context, "/")
+	if b.w.Vault == nil || !ok || ref.Platform != "kubernetes" {
+		return ""
+	}
+	for _, v := range b.Vault().Vaults {
+		if v.Name == name && !v.Open {
+			return name
+		}
+	}
+	return ""
 }
 
 func (b *Backend) Targets() []TargetView {
@@ -196,13 +238,13 @@ func (b *Backend) targetView(ref target.Ref) TargetView {
 	v := TargetView{Ref: ref, Checked: time.Now().Format(time.RFC3339)}
 	t, err := b.fl.get(ctx, ref)
 	if err != nil {
-		v.Error = err.Error()
+		v.Error, v.Vault = err.Error(), b.closedVault(ref)
 		return v
 	}
 	v.Size = t.DefaultSize()
 	h, err := t.Health(ctx)
 	if err != nil {
-		v.Error = err.Error()
+		v.Error, v.Vault = err.Error(), b.closedVault(ref)
 	}
 	v.Health = h
 	if h.DefinitionInstalled {

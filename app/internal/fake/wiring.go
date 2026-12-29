@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
+	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 )
@@ -25,6 +27,7 @@ func Wiring(seed bool) backend.Wiring {
 		Model:    &Model{},
 		Memory:   &Memory{},
 		Voice:    &Voice{},
+		Vault:    &keeper{},
 		Programs: Programs,
 		Choices:  func(context.Context) []session.Model { return models },
 		NewModel: func(p session.ModelPick) (shalom.Model, func(), error) {
@@ -33,6 +36,14 @@ func Wiring(seed bool) backend.Wiring {
 		},
 	}
 }
+
+// keeper is a credential-vault with one closed vault.
+type keeper struct{ open atomic.Bool }
+
+func (k *keeper) State(context.Context) vault.State {
+	return vault.State{Installed: true, Running: true, Paired: true, Version: "demo", Vaults: []vault.Vault{{Name: "dev", Open: k.open.Load()}}}
+}
+func (k *keeper) Open(context.Context, string, string) error { k.open.Store(true); return nil }
 
 // Programs are the two the POC requires (claude, grok) until program/ registers real ones.
 func Programs() []backend.ProgramChoice {

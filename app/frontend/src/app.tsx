@@ -8,13 +8,14 @@ import { CreateAgent } from './screens/CreateAgent'
 import { Voice } from './screens/Composer'
 import { follow } from './livecall'
 
-export type Route = 'empty' | 'targets' | 'voice' | 'main'
+export type Route = 'empty' | 'targets' | 'voice' | 'integrations' | 'main'
 
 // A start route can come from the URL (ASKSHALOM_START), e.g. "?theme=dark#/settings/voice".
 function routeFromHash(): { route?: Route; create?: boolean } {
   const h = location.hash.replace(/^#\/?/, '')
   switch (h) {
     case 'settings/targets': return { route: 'targets' }
+    case 'settings/integrations': return { route: 'integrations' }
     case 'settings/voice': return { route: 'voice' }
     case 'main': return { route: 'main' }
     case 'create': return { route: 'main', create: true }
@@ -78,7 +79,7 @@ export function App() {
     <Voice.Provider value={voice}>
     <div class="window">
       {route === 'empty' && <Empty mode={info.mode} onSetup={() => setRoute('targets')} />}
-      {(route === 'targets' || route === 'voice') && (
+      {(route === 'targets' || route === 'voice' || route === 'integrations') && (
         <SettingsScreen
           page={route}
           info={info}

@@ -1,0 +1,40 @@
+# What the Ask Shalom app may do on a Kevaso cluster, day to day: run agents in ask-shalom-agents, and
+# nothing else. setup-user.sh applies this as an admin; the app then signs in as the user ask-shalom.
+apiVersion: kevaso/v1
+kind: Namespace
+metadata: { name: ask-shalom }
+---
+apiVersion: kevaso/v1
+kind: Namespace
+metadata: { name: ask-shalom-agents }
+---
+# Its agents. Secret values are a separate verb (read-value), which it doesn't get.
+apiVersion: kevaso/v1
+kind: Role
+metadata: { name: ask-shalom-user, namespace: ask-shalom-agents }
+rules:
+  - { verbs: [get, list, watch, create, update, delete], resources: [agents.askshalom.ai] }
+  - { verbs: [get, create, update, delete], resources: [secrets] }   # an agent's sign-in
+  - { verbs: [get, list, watch, delete], resources: [silos] }
+  - { verbs: [create], resources: [silos/exec] }                      # sessions and files
+  - { verbs: [get, delete], resources: [volumeclaims] }
+---
+apiVersion: kevaso/v1
+kind: RoleBinding
+metadata: { name: ask-shalom-user, namespace: ask-shalom-agents }
+roleRef: { kind: Role, name: ask-shalom-user }
+subjects: [{ kind: User, name: ask-shalom }]
+---
+# Read only, everywhere: is it installed, which hosts are there, and how much room they have.
+apiVersion: kevaso/v1
+kind: ClusterRole
+metadata: { name: ask-shalom-user }
+rules:
+  - { verbs: [get, list], resources: [hosts, silos, agents.askshalom.ai] }
+  - { verbs: [get], resources: [kinddefinitions, storageclasses] }
+---
+apiVersion: kevaso/v1
+kind: ClusterRoleBinding
+metadata: { name: ask-shalom-user }
+roleRef: { kind: ClusterRole, name: ask-shalom-user }
+subjects: [{ kind: User, name: ask-shalom }]

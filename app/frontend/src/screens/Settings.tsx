@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { AppInfo, ConfigFile, Settings, TargetView, VoiceSettings, VoiceSetup } from '../api'
+import type { AppInfo, ConfigFile, Settings, TargetView, VaultState, VoiceSettings, VoiceSetup } from '../api'
 import { VoiceSetupBody } from './VoiceButtons'
 import { VoiceTuning } from './VoiceTuning'
 import type { Route } from '../app'
@@ -10,7 +10,7 @@ import { CallStrip } from './Composer'
 import { ShalomModelFields } from './Models'
 
 type Props = {
-  page: 'targets' | 'voice'
+  page: 'targets' | 'voice' | 'integrations'
   info: AppInfo
   onPage: (r: Route) => void
   onSettings: (s: Settings) => void
@@ -29,6 +29,7 @@ export function SettingsScreen({ page, info, onPage, onSettings, onDone }: Props
           <nav class="tabs" aria-label="Settings">
             <button class="tab" aria-current={page === 'targets' ? 'page' : undefined} onClick={() => onPage('targets')}>Targets</button>
             <button class="tab" aria-current={page === 'voice' ? 'page' : undefined} onClick={() => onPage('voice')}>Voice</button>
+            <button class="tab" aria-current={page === 'integrations' ? 'page' : undefined} onClick={() => onPage('integrations')}>Integrations</button>
           </nav>
           <ModeBadge mode={info.mode} />
         </div>
@@ -44,7 +45,7 @@ export function SettingsScreen({ page, info, onPage, onSettings, onDone }: Props
         </div>
       </header>
       <CallStrip />
-      {page === 'targets' ? <Targets onSettings={onSettings} /> : <Voice info={info} onSettings={onSettings} />}
+      {page === 'targets' ? <Targets onSettings={onSettings} /> : page === 'integrations' ? <Integrations /> : <Voice info={info} onSettings={onSettings} />}
     </>
   )
 }
@@ -89,6 +90,13 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
     setInstalling('')
     load()
   }
+  const unlock = async (t: TargetView) => {
+    setInstalling(t.ref.name)
+    setError('')
+    try { await Backend.OpenVault(t.vault!, t.ref.name) } catch (e) { setError(errText(e)) }
+    setInstalling('')
+    load()
+  }
   const pick = async () => {
     setError('')
     try {
@@ -129,7 +137,12 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
                       : t.health.definitionInstalled ? `Installed · ${t.health.version || 'v1'}` : 'Not installed'}
                   </td>
                   <td>
-                    {t.error && !t.health.reachable ? <span class="err small">{t.error}</span>
+                    {t.error && !t.health.reachable ? (t.vault ? (
+                      <div class="stack-2">
+                        <button class="btn btn-hi" disabled={installing === t.ref.name} onClick={() => unlock(t)}>{installing === t.ref.name ? 'Waiting for your yes…' : `Open vault ${t.vault}`}</button>
+                        <span class="small muted">Its access is in credential-vault, which is closed</span>
+                      </div>
+                    ) : <span class="err small">{t.error}</span>)
                       : !t.health.definitionInstalled ? (
                         <button class="btn btn-hi" disabled={installing === t.ref.name} onClick={() => install(t.ref.name)}>
                           {installing === t.ref.name ? 'Installing…' : 'Install definition + controller'}
@@ -173,6 +186,51 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
       </section>
 
       <p class="note">Ask Shalom keeps only which contexts you picked, on this Mac. Your credentials stay in your Kevaso config and kubeconfig. Agents, sessions and health are read live from each target.</p>
+    </main>
+  )
+}
+
+// Integrations are other apps on this Mac that Ask Shalom can use.
+function Integrations() {
+  const [v, setV] = useState<VaultState | null>(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const load = () => Backend.Vault().then(setV)
+  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [])
+  const open = async (name: string) => {
+    setBusy(name)
+    setError('')
+    try { setV(await Backend.OpenVault(name, '')) } catch (e) { setError(errText(e)); load() }
+    setBusy('')
+  }
+  const state = !v ? '' : !v.installed ? 'Not on this Mac' : !v.running ? 'Not running' : v.paired ? 'Connected' : 'Found, not paired yet'
+  return (
+    <main class="page">
+      <div class="page-head">
+        <h1>Integrations</h1>
+        <p>Other apps on this Mac that Ask Shalom works with. It finds them by itself.</p>
+      </div>
+      <section class="section">
+        <div class="card" style={{ maxWidth: '680px' }}>
+          <div class="card-head">
+            <b>credential-vault</b>
+            <span class={`small ${state === 'Connected' ? 'ok' : 'muted'}`}>{state}{v?.version && ` · ${v.version}`}</span>
+          </div>
+          <div class="card-row"><span class="note">Keeps the access to your clusters locked away until you allow it with Touch ID. When a target's vault is closed, Ask Shalom offers to open it. It never sees what is inside.</span></div>
+          {(v?.vaults ?? []).map((x) => (
+            <div class="card-row" key={x.name}>
+              <span class="mono" style={{ fontSize: '13px' }}>{x.name}</span>
+              {x.open ? <span class="ok">Open</span>
+                : v!.paired ? <button class="btn btn-outline btn-sm" disabled={!!busy} onClick={() => open(x.name)}>{busy === x.name ? 'Waiting for your yes…' : 'Open…'}</button>
+                : <span class="muted">Closed</span>}
+            </div>
+          ))}
+          {v?.running && !v.paired && (
+            <div class="card-row"><span class="note">To let it ask: in credential-vault, open Settings, then MCP. Turn on <b>Let AI apps use credential-vault</b> and add a pairing named <b>Ask Shalom</b>. You don't have to copy the code.</span></div>
+          )}
+          {error && <p class="form-error" role="alert" style={{ margin: '10px 14px' }}>{error}</p>}
+        </div>
+      </section>
     </main>
   )
 }

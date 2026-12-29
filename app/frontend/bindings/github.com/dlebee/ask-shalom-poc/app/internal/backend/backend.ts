@@ -10,6 +10,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as v1$0 from "../../../api/v1/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as vault$0 from "../vault/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as session$0 from "../../../session/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -148,6 +151,13 @@ export function OpenFile(p: $models.PaneRef, path: string): $CancellablePromise<
  */
 export function OpenFileOutside(p: $models.PaneRef, path: string): $CancellablePromise<void> {
     return $Call.ByID(2660365253, p, path);
+}
+
+/**
+ * OpenVault has the owner asked to open a vault, to reach target ("" for no one in particular).
+ */
+export function OpenVault(name: string, target: string): $CancellablePromise<vault$0.State> {
+    return $Call.ByID(2086361744, name, target);
 }
 
 export function Output(p: $models.PaneRef, lines: number): $CancellablePromise<$models.PaneOutput> {
@@ -348,6 +358,13 @@ export function TrySpeaker(id: string): $CancellablePromise<void> {
  */
 export function TypeInTerminal(p: $models.PaneRef, text: string): $CancellablePromise<void> {
     return $Call.ByID(2927568799, p, text);
+}
+
+/**
+ * Vault is credential-vault as the Integrations page shows it.
+ */
+export function Vault(): $CancellablePromise<vault$0.State> {
+    return $Call.ByID(1019970288);
 }
 
 export function VoiceExtras(): $CancellablePromise<$models.VoiceExtras> {

@@ -334,7 +334,7 @@ func agentsCmd(ctx context.Context, args []string) error {
 		if len(pos) != 1 || *program == "" {
 			return errors.New("agents create NAME --program claude|grok")
 		}
-		out, err := call(ctx, set, "create_agent", map[string]any{"name": pos[0], "program": *program, "namespace": *ns, "model": *model, "role": *role, "target": *tgt, "repo": *repo, "autoApprove": *auto, "cpu": *cpu, "memory": *memory, "disk": *disk})
+		out, err := call(ctx, set, "create_agent", map[string]any{"name": pos[0], "program": *program, "namespace": *ns, "model": *model, "role": *role, "target": *tgt, "repo": *repo, "autoApprove": *auto, "cpu": *cpu, "memory": *memory, "disk": *disk, "useDefaults": true})
 		if err != nil {
 			return err
 		}

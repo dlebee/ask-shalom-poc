@@ -352,6 +352,11 @@ export interface TargetView {
      */
     "size": v1$0.Size;
     "error"?: string;
+
+    /**
+     * Vault is the closed vault its access is kept in, when that is why it can't be reached.
+     */
+    "vault"?: string;
 }
 
 /**

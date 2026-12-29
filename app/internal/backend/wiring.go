@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	"github.com/dlebee/ask-shalom-poc/program"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -27,10 +28,17 @@ type Wiring struct {
 	Memory   shalom.Memory
 	Voice    shalom.Voice
 	Live     shalom.LiveCaller // nil: none
+	Vault    VaultKeeper       // nil: none
 	Programs func() []ProgramChoice
 	// Choices are what Shalom's model can be now; NewModel makes one, and a function that releases it.
 	Choices  func(ctx context.Context) []session.Model
 	NewModel func(session.ModelPick) (shalom.Model, func(), error)
+}
+
+// VaultKeeper is credential-vault.
+type VaultKeeper interface {
+	State(ctx context.Context) vault.State
+	Open(ctx context.Context, name, reason string) error
 }
 
 // ConfigFile is a kvo config or kubeconfig and the contexts in it.

@@ -13,6 +13,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
 	"github.com/dlebee/ask-shalom-poc/app/internal/gptlive"
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
+	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
 	_ "github.com/dlebee/ask-shalom-poc/program/grok"
 	"github.com/dlebee/ask-shalom-poc/shalom/memory"
@@ -57,7 +58,7 @@ func wiring() backend.Wiring {
 		voice := localVoice()
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
-			Model: model, Memory: mem, Voice: voice, Live: gptlive.New(voice),
+			Model: model, Memory: mem, Voice: voice, Live: gptlive.New(voice), Vault: vault.New(),
 			Choices: models.List, NewModel: models.Pick,
 		}
 	}
