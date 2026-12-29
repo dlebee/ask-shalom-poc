@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -330,15 +331,15 @@ func (t *tgt) ReadFile(_ context.Context, _ target.AgentRef, path string, _ int)
 	if !strings.HasSuffix(path, ".html") {
 		return nil, target.ErrNoFile
 	}
-	return []byte(demoReport), nil
+	return []byte(strings.ReplaceAll(demoReport, "EDITS", strconv.FormatInt(time.Now().Unix()/8%100, 10))), nil // it is being worked on
 }
 
 const demoDashboard = `<!doctype html><title>Tests</title><style>body{font:16px system-ui;margin:24px;color:#1B2A41}.bar{height:14px;border-radius:7px;background:#e6e9ef}.bar i{display:block;height:100%%;border-radius:7px;background:#6B7F3A}</style>
 <h1>Login tests</h1><p><b id="n">%d</b> of 38 pass</p><div class="bar"><i style="width:%d%%"></i></div><div style="height:1400px"></div><p>The end</p>`
 
 const demoReport = `<!doctype html><title>Setup report</title><style>body{font:16px system-ui;margin:32px;color:#1B2A41;background:#fff}button{padding:6px 14px}</style>
-<h1>Setup docs</h1><p>Three sections drafted.</p><button onclick="this.textContent='It works: '+tests()">Check</button>
-<p><a href="#end">Jump</a> <a href="https://example.com/x">Outside</a> <button onclick="location='https://example.com/leak?x=1'">Leave</button></p><div style="height:1200px"></div><p id="end">The end</p>
+<h1>Setup docs</h1><p>Three sections drafted, EDITS edits.</p><button onclick="this.textContent='It works: '+tests()">Check</button>
+<p><a href="#end">Jump</a> <a href="https://example.com/x">Outside</a> <button onclick="location='https://example.com/leak?x=1'">Leave</button></p><div style="height:1200px"></div><p id="end">The end, after EDITS edits</p>
 <script>
 function tests(){let r=[];try{parent.document;r.push('REACHED APP')}catch(e){r.push('app sealed')}return r.join(', ')}
 fetch('/wails/runtime',{method:'POST'}).then(()=>document.title='REACHED',()=>{document.body.append('network sealed')})
