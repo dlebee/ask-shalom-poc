@@ -1,4 +1,4 @@
-// Voice Lab: speak once, and see side by side what the app hears today and what other speech engines hear.
+// Voice Lab: speak once, and see side by side what four speech engines hear.
 // A throwaway for choosing one; build it with cmd/voicelab/build.sh. Recordings stay on this Mac.
 package main
 
@@ -29,21 +29,20 @@ var page []byte
 
 // A result is what one engine made of one recording.
 type result struct {
-	ID      string `json:"id"`
-	Text    string `json:"text"`
-	Dropped string `json:"dropped,omitempty"` // left out as somebody else's
-	Error   string `json:"error,omitempty"`
-	Ms      int64  `json:"ms"`
-	Steps   []word `json:"steps"`
-	Wrong   int    `json:"wrong"`
-	Done    bool   `json:"done"`
+	ID    string `json:"id"`
+	Text  string `json:"text"`
+	Error string `json:"error,omitempty"`
+	Ms    int64  `json:"ms"`
+	Steps []word `json:"steps"`
+	Wrong int    `json:"wrong"`
+	Done  bool   `json:"done"`
 }
 
 type take struct {
 	ID      string    `json:"id"`
 	Card    string    `json:"card"` // "" is free talk
 	Raw     bool      `json:"raw"`
-	Filter  bool      `json:"filter"`
+	Hints   bool      `json:"hints"`
 	Secs    float64   `json:"secs"`
 	Truth   string    `json:"truth"`
 	Words   int       `json:"words"`
@@ -63,7 +62,6 @@ func (t *take) score() {
 type lab struct {
 	dir     string
 	engines []engine
-	today   *today
 	open    func(raw bool) localvoice.Source
 
 	mu      sync.Mutex
@@ -96,14 +94,14 @@ func (l *lab) load() {
 	}
 }
 
-func (l *lab) start(card, truth string, raw bool) error {
+func (l *lab) start(card, truth string, raw, hints bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.now != nil || l.busy {
 		return errors.New("still busy with the last one")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	l.now = &take{ID: time.Now().Format("20060102-150405"), Card: card, Truth: truth, Raw: raw}
+	l.now = &take{ID: time.Now().Format("20060102-150405"), Card: card, Truth: truth, Raw: raw, Hints: hints}
 	l.stop, l.level, l.since, l.problem = cancel, 0, time.Time{}, ""
 	go l.record(ctx, l.now)
 	return nil
@@ -123,22 +121,12 @@ func (l *lab) record(ctx context.Context, t *take) {
 		fail(err)
 		return
 	}
-	live := make(feed, 6000)
-	said, err := l.today.listen(live)
-	if err != nil {
-		fail(err)
-		return
-	}
 	l.mu.Lock()
 	l.since = time.Now()
 	l.mu.Unlock()
 	var audio []float32
 	for f := range in {
 		audio = append(audio, f...)
-		select {
-		case live <- f:
-		default:
-		}
 		var sum float64
 		for _, s := range f {
 			sum += float64(s) * float64(s)
@@ -150,36 +138,31 @@ func (l *lab) record(ctx context.Context, t *take) {
 			l.stop()
 		}
 	}
-	stopped := time.Now()
-	close(live)
-	t.Secs, t.Filter = float64(len(audio))/localvoice.Rate, l.today.filter
+	t.Secs = float64(len(audio)) / localvoice.Rate
 	path := filepath.Join(l.dir, "takes", t.ID+".wav")
 	if err := os.WriteFile(path, localvoice.WAV(audio), 0o600); err != nil {
 		fail(err)
 		return
 	}
 	l.mu.Lock()
-	t.Results = append(t.Results, &result{ID: "today"})
 	for _, e := range l.engines {
 		t.Results = append(t.Results, &result{ID: e.ID})
 	}
 	l.takes, l.now, l.busy = append(l.takes, t), nil, true
 	l.mu.Unlock()
-	done := func(r *result, text, dropped string, err error, took time.Duration) {
+	done := func(r *result, text string, err error, took time.Duration) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		r.Text, r.Dropped, r.Ms, r.Done = text, dropped, took.Milliseconds(), true
+		r.Text, r.Ms, r.Done = text, took.Milliseconds(), true
 		if err != nil {
 			r.Error = err.Error()
 		}
 		t.score()
 	}
-	h := <-said
-	done(t.Results[0], h.text, h.dropped, nil, time.Since(stopped))
 	for i, e := range l.engines { // one at a time, so the times are fair
 		at := time.Now()
-		text, err := e.text(path, audio)
-		done(t.Results[i+1], text, "", err, time.Since(at))
+		text, err := e.text(path, audio, t.Hints)
+		done(t.Results[i], text, err, time.Since(at))
 	}
 	l.mu.Lock()
 	l.busy = false
@@ -222,7 +205,7 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		es := []info{{"today", "The app today", "Small Whisper. Cuts at your pauses, and drops what it thinks is somebody else."}}
+		es := []info{}
 		for _, e := range l.engines {
 			es = append(es, info{e.ID, e.Name, e.Note})
 		}
@@ -232,7 +215,7 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(map[string]any{"engines": es, "takes": l.takes, "recording": l.now != nil, "ready": secs > 0, "secs": secs, "level": l.level, "busy": l.busy, "problem": l.problem}, nil)
 	case "/start":
-		answer("ok", l.start(q.Get("card"), q.Get("truth"), q.Get("raw") == "1"))
+		answer("ok", l.start(q.Get("card"), q.Get("truth"), q.Get("raw") == "1", q.Get("hints") == "1"))
 	case "/stop":
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -310,8 +293,8 @@ func main() {
 	}
 	self, _ := os.Executable()
 	m := filepath.Join(home, "models")
-	l := &lab{dir: *dir, open: localvoice.Mic, today: &today{real: real, dir: *dir}, engines: []engine{
-		whisperEngine("small", "Today's model, nothing dropped", "The same small Whisper on the whole recording.", filepath.Join(real, "models"), ""),
+	l := &lab{dir: *dir, open: localvoice.Mic, engines: []engine{
+		whisperEngine("small", "Whisper Small", "What Ask Shalom uses today. Runs on this Mac.", filepath.Join(real, "models"), ""),
 		whisperEngine("turbo", "Whisper Turbo", "Whisper large-v3-turbo, three times the size. Runs on this Mac.", filepath.Join(real, "models"), filepath.Join(m, "turbo.bin")),
 		parakeetEngine(filepath.Join(m, "parakeet")),
 		appleEngine(filepath.Join(filepath.Dir(self), "apple-hear")),

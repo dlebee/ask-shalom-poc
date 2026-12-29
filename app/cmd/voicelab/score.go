@@ -10,8 +10,20 @@ func words(s string) []string {
 	f := strings.FieldsFunc(strings.ToLower(strings.NewReplacer("’", "", "'", "").Replace(s)), func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
 	})
+	// P.D.B. and P D B are PDB
+	var out []string
+	joined := false // the last of out is letters so far
+	for _, w := range f {
+		one := len(w) == 1 && w[0] >= 'a'
+		if one && joined {
+			out[len(out)-1] += w
+		} else {
+			out = append(out, w)
+		}
+		joined = one
+	}
 	// each word gets its own spaces, so neighbours can both be replaced
-	return strings.Fields(same.Replace(" " + strings.Join(f, "  ") + " "))
+	return strings.Fields(same.Replace(" " + strings.Join(out, "  ") + " "))
 }
 
 // word is one step from what was said to what was heard.

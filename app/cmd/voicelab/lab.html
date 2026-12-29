@@ -19,6 +19,7 @@ button:disabled { opacity:.5; cursor:default } button:focus-visible, textarea:fo
 .say { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px }
 .say blockquote { margin:8px 0 16px; font-size:21px; line-height:1.45 }
 .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+mark { background:none; color:inherit; border-bottom:3px solid var(--dawn) } .good { background:var(--chip); color:var(--ok); border-radius:4px; padding:0 3px }
 .meter { flex:1; min-width:120px; height:8px; background:var(--chip); border-radius:4px; overflow:hidden } .meter i { display:block; height:100%; width:0; background:var(--ok) }
 table { width:100%; border-collapse:collapse } th { text-align:left; font-weight:600; color:var(--muted); font-size:13px } th,td { padding:8px; border-bottom:1px solid var(--line); vertical-align:top } .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
 tr.best td { background:var(--hi) }
@@ -31,7 +32,7 @@ label { display:block; font-size:13px; color:var(--muted); margin-top:12px } lab
 </style>
 <main>
   <h1>Voice Lab</h1>
-  <p class="muted">Speak once. Every engine gets the same recording, and you see what each one heard.</p>
+  <p class="muted">Read a sentence once. All four models get that same recording, and you see which words each one heard.</p>
   <div class="cards" id="cards" role="group" aria-label="What to say"></div>
   <section class="say">
     <p class="muted" id="how"></p>
@@ -43,21 +44,29 @@ label { display:block; font-size:13px; color:var(--muted); margin-top:12px } lab
     </div>
     <p class="err" id="problem" role="alert"></p>
     <label class="check"><input type="checkbox" id="raw"> Plain microphone (without the Mac's noise and echo clean-up the app uses)</label>
+    <label class="check"><input type="checkbox" id="hints"> Give hint words (pane, silo, Kevaso, Grok…) to the models that can take them: both Whispers and Apple</label>
   </section>
   <section id="score"></section>
   <section><h2 id="listhead" hidden>Your recordings</h2><div id="takes"></div></section>
   <p class="muted small">Recordings are kept on this Mac only, until you delete them here.</p>
 </main>
 <script>
+// The words in * sound like another word; only the sentence tells which one it is.
 const cards = [
-  { id: 'command', name: '1 · A command', how: 'Say it the way you talk to Shalom.', text: "Hey Shalom, ask the agent to run the tests again, and tell me what failed." },
-  { id: 'words', name: '2 · Your words', how: 'Names and words that went wrong before.', text: "Open the other pane, then check the kubeconfig in that Kevaso silo, and ask Grok to open a pull request." },
-  { id: 'pauses', name: '3 · With pauses', how: 'Stop for a second at each dot, as if you are thinking.', text: "So I was thinking … maybe we should … make the left menu smaller … and move the chat next to the agent." },
-  { id: 'fast', name: '4 · Fast', how: 'As fast as you talk when you are excited.', text: "No wait, that's not what I meant, I want both panes side by side, and I want to resize them however I like." },
-  { id: 'far', name: '5 · From far', how: 'Lean back or walk two steps away, and talk softly.', text: "Why did the session stop, and can you start it again without losing anything?" },
-  { id: 'noise', name: '6 · With noise', how: 'Put on music or the TV, or let the kids talk.', text: "Show me which sessions are still running, and stop the ones I don't need any more." },
-  { id: '', name: 'Say anything', how: 'Say whatever you like. Afterwards, fix the text so it can be scored.', text: '' },
-]
+  ['pane · pain', "It's a *pain* to resize this *pane*, so close the left *pane* and spare me the *pain*."],
+  ['odd · add', "That's *odd*, I didn't *add* that file, so *add* a note about the *odd* file."],
+  ['PDB · PVB', "Check the *PDB* first, not the *PVB*, then delete the *PVC* and keep the *PDB*."],
+  ['silo · solo', "Run this agent *solo* in its own *silo*, and never share the *silo*."],
+  ['pod · port · part', "The *pod* lost its *port*, so restart the *part* that opens the *port* on the *pod*."],
+  ['node · note', "Make a *note* that this *node* is down, then drain the other *node*."],
+  ['cache · cash', "Clear the *cache*, because it costs us *cash* every time the *cache* is wrong."],
+  ['route · root', "Only the *root* user can change the *route*, so add the new *route* as *root*."],
+  ['commit · comment', "Read my *comment* on the last *commit*, then *commit* the fix and delete the *comment*."],
+  ['Claude · cloud', "Ask *Claude* to deploy it to the *cloud*, then let *Grok* check what *Claude* did."],
+  ['test · text', "Send me a *text* when the *test* is done, because the last *test* printed no *text*."],
+  ['write · right', "*Write* the *right* name in the file, *right* next to the one you *write* now."],
+].map(([name, marked]) => ({ id: name, name, marked, text: marked.replaceAll('*', ''), tricky: [...marked.matchAll(/\*(.+?)\*/g)].map((m) => m[1].toLowerCase()) }))
+cards.push({ id: '', name: 'Say anything', marked: '', text: '', tricky: [] })
 const $ = (id) => document.getElementById(id)
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
 let card = cards[0], state = null, drawn = '', typed = {}
@@ -69,19 +78,21 @@ const call = async (path, q = {}) => {
 const act = (path, q) => call(path, q).then(poll, (e) => { $('problem').textContent = e.message })
 function choose(c) {
   card = c
-  $('how').textContent = c.how
-  $('text').textContent = c.text
+  const n = cards.indexOf(c) + 1
+  $('how').textContent = c.text ? `Sentence ${n} of ${cards.length - 1}. Read it at your normal pace.` : 'Say whatever you like. Afterwards, type what you said so it can be scored.'
+  $('text').replaceChildren(...c.marked.split('*').map((x, i) => i % 2 ? el('mark', { textContent: x }) : x))
   $('text').hidden = !c.text
   for (const b of $('cards').children) b.setAttribute('aria-pressed', b.card === c)
 }
 for (const c of cards) { const b = el('button', { textContent: c.name, onclick: () => choose(c) }); b.card = c; $('cards').append(b) }
 choose(card)
 $('go').onclick = () => {
-  if (state?.recording) return act('/stop')
+  if (state?.recording) { const next = cards[cards.indexOf(card) + 1]; if (card.text && next) choose(next); return act('/stop') }
   $('go').disabled = true
-  act('/start', { card: card.id, truth: card.text.replaceAll('…', ''), raw: $('raw').checked ? 1 : 0 })
+  act('/start', { card: card.id, truth: card.text, raw: $('raw').checked ? 1 : 0, hints: $('hints').checked ? 1 : 0 })
 }
 const rate = (r, n) => n ? Math.max(0, Math.round(100 * (1 - r / n))) + '%' : '–'
+const tricky = (r, t) => { const c = cards.find((c) => c.id === t.card); return c ? (r.steps || []).filter((s) => c.tricky.includes(s.said)) : [] }
 function lane(name, r, t) {
   const right = !r.done ? 'Working…' : r.error ? '' : (t.words ? (r.wrong ? `${r.wrong} of ${t.words} wrong` : 'All right') : '') + (r.id === 'claude' ? '' : ` · ${(r.ms / 1000).toFixed(1)} s`)
   const d = el('div', { className: 'lane' }, el('div', { className: 'head' }, el('b', { textContent: name }), el('span', { className: 'muted small num', textContent: right })))
@@ -90,13 +101,18 @@ function lane(name, r, t) {
   else if (r.done && !r.text) p.append(el('span', { className: 'bad', textContent: 'Heard nothing' }))
   else p.textContent = r.text
   d.append(p)
-  const bad = (r.steps || []).filter((s) => s.said !== s.heard)
+  const tr = tricky(r, t)
+  if (tr.length) {
+    const w = el('p', { className: 'small' }, 'Sound-alikes: ')
+    for (const s of tr) w.append(s.said === s.heard ? el('span', { className: 'good', textContent: s.said + ' ✓' }) : el('span', { className: 'bad' }, el('s', { textContent: s.said }), s.heard ? ' → ' + s.heard : ' missed'), ' ')
+    d.append(w)
+  }
+  const bad = (r.steps || []).filter((s) => s.said !== s.heard && !tr.includes(s))
   if (bad.length && r.text) {
-    const w = el('p', { className: 'small' })
+    const w = el('p', { className: 'small' }, tr.length ? 'Other words: ' : '')
     for (const s of bad) w.append(el('span', { className: 'bad' }, ...(s.said ? [el('s', { textContent: s.said })] : []), (s.said ? ' ' : '') + (s.heard ? (s.said ? '→ ' : 'added ') + s.heard : 'missed')), ' ')
     d.append(w)
   }
-  if (r.dropped) d.append(el('p', { className: 'small err', textContent: 'Left out as somebody else: ' + r.dropped }))
   return d
 }
 function box(t, key, label, value, path, rows) {
@@ -112,18 +128,19 @@ function draw() {
   $('score').replaceChildren()
   if (scored.length) {
     const rows = [...engines, { id: 'claude', name: 'Claude', note: 'What you pasted from Claude.' }].map((e) => {
-      let wrong = 0, words = 0, ms = 0, n = 0
-      for (const t of scored) { const r = t.results.find((r) => r.id === e.id && !r.error); if (r) { wrong += r.wrong; words += t.words; ms += r.ms; n++ } }
-      return { e, wrong, words, ms: n ? ms / n : 0, n }
+      let wrong = 0, words = 0, ms = 0, n = 0, ok = 0, of = 0
+      for (const t of scored) { const r = t.results.find((r) => r.id === e.id && !r.error); if (r) { wrong += r.wrong; words += t.words; ms += r.ms; n++; const x = tricky(r, t); of += x.length; ok += x.filter((s) => s.said === s.heard).length } }
+      return { e, ok, of, wrong, words, ms: n ? ms / n : 0, n }
     }).filter((r) => r.n)
     const full = rows.filter((r) => r.n === scored.length)
-    const best = Math.min(...full.map((r) => r.wrong / r.words))
+    const share = full.map((r) => r.wrong / r.words), tie = new Set(share).size < 2
+    const best = Math.min(...share)
     const tb = el('tbody')
-    for (const r of rows) tb.append(el('tr', { className: r.n === scored.length && r.wrong / r.words === best ? 'best' : '' },
+    for (const r of rows) tb.append(el('tr', { className: !tie && r.n === scored.length && r.wrong / r.words === best ? 'best' : '' },
       el('td', {}, el('b', { textContent: r.e.name }), el('div', { className: 'muted small', textContent: r.e.note })),
-      el('td', { className: 'num', textContent: `${r.wrong} of ${r.words}` }), el('td', { className: 'num', textContent: rate(r.wrong, r.words) }),
+      el('td', { className: 'num', textContent: r.of ? `${r.ok} of ${r.of}` : '–' }), el('td', { className: 'num', textContent: `${r.wrong} of ${r.words} (${rate(r.wrong, r.words)} right)` }),
       el('td', { className: 'num', textContent: r.e.id === 'claude' ? '–' : (r.ms / 1000).toFixed(1) + ' s' }), el('td', { className: 'num', textContent: r.n })))
-    $('score').append(el('h2', { textContent: 'So far' }), el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Engine' }), ...['Words wrong', 'Right', 'Wait', 'Recordings'].map((x) => el('th', { className: 'num', textContent: x })))), tb))
+    $('score').append(el('h2', { textContent: 'So far' }), el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Engine' }), ...['Sound-alikes right', 'All words wrong', 'Wait', 'Recordings'].map((x) => el('th', { className: 'num', textContent: x })))), tb))
   }
   $('listhead').hidden = !all.length
   $('takes').replaceChildren(...[...all].reverse().map((t) => {
@@ -132,7 +149,7 @@ function draw() {
     play.onclick = async () => { const b = await (await fetch('/wav?id=' + t.id)).blob(); new Audio(URL.createObjectURL(b)).play() }
     const del = el('button', { textContent: 'Delete', disabled: busy, onclick: () => act('/delete', { id: t.id }) })
     const d = el('article', { className: 'take' }, el('div', { className: 'row' }, el('b', { textContent: c?.name || 'Recording' }),
-      el('span', { className: 'muted small', style: 'flex:1', textContent: `${t.secs.toFixed(0)} s · ${t.raw ? 'plain microphone' : 'the app’s microphone'} · only my voice ${t.filter ? 'on' : 'off'}` }), play, del))
+      el('span', { className: 'muted small', style: 'flex:1', textContent: `${t.secs.toFixed(0)} s · ${t.raw ? 'plain microphone' : 'the app’s microphone'}${t.hints ? ' · with hint words' : ''}` }), play, del))
     for (const r of t.results) d.append(lane(names[r.id] || r.id, r, t))
     d.append(box(t, 't', t.words ? 'What you said (fix it if you said something else)' : 'What did you really say? Type it to score this one', t.truth || '', '/truth', 2))
     d.append(box(t, 'c', 'Said the same to Claude? Paste what it heard', t.results.find((r) => r.id === 'claude')?.text || '', '/claude', 1))
@@ -145,6 +162,7 @@ async function poll() {
   $('go').textContent = recording ? 'Stop' : 'Start'
   $('go').className = 'main' + (recording ? ' stop' : '')
   $('go').disabled = busy || (recording && !ready)
+  for (const b of $('cards').children) b.textContent = b.card.name + (b.card.id && (state.takes || []).some((t) => t.card === b.card.id) ? ' ✓' : '')
   $('level').style.width = recording ? Math.min(100, Math.max(0, 100 + 1.7 * 20 * Math.log10(level + 1e-6) + 20)) + '%' : 0
   $('status').textContent = recording ? (ready ? `Listening… ${secs.toFixed(0)} s` : 'Opening the microphone…') : busy ? 'Comparing…' : ''
   if (problem || recording || busy) $('problem').textContent = problem || ''

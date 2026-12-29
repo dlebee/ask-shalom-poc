@@ -1,4 +1,4 @@
-// Apple's own speech engine (macOS 26), for the Voice Lab. Reads the path of a WAV file per line and answers
+// Apple's own speech engine (macOS 26), for the Voice Lab. Reads the path of a WAV file per line (after a +, with hints) and answers
 // each with a line of JSON: {"text": ...} or {"error": ...}. Everything runs on this Mac.
 import AVFoundation
 import Foundation
@@ -18,13 +18,15 @@ func locale() async throws -> Locale {
     return l
 }
 
-func hear(_ path: String) async throws -> String {
+func hear(_ path: String, hints: Bool) async throws -> String {
     let t = SpeechTranscriber(locale: try await locale(), preset: .transcription)
     if let get = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await get.downloadAndInstall() }
     let a = SpeechAnalyzer(modules: [t], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
-    let c = AnalysisContext()
-    c.contextualStrings = [.general: words]
-    try await a.setContext(c)
+    if hints {
+        let c = AnalysisContext()
+        c.contextualStrings = [.general: words]
+        try await a.setContext(c)
+    }
     async let all: String = {
         var s = ""
         for try await r in t.results { s += String(r.text.characters) }
@@ -36,5 +38,5 @@ func hear(_ path: String) async throws -> String {
 }
 
 while let p = readLine() {
-    do { say(["text": try await hear(p)]) } catch { say(["error": error.localizedDescription]) }
+    do { say(["text": try await hear(p.hasPrefix("+") ? String(p.dropFirst()) : p, hints: p.hasPrefix("+"))]) } catch { say(["error": error.localizedDescription]) }
 }

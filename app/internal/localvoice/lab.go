@@ -11,7 +11,7 @@ func ReadWAV(path string) ([]float32, error) { return readWAV(path) }
 
 func WAV(samples []float32) []byte { return wavBytes(samples, Rate) }
 
-// Whisper writes down whole recordings with one model, with the app's own hints and speech finder.
+// Whisper writes down whole recordings with one model, with the app's speech finder, and its hints if wanted.
 type Whisper struct{ w whisper }
 
 // NewWhisper uses the app's model from dir, or the one at path alt.
@@ -22,7 +22,10 @@ func (w *Whisper) Warm() error {
 	return err
 }
 
-func (w *Whisper) Text(ctx context.Context, audio []float32) (string, error) {
+func (w *Whisper) Text(ctx context.Context, audio []float32, hints bool) (string, error) {
+	w.w.mu.Lock()
+	w.w.plain = !hints
+	w.w.mu.Unlock()
 	return w.w.transcribe(ctx, audio)
 }
 
