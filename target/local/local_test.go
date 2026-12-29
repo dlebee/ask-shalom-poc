@@ -228,7 +228,7 @@ func TestSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	about("99") // left behind by a session that has gone
-	if err := c.Send(t.Context(), "docs", "hi"); err == nil || !strings.Contains(err.Error(), "can't receive") {
+	if err := c.Send(t.Context(), "docs", "hi"); err == nil || !strings.Contains(err.Error(), "type /shalom relay") {
 		t.Fatal(err)
 	}
 	about(`0,"said":"half wri`) // as it is while the mod writes it

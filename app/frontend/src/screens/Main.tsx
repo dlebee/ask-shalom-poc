@@ -137,18 +137,18 @@ function SessionRow({ agent: a, s, selected, onSelect }: { agent: AgentView; s: 
   )
   const forks = forksOf(a, s)
   const asleep = forks.filter((x) => x.state === 'asleep')
-  const shown = forks.filter((x) => x.state !== 'asleep' || open || same(selected, at(x)))
   return (
     <>
       {row(s)}
       {forks.length > 0 && (
         <div class="forks" role="group" aria-label={`Forks of ${s.name}`}>
-          {shown.map(row)}
+          {forks.filter((x) => x.state !== 'asleep').map(row)}
           {asleep.length > 0 && (
             <button class="more-forks" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <span aria-hidden="true">{open ? '▾' : '▸'}</span> {open ? 'Hide' : asleep.length} asleep
+              <span aria-hidden="true">{open ? '▾' : '▸'}</span> {asleep.length} asleep
             </button>
           )}
+          {asleep.filter((x) => open || same(selected, at(x))).map(row)}
         </div>
       )}
     </>

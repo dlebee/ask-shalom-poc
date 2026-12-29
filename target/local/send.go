@@ -115,7 +115,7 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 	}
 	box := c.c.box(r)
 	if box == "" {
-		return fmt.Errorf("not sent: %s can't receive messages yet. The Ask Shalom mod has to be loaded in Claude, in that session or in one that passes messages on", r.Name)
+		return fmt.Errorf("not sent: no Claude session is passing messages on to %s. In Claude, open the session that has the Ask Shalom mod and type /shalom relay, then send this again", r.Name)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
