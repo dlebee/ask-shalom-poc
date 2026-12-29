@@ -217,7 +217,7 @@ function cluster(rs: number[], gap: number, ratio = 1, hub = false): { r: number
     const spots: { x: number; z: number }[] = []
     put.forEach((a, n) => {
       const ra = a.r + r + gap
-      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) spots.push({ x: a.x + x * ra, z: a.z + z * ra })
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]]) spots.push({ x: a.x + x * ra, z: a.z + z * ra })
       for (const b of put.slice(n + 1)) { // where it touches both
         const rb = b.r + r + gap, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz)
         if (d > ra + rb || !d) continue
@@ -225,10 +225,12 @@ function cluster(rs: number[], gap: number, ratio = 1, hub = false): { r: number
         for (const s of [side, -side]) spots.push({ x: a.x + (dx * along - dz * s) / d, z: a.z + (dz * along + dx * s) / d })
       }
     })
+    // Around the middle of what is there, not around the first: else a second and a third stand left and right of it, in a row.
+    const all = hub ? 0 : put.reduce((m, p) => m + p.r * p.r, 0), mx = all ? put.reduce((m, p) => m + p.x * p.r * p.r, 0) / all : 0, mz = all ? put.reduce((m, p) => m + p.z * p.r * p.r, 0) / all : 0
     let best = spots[0], least = Infinity
     for (const s of spots) {
       if (put.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < p.r + r + gap - 1e-6)) continue
-      const far = Math.hypot(s.x / Math.sqrt(ratio), s.z * Math.sqrt(ratio)) + r - s.z * (hub ? 0.3 : 0.002) - s.x * 0.001 // forks rather in front
+      const far = Math.hypot((s.x - mx) / Math.sqrt(ratio), (s.z - mz) * Math.sqrt(ratio)) + r - s.z * (hub ? 0.3 : 0.002) - s.x * 0.001 // forks rather in front
       if (far < least) { least = far; best = s }
     }
     put.push({ ...best, r, i })
@@ -332,7 +334,7 @@ export class Space {
         const side = (of: (p: { x: number; z: number }, r: number) => number) => Math.max(...c.at.map((p, i) => of(p, rs[i])))
         return Math.max((side((p, r) => p.x + r) + side((p, r) => r - p.x)) / shape, side((p, r) => p.z + r) + side((p, r) => r - p.z))
       }
-      const c = [0.4, 0.7, 1, 1.5, 2.2, 3.2, 5].map((k) => cluster(rs, 0.3, k)).reduce((a, b) => (need(b) < need(a) - 0.01 ? b : a))
+      const c = [0.4, 0.55, 0.7, 0.85, 1, 1.25, 1.6, 2].map((k) => cluster(rs, 0.3, k)).reduce((a, b) => (need(b) < need(a) - 0.01 ? b : a))
       discs.forEach((d, i) => { d.o.position.set(c.at[i].x, 0, c.at[i].z)
         this.world.add(d.o)
         for (let k = 0; k < 12; k++) this.edge.push(new THREE.Vector3(c.at[i].x + Math.sin(k * Math.PI / 6) * d.r, 0, c.at[i].z + Math.cos(k * Math.PI / 6) * d.r))
@@ -406,7 +408,8 @@ export class Space {
   }
 
   // shape is how much wider than deep things should lie to fill the window, seen from above at an angle.
-  private shape() { return Math.min(3.2, Math.max(0.6, this.camera.aspect * 1.7)) }
+  // How wide it lies for how deep: a cluster also in a wide window, never a row. Seen from above and ahead, 1.3 looks like 1.8.
+  private shape() { return Math.min(1.3, Math.max(0.6, this.camera.aspect * 1.4)) }
   private laid = 0 // for this shape
 
   private disc(text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material): Disc {
@@ -532,7 +535,7 @@ export class Space {
   private goal: { at: THREE.Vector3; far: number } | null = null // it is on its way there
 
   // Where you look from is kept for the next time. After a start the robots come bit by bit: until then it isn't kept anew.
-  static kept(): View | null { try { return JSON.parse(localStorage.getItem('space.look') ?? 'null') } catch { return null } }
+  static kept(): View | null { try { return JSON.parse(localStorage.getItem('space.look2') ?? 'null') } catch { return null } }
   private back = Space.kept()
   private wrote = ''
   private readonly born = performance.now()
@@ -541,7 +544,7 @@ export class Space {
     if (this.goal || this.before || !this.bots.size) return // on its way, or at a robot for a moment
     const round = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 100) / 100)
     const now = JSON.stringify(this.moved ? { at: round(this.look.target), from: round(this.camera.position) } : null)
-    if (now !== this.wrote) localStorage.setItem('space.look', this.wrote = now)
+    if (now !== this.wrote) localStorage.setItem('space.look2', this.wrote = now)
   }
 
   private inSight() {
@@ -649,19 +652,25 @@ export class Space {
     if (b.isEmpty()) return
     this.goal = null
     const v = new THREE.Vector3(), mid = b.getCenter(new THREE.Vector3())
-    this.look.target.set(mid.x, 0, mid.z)
-    const fits = (far: number) => {
+    const low = -0.84, high = 0.93 // the buttons are below
+    const see = (far: number) => {
+      this.look.target.set(mid.x, 0, mid.z)
       this.camera.position.set(mid.x, far * 0.72, mid.z + far * 0.7)
       this.camera.lookAt(this.look.target)
       this.camera.updateMatrixWorld()
-      return this.edge.every((p) => {
-        v.copy(p).project(this.camera)
-        return v.z < 1 && Math.abs(v.x) < 0.95 && v.y < 0.93 && v.y > -0.84 // the buttons are below
-      })
+      return this.edge.map((p) => v.copy(p).project(this.camera).clone())
     }
-    let near = 6, far = 88
-    for (let i = 0; i < 12; i++) { const at = (near + far) / 2; if (fits(at)) far = at; else near = at }
-    fits(Math.max(far, 11))
+    let best = 88
+    for (let round = 0; round < 4; round++) {
+      let near = 6, far = 88
+      for (let i = 0; i < 12; i++) { const at = (near + far) / 2; if (see(at).every((p) => p.z < 1 && Math.abs(p.x) < 0.95 && p.y < high && p.y > low)) far = at; else near = at }
+      best = Math.max(far, 11)
+      // What is near looks bigger, so the middle of the floor isn't the middle of the picture: move there, and it may come closer.
+      const ys = see(best).map((p) => p.y), off = (Math.max(...ys) + Math.min(...ys) - high - low) / 2
+      if (Math.abs(off) < 0.01) break
+      mid.z -= off * best * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / 0.72
+    }
+    see(best)
     this.look.update()
   }
 
