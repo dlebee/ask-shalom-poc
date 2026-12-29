@@ -21,6 +21,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
+	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
 // Events the UI listens to.
@@ -67,6 +68,8 @@ type Backend struct {
 	focus    *PaneRef
 	last     map[string]string    // agent/session -> state, for "it's done" notices
 	since    map[string]time.Time // the same -> when it began on what it is working on
+	given    map[string]bool      // the same -> it was given that here, not by the owner in the program itself
+	quiet    map[string]time.Time // the same, on a computer -> when it finished what wasn't given here
 	waiters  map[string]int       // the same -> calls waiting to say its answer
 	said     map[string]time.Time // the same -> when a call last had its answer to say
 	dictated heardWords           // what click to talk heard last
@@ -97,7 +100,7 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, since: map[string]time.Time{}, waiters: map[string]int{}, said: map[string]time.Time{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
+	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, since: map[string]time.Time{}, given: map[string]bool{}, quiet: map[string]time.Time{}, waiters: map[string]int{}, said: map[string]time.Time{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
 	b.firstModel()
 	return b, nil
 }
@@ -282,6 +285,18 @@ func (b *Backend) AddTarget(file ConfigFile, context string) (Settings, error) {
 			}
 		}
 		s.Targets = append(s.Targets, target.Ref{Name: name, Platform: file.Platform, Config: file.Path, Context: context})
+	})
+}
+
+// AddComputer adds this computer, whose sessions are the owner's own.
+func (b *Backend) AddComputer() (Settings, error) {
+	return b.st.update(func(s *Settings) {
+		for _, r := range s.Targets {
+			if isComputer(r) {
+				return
+			}
+		}
+		s.Targets = append(s.Targets, local.Ref())
 	})
 }
 
@@ -530,13 +545,22 @@ func (b *Backend) SendDirect(p PaneRef, text string) error {
 		return fmt.Errorf("%s is waiting for your answer first: approve it or not", p.Agent)
 	}
 	b.working(p, time.Now())
-	return b.TypeInTerminal(p, text)
+	err := b.TypeInTerminal(p, text)
+	if err != nil {
+		b.mu.Lock()
+		delete(b.given, paneKey(p))
+		b.mu.Unlock()
+	}
+	return err
 }
 
 // SendToAgent sends to the session of an agent that fits (pick), else its newest, else a new one, and
 // says which.
 func (b *Backend) SendToAgent(p PaneRef, text string) (PaneRef, error) {
 	p.Session = ""
+	if ref, _ := b.ref(p.Target); isComputer(ref) {
+		return p, errors.New("open the session you mean first: these are your own, and Ask Shalom doesn't guess between them")
+	}
 	to, _, err := b.pick(context.Background(), p)
 	if err == nil {
 		return to, b.SendDirect(to, text)
@@ -702,9 +726,17 @@ func (b *Backend) watch(ctx context.Context) {
 
 // working notes when a session was given something to do.
 func (b *Backend) working(p PaneRef, at time.Time) {
+	key := paneKey(p)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if key := paneKey(p); b.since[key].IsZero() || b.last[key] != "running" && b.last[key] != "needs-you" {
+	if done := b.quiet[key]; done.After(at) { // it has finished already
+		delete(b.quiet, key)
+		r := &Route{Dir: "from", Target: p.Target, Namespace: p.Namespace, Agent: p.Agent, Session: p.Session}
+		go func() { b.answered(p.Agent, p.Session, r, done.Sub(at), !b.isSaid(key)) }()
+		return
+	}
+	b.given[key] = true
+	if b.since[key].IsZero() || b.last[key] != "running" && b.last[key] != "needs-you" {
 		b.since[key] = at
 	}
 }
@@ -821,6 +853,7 @@ func (b *Backend) refresh(ctx context.Context) {
 			b.mu.Lock()
 			prev, seen := b.last[key]
 			b.last[key] = s.State
+			mine := b.given[key]
 			var took time.Duration
 			switch at := b.since[key]; {
 			case s.State == "running" && prev != "running" && prev != "needs-you":
@@ -833,10 +866,17 @@ func (b *Backend) refresh(ctx context.Context) {
 					took = time.Since(at)
 				}
 				delete(b.since, key)
+				delete(b.given, key)
+				if a.Computer && !mine {
+					b.quiet[key] = time.Now()
+				}
 			}
 			b.mu.Unlock()
 			if !seen || prev == s.State {
 				continue
+			}
+			if a.Computer && !mine {
+				continue // the owner's own work in Claude, no news from Ask Shalom
 			}
 			r := &Route{Dir: "from", Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: s.Name}
 			switch s.State {
@@ -846,6 +886,9 @@ func (b *Backend) refresh(ctx context.Context) {
 				}
 			case "needs-you":
 				ask := &AskView{Route: *r, Question: s.Ask}
+				if a.Computer {
+					ask = nil // it is answered in the program itself
+				}
 				e := b.entry("shalom", a.Name+" needs you: "+s.Ask, r, ask)
 				b.emit(EventChat, e)
 				if !b.isSaid(key) {

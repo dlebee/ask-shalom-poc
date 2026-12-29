@@ -12,7 +12,7 @@ export function Empty({ mode, onSetup }: { mode: string; onSetup: () => void }) 
         <div class="empty">
           <Logo size={96} label="Shalom" />
           <h1>Shalom. You have no targets yet.</h1>
-          <p>A target is a cluster where your agents will run. Ask Shalom uses the access you already have on this Mac, and keeps nothing anywhere else.</p>
+          <p>A target is where your agents are: a cluster, or this Mac with the Claude sessions you have open. Ask Shalom uses the access you already have here, and keeps nothing anywhere else.</p>
           <button class="btn btn-primary btn-lg" onClick={onSetup}>Set up a target</button>
         </div>
       </main>

@@ -50,7 +50,7 @@ export function SettingsScreen({ page, info, onPage, onSettings, onDone }: Props
   )
 }
 
-const platformLabel = (p: string) => (p === 'kubernetes' ? 'Kubernetes' : p === 'kevaso' ? 'Kevaso' : p)
+const platformLabel = (p: string) => (p === 'kubernetes' ? 'Kubernetes' : p === 'kevaso' ? 'Kevaso' : p === 'local' ? 'This Mac' : p)
 
 function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
   const [targets, setTargets] = useState<TargetView[] | null>(null)
@@ -74,6 +74,13 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
     setError('')
     try {
       onSettings(await Backend.AddTarget(f, ctx))
+      await load()
+    } catch (e) { setError(errText(e)) }
+  }
+  const addMac = async () => {
+    setError('')
+    try {
+      onSettings(await Backend.AddComputer())
       await load()
     } catch (e) { setError(errText(e)) }
   }
@@ -109,12 +116,12 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
     <main class="page">
       <div class="page-head">
         <h1>Targets</h1>
-        <p>Clusters Ask Shalom can reach, using the access you already have on this Mac.</p>
+        <p>Where Ask Shalom finds your agents: clusters, using the access you already have on this Mac, and this Mac itself.</p>
       </div>
 
       <section class="section">
         <h2>Your targets</h2>
-        {targets && targets.length === 0 && <p class="note">None yet. Add one below: pick a config file, then a context.</p>}
+        {targets && targets.length === 0 && <p class="note">None yet. Add this Mac below, or a cluster: pick a config file, then a context.</p>}
         {targets && targets.length > 0 && (
           <table class="table">
             <thead><tr>
@@ -127,7 +134,17 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
               <th scope="col" style={{ width: '4%' }}><span class="sr-only">Remove</span></th>
             </tr></thead>
             <tbody>
-              {targets.map((t) => (
+              {targets.map((t) => t.ref.platform === 'local' ? (
+                <tr key={t.ref.name}>
+                  <th scope="row">{t.ref.name}</th>
+                  <td>{platformLabel(t.ref.platform)}</td>
+                  <td>Your own Claude sessions</td>
+                  <td class="muted">Not needed</td>
+                  <td>{t.error ? <span class="err small">{t.error}</span> : <span class="ok">● Found</span>}</td>
+                  <td class="muted">—</td>
+                  <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Stop showing it. Your sessions stay as they are" onClick={() => remove(t.ref.name)}>×</button></td>
+                </tr>
+              ) : (
                 <tr key={t.ref.name}>
                   <th scope="row">{t.ref.name}</th>
                   <td>{platformLabel(t.ref.platform)}</td>
@@ -159,8 +176,21 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
       </section>
 
       <section class="section">
+        <h2>This Mac</h2>
+        <div class="card" style={{ maxWidth: '680px' }}>
+          <div class="card-head">
+            <b>Your own Claude sessions</b>
+            {targets && (targets.some((t) => t.ref.platform === 'local') ? <span class="ok">Added</span>
+              : <button class="btn btn-primary btn-sm" onClick={addMac}>Add</button>)}
+          </div>
+          <div class="card-row"><span class="note">See the sessions you have open in Claude on this Mac, by folder, and talk to them through Shalom. Ask Shalom reads what is said in one only when you open it or ask about it. Shalom's model does see the names of the sessions and folders.</span></div>
+          <div class="card-row"><span class="note">To receive messages, a session needs the Ask Shalom mod loaded in Claude. Without it you can still read it here.</span></div>
+        </div>
+      </section>
+
+      <section class="section">
         <div class="row-between">
-          <h2>Add a target: pick a config file, then a context</h2>
+          <h2>Add a cluster: pick a config file, then a context</h2>
           <button class="btn btn-outline" onClick={pick}>Choose another file…</button>
         </div>
         {error && <p class="form-error" role="alert">{error}</p>}

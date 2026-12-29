@@ -46,6 +46,12 @@ export interface AgentView {
     "size": v1$0.Size;
     "sessions": SessionView[] | null;
     "error"?: string;
+
+    /**
+     * Computer: this is a computer of the owner's, and its sessions are their own. Nothing reads what is said
+     * in one unless the owner opens it or asks, and nothing can be created or changed on it.
+     */
+    "computer"?: boolean;
 }
 
 export interface AppInfo {
@@ -271,6 +277,11 @@ export interface SessionCard {
     "context"?: session$0.Context | null;
     "model"?: string;
     "name": string;
+
+    /**
+     * Workspace is the folder it works in, by its name there.
+     */
+    "workspace"?: string;
     "state": string;
     "title"?: string;
     "ask"?: string;
@@ -302,6 +313,11 @@ export interface SessionView {
     "context"?: session$0.Context | null;
     "model"?: string;
     "name": string;
+
+    /**
+     * Workspace is the folder it works in, by its name there.
+     */
+    "workspace"?: string;
     "state": string;
     "title"?: string;
     "ask"?: string;

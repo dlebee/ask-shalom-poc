@@ -11,6 +11,7 @@ import (
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
+	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
 // fleet holds the open targets for the refs in the settings. Agents and sessions are read live from
@@ -60,15 +61,22 @@ type AgentView struct {
 	Size         v1.Size       `json:"size"`            // the target's defaults included
 	Sessions     []SessionView `json:"sessions"`
 	Error        string        `json:"error,omitempty"`
+	// Computer: this is a computer of the owner's, and its sessions are their own. Nothing reads what is said
+	// in one unless the owner opens it or asks, and nothing can be created or changed on it.
+	Computer bool `json:"computer,omitempty"`
 }
+
+func isComputer(ref target.Ref) bool { return ref.Platform == local.Platform }
 
 type SessionView struct {
 	Context *session.Context `json:"context,omitempty"`
 	Model   string           `json:"model,omitempty"`
 	Name    string           `json:"name"`
-	State   string           `json:"state"`
-	Title   string           `json:"title,omitempty"`
-	Ask     string           `json:"ask,omitempty"`
+	// Workspace is the folder it works in, by its name there.
+	Workspace string `json:"workspace,omitempty"`
+	State     string `json:"state"`
+	Title     string `json:"title,omitempty"`
+	Ask       string `json:"ask,omitempty"`
 }
 
 func (f *fleet) agents(ctx context.Context, refs []target.Ref) []AgentView {
@@ -150,7 +158,8 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			Target: ref.Name, Namespace: a.Metadata.Namespace, Name: a.Metadata.Name,
 			Program: a.Spec.Program.Kind, ProgramLabel: ProgramLabel(a.Spec.Program.Kind),
 			Phase: string(a.Status.Phase), Host: a.Status.Host, Message: a.Status.Message,
-			Size: a.Spec.Size().Or(t.DefaultSize()),
+			Computer: isComputer(ref),
+			Size:     a.Spec.Size().Or(t.DefaultSize()),
 		}
 		if a.Status.Login != nil {
 			v.Login = a.Status.Login.State
@@ -160,7 +169,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()

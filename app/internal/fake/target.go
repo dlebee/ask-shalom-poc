@@ -15,6 +15,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
 	basefake "github.com/dlebee/ask-shalom-poc/target/fake"
+	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
 // World is every fake cluster, shared by all the Targets opened on it.
@@ -70,7 +71,17 @@ func NewWorld(seed bool) *World {
 	add("kevaso", "demo", true, "healthy", "", "demo-w1")
 	add("kubernetes", "lab", false, "missing", "", "lab-node-1", "lab-node-2")
 	add("kubernetes", "kind-dev", false, "missing", "", "kind-dev-control-plane")
+	mac := add(local.Platform, "", true, "healthy", "", local.Name)
 	if seed {
+		m := w.seedAgent(mac, local.Namespace, local.Name, "claude", local.Name)
+		for _, s := range [][4]string{{"Storefront redesign", "storefront", "running", ""}, {"Checkout bug", "storefront", "idle", ""}, {"Trip planning", "home", "needs-you", local.CantReceive}} {
+			fs := m.addSession(s[0], "", s[2], nil, "", "", 1)
+			fs.Workspace, fs.Note, fs.Model, fs.Context = s[1], s[3], "", nil
+			if s[2] == "needs-you" {
+				fs.Ask = "It is asking you something. Answer it in Claude."
+			}
+			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + "."}}
+		}
 		b := w.seedAgent(personal, "kevaso", "builder", "claude", "personal-w1")
 		b.addSession("fix-login", "Fix the login redirect", "running", testScript(), "done", "", 8)
 		b.sessions["fix-login"].lines = []string{"> run the tests on the login fix", "$ go test ./internal/auth/..."}

@@ -29,7 +29,8 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
       const first = p?.find((x) => x.available)
       if (first) setProgram(first.kind)
     })
-    Backend.Targets().then((t) => {
+    Backend.Targets().then((all) => {
+      const t = all?.filter((x) => x.ref.platform !== 'local') // agents aren't made on your own computer
       setTargets(t ?? [])
       const ready = t?.find((x) => x.health.definitionInstalled && x.health.controllerState === 'healthy') ?? t?.find((x) => x.health.definitionInstalled)
       if (ready) setTarget(ready.ref.name)

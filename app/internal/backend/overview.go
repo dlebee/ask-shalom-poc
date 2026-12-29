@@ -18,13 +18,15 @@ type SessionCard struct {
 	Context *session.Context `json:"context,omitempty"`
 	Model   string           `json:"model,omitempty"`
 	Name    string           `json:"name"`
-	State   string           `json:"state"`
-	Title   string           `json:"title,omitempty"`
-	Ask     string           `json:"ask,omitempty"`
-	Started string           `json:"started,omitempty"` // RFC 3339
-	Said    string           `json:"said,omitempty"`    // the agent's last words
-	Lines   []string         `json:"lines"`             // else the end of its screen
-	Error   string           `json:"error,omitempty"`
+	// Workspace is the folder it works in, by its name there.
+	Workspace string   `json:"workspace,omitempty"`
+	State     string   `json:"state"`
+	Title     string   `json:"title,omitempty"`
+	Ask       string   `json:"ask,omitempty"`
+	Started   string   `json:"started,omitempty"` // RFC 3339
+	Said      string   `json:"said,omitempty"`    // the agent's last words
+	Lines     []string `json:"lines"`             // else the end of its screen
+	Error     string   `json:"error,omitempty"`
 	// Note is the status line the agent wrote on its pane; Progress its percent.
 	Note     string `json:"note,omitempty"`
 	Progress *int   `json:"progress,omitempty"`
@@ -35,7 +37,8 @@ type AgentOverview struct {
 	Error    string        `json:"error,omitempty"`
 }
 
-// Overview reads every session of one agent live, over one connection. p.Session is ignored.
+// Overview reads every session of one agent live, over one connection. p.Session is ignored. Of a computer it
+// shows only the list: what is said there is read one session at a time, when it is opened.
 func (b *Backend) Overview(p PaneRef) AgentOverview {
 	out := AgentOverview{Sessions: []SessionCard{}}
 	sc, err := b.sessions(p)
@@ -51,13 +54,17 @@ func (b *Backend) Overview(p PaneRef) AgentOverview {
 		out.Error = err.Error()
 		return out
 	}
+	ref, _ := b.ref(p.Target)
 	out.Sessions = make([]SessionCard, len(list))
 	var wg sync.WaitGroup
 	for i, s := range list {
 		c := &out.Sessions[i]
-		*c = SessionCard{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model, Note: s.Note, Progress: s.Progress, Lines: []string{}}
+		*c = SessionCard{Name: s.Name, Workspace: s.Workspace, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model, Note: s.Note, Progress: s.Progress, Lines: []string{}}
 		if !s.Started.IsZero() {
 			c.Started = s.Started.Format(time.RFC3339)
+		}
+		if isComputer(ref) {
+			continue
 		}
 		wg.Add(1)
 		go func() {
