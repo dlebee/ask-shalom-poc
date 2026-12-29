@@ -79,6 +79,7 @@ func (b *Backend) router() *router.Router {
 		b.emit(EventFile, FileAt{PaneRef: p, Path: path})
 	}
 	b.rt, b.rtKey = router.New(b.model, set, b.w.Memory), key
+	b.rt.Warm()
 	b.rt.Current = func() (string, string, bool) { // the session in the pane next to Shalom
 		f := b.Focus()
 		if f == nil {

@@ -77,6 +77,7 @@ func (b *Backend) SetShalomModel(p session.ModelPick) (AppInfo, error) {
 	b.roomToRemember()
 	b.mu.Unlock()
 	old()
+	b.router()
 	b.emit(EventContext, b.ShalomContext())
 	return b.Info(), nil
 }

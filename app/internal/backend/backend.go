@@ -102,6 +102,7 @@ func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	ctx, b.cancel = context.WithCancel(ctx)
 	b.tuneVoice()
 	go b.watch(ctx)
+	b.router() // has its model started, for a quick first answer
 	if w, ok := b.w.Voice.(interface{ Warm() }); ok {
 		go func() { // once the window is up
 			time.Sleep(2 * time.Second)

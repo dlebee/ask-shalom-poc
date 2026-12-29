@@ -35,6 +35,9 @@ Rules:
 - The live agent list comes in a note right before the user's latest words; trust it over older turns.
 `
 
+// looking goes before the user's words when there is a current session.
+const looking = "[I am looking at agent %q, session %q. If my words name no other agent or session, they are for or about this one: pass work on to it with send_to_session, look at it for questions. Do not ask me which.]\n%s"
+
 type Router struct {
 	Model  shalom.Model
 	Tools  *tools.Set
@@ -125,15 +128,29 @@ func (r *Router) current(rows []tools.AgentRow) (agent, session string) {
 	return "", ""
 }
 
+// Warm gets the model ready for the first turn, if it can be.
+func (r *Router) Warm() {
+	if m, ok := r.Model.(interface{ Warm(string, []shalom.Tool) }); ok {
+		m.Warm(systemPrompt, r.schema())
+	}
+}
+
+func (r *Router) schema() []shalom.Tool {
+	var out []shalom.Tool
+	for _, t := range r.Tools.Tools() {
+		out = append(out, t.Tool)
+	}
+	return out
+}
+
 // Ask handles one user turn.
 func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 	start := time.Now()
 	var rep Reply
 	defs := r.Tools.Tools()
-	schema := make([]shalom.Tool, len(defs))
+	schema := r.schema()
 	byName := map[string]tools.Tool{}
-	for i, t := range defs {
-		schema[i] = t.Tool
+	for _, t := range defs {
 		byName[t.Name] = t
 	}
 	msgs := []shalom.Message{{Role: "system", Content: systemPrompt}}
@@ -153,7 +170,7 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 	msgs = append(msgs, shalom.Message{Role: "system", Content: r.agentsNote(ctx)})
 	asked := user
 	if r.now[0] != "" { // a small model only holds on to it right next to the words
-		asked.Content = fmt.Sprintf("[I am looking at agent %q, session %q. If my words name no other agent or session, they are for or about this one: pass work on to it with send_to_session, look at it for questions. Do not ask me which.]\n%s", r.now[0], r.now[1], text)
+		asked.Content = fmt.Sprintf(looking, r.now[0], r.now[1], text)
 	}
 	msgs = append(msgs, asked)
 	rep.Prep = time.Since(start)

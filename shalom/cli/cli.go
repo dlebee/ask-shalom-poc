@@ -33,7 +33,8 @@ type Model struct {
 	// Workdir is an empty folder the CLI runs in, so it sees no project.
 	Workdir string
 
-	live *live // Cursor, kept open
+	live  *live  // Cursor, kept open
+	spare *spare // Claude, started ahead
 }
 
 func New(kind Kind, model string) (*Model, error) {
@@ -62,6 +63,9 @@ func New(kind Kind, model string) (*Model, error) {
 	if m.canLive() {
 		m.live = &live{bin: m.Bin, model: m.Model, dir: d}
 		go m.live.warm()
+	}
+	if kind == Claude {
+		m.spare = &spare{bin: m.Bin, model: m.Model, dir: d}
 	}
 	return m, nil
 }
@@ -98,6 +102,9 @@ func (m *Model) Close() error {
 	if m.live != nil {
 		m.live.close()
 	}
+	if m.spare != nil {
+		m.spare.close()
+	}
 	return os.RemoveAll(m.Workdir)
 }
 
@@ -107,12 +114,27 @@ You can call tools. Answer with exactly ONE JSON object and nothing else, no cod
   {"reply": "<text for the user>"}              to answer the user.
 After a tool call you will see its result and answer again. These are your only tools: never use one of your own, and don't look at files.`
 
+// Warm has the CLI started for a conversation with these instructions and tools, so its first answer is
+// as quick as the later ones.
+func (m *Model) Warm(system string, tools []shalom.Tool) {
+	if m.spare != nil {
+		s, _ := render([]shalom.Message{{Role: "system", Content: system}}, tools)
+		go m.spare.ahead(s)
+	}
+}
+
+// render keeps the instructions the same from turn to turn: what changes, such as who is there now, goes
+// into the conversation as a note.
 func render(msgs []shalom.Message, tools []shalom.Tool) (system, prompt string) {
 	var sys, conv strings.Builder
-	for _, x := range msgs {
+	for i, x := range msgs {
 		switch x.Role {
 		case "system":
-			sys.WriteString(x.Content + "\n")
+			if i == 0 {
+				sys.WriteString(x.Content + "\n")
+			} else {
+				fmt.Fprintf(&conv, "NOTE: %s\n", strings.TrimSpace(x.Content))
+			}
 		case "user":
 			fmt.Fprintf(&conv, "USER: %s\n", x.Content)
 		case "assistant":
@@ -157,9 +179,14 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 		a, err := m.once(actx, system, prompt)
 		got <- answer{a, err}
 	}
+	open := m.spare != nil
+	first := func() (shalom.Message, error) { return m.spare.ask(actx, system, prompt) }
 	if m.live != nil {
+		open, first = true, func() (shalom.Message, error) { return m.live.ask(actx, system, prompt) }
+	}
+	if open {
 		go func() {
-			a, err := m.live.ask(actx, system, prompt)
+			a, err := first()
 			if err != nil && actx.Err() == nil { // asked the ordinary way, it may still answer
 				a, err = m.once(actx, system, prompt)
 			}
@@ -203,12 +230,7 @@ func (m *Model) once(ctx context.Context, system, prompt string) (shalom.Message
 	var cmd *exec.Cmd
 	switch m.Kind {
 	case Claude:
-		args := []string{"-p", "--output-format", "json", "--tools", "", "--strict-mcp-config",
-			"--no-session-persistence", "--disable-slash-commands", "--system-prompt", system}
-		if m.Model != "" {
-			args = append(args, "--model", m.Model)
-		}
-		cmd = exec.CommandContext(ctx, m.Bin, args...)
+		cmd = exec.CommandContext(ctx, m.Bin, claudeArgs(m.Model, system, "json")...)
 		cmd.Stdin = strings.NewReader(prompt)
 	case Cursor:
 		// No system-prompt flag: it goes first in the prompt. Ask mode is read-only.
@@ -226,24 +248,39 @@ func (m *Model) once(ctx context.Context, system, prompt string) (shalom.Message
 	if err := cmd.Run(); err != nil && !(errors.Is(err, exec.ErrWaitDelay) && json.Valid(out.Bytes())) {
 		return shalom.Message{}, fmt.Errorf("%s: %w: %s", m.Bin, err, strings.TrimSpace(tail(stderr.String()+out.String())))
 	}
-	var res struct {
-		Result  string `json:"result"`
-		IsError bool   `json:"is_error"`
-		Usage   struct {
-			In     int `json:"input_tokens"`
-			Read   int `json:"cache_read_input_tokens"`
-			Create int `json:"cache_creation_input_tokens"`
-			Out    int `json:"output_tokens"`
-		} `json:"usage"`
-	}
+	var res claudeResult
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		return shalom.Message{}, fmt.Errorf("%s: unreadable output: %w: %s", m.Bin, err, tail(out.String()))
 	}
-	if res.IsError {
-		return shalom.Message{}, fmt.Errorf("%s: %s", m.Bin, res.Result)
+	return res.message(m.Bin)
+}
+
+func claudeArgs(model, system, output string) []string {
+	args := []string{"-p", "--output-format", output, "--tools", "", "--strict-mcp-config",
+		"--no-session-persistence", "--disable-slash-commands", "--system-prompt", system}
+	if model != "" {
+		args = append(args, "--model", model)
 	}
-	a, err := Parse(res.Result)
-	a.Tokens = res.Usage.In + res.Usage.Read + res.Usage.Create + res.Usage.Out
+	return args
+}
+
+type claudeResult struct {
+	Result  string `json:"result"`
+	IsError bool   `json:"is_error"`
+	Usage   struct {
+		In     int `json:"input_tokens"`
+		Read   int `json:"cache_read_input_tokens"`
+		Create int `json:"cache_creation_input_tokens"`
+		Out    int `json:"output_tokens"`
+	} `json:"usage"`
+}
+
+func (r claudeResult) message(bin string) (shalom.Message, error) {
+	if r.IsError {
+		return shalom.Message{}, fmt.Errorf("%s: %s", bin, r.Result)
+	}
+	a, err := Parse(r.Result)
+	a.Tokens = r.Usage.In + r.Usage.Read + r.Usage.Create + r.Usage.Out
 	return a, err
 }
 
