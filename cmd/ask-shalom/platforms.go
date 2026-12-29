@@ -6,4 +6,5 @@ import (
 	_ "github.com/dlebee/ask-shalom-poc/target/fake"
 	_ "github.com/dlebee/ask-shalom-poc/target/kevaso"
 	_ "github.com/dlebee/ask-shalom-poc/target/kubernetes"
+	_ "github.com/dlebee/ask-shalom-poc/target/local"
 )

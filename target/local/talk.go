@@ -1,0 +1,188 @@
+package local
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	prog "github.com/dlebee/ask-shalom-poc/program/claude"
+	"github.com/dlebee/ask-shalom-poc/session"
+)
+
+const (
+	recent   = 8 << 20 // bytes at the end of a session's file that are read: days of work make big files
+	mostSaid = 400     // messages shown
+)
+
+// talk is the last conversation read, kept in memory while its file stays the same: the app asks every
+// second or two for the one that is open.
+type talk struct {
+	mu   sync.Mutex
+	path string
+	size int64
+	mod  time.Time
+	chat session.Chat
+}
+
+// Chat is what was said lately in one session, from the file Claude keeps of it.
+func (c *client) Chat(ctx context.Context, name string) (session.Chat, error) {
+	r, err := c.c.find(ctx, name)
+	if err != nil {
+		return session.Chat{}, err
+	}
+	return c.c.talk.read(transcript(c.c.home, r.id))
+}
+
+// transcript is a session's file, "" when it has none yet.
+func transcript(home, id string) string {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		dir = filepath.Join(home, ".claude")
+	}
+	if strings.ContainsAny(id, `/\*?[`) {
+		return ""
+	}
+	m, _ := filepath.Glob(filepath.Join(dir, "projects", "*", id+".jsonl"))
+	if len(m) == 0 {
+		return ""
+	}
+	return m[0]
+}
+
+func (t *talk) read(path string) (session.Chat, error) {
+	none := session.Chat{Available: true, Messages: []session.Message{}}
+	if path == "" {
+		return none, nil // nothing said yet
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	f, err := os.Open(path)
+	if err != nil {
+		return none, errors.New("can't read what was said in this session")
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return none, errors.New("can't read what was said in this session")
+	}
+	if t.path == path && t.size == st.Size() && t.mod.Equal(st.ModTime()) {
+		return t.chat, nil
+	}
+	from := max(0, st.Size()-recent)
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return none, err
+	}
+	in := bufio.NewReaderSize(io.LimitReader(f, st.Size()-from), 256<<10)
+	if from > 0 {
+		_, _ = in.ReadBytes('\n') // the rest of a line cut in two
+	}
+	msgs, err := said(in)
+	if err != nil {
+		return none, err
+	}
+	t.path, t.size, t.mod = path, st.Size(), st.ModTime()
+	t.chat = session.Chat{Available: true, Messages: msgs}
+	return t.chat, nil
+}
+
+// reminder is what Claude Code adds to the owner's words.
+var reminder = regexp.MustCompile(`(?s)<system-reminder[^>]*>.*?</system-reminder[^>]*>\s*`)
+
+// passedOn is a text given through the mod, in the words Claude Code puts around what a plugin submits.
+var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*)?` + regexp.QuoteMeta(heard) + `(.*?)(?:\s*This is how Claude Code surfaces a prompt a plugin submits.*)?$`)
+
+// said does what program/claude does with jq inside an agent: keeps what was said and the names of the
+// tools used, and leaves out results, thinking, subagents and Claude Code's own notes.
+func said(in *bufio.Reader) ([]session.Message, error) {
+	var kept []string
+	for {
+		line, err := in.ReadBytes('\n')
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
+		for _, m := range entry(line) {
+			b, _ := json.Marshal(m)
+			kept = append(kept, string(b))
+		}
+		if err == io.EOF {
+			break // a last line still being written didn't parse and comes next time
+		}
+	}
+	msgs := prog.Program{}.ParseTranscript(strings.Join(kept, "\n"))
+	return append([]session.Message{}, msgs[max(0, len(msgs)-mostSaid):]...), nil
+}
+
+// entry is what one line of the file holds.
+func entry(line []byte) []session.Message {
+	var l struct {
+		Type      string `json:"type"`
+		UUID      string `json:"uuid"`
+		At        string `json:"timestamp"`
+		Meta      bool   `json:"isMeta"`
+		Side      bool   `json:"isSidechain"`
+		Compacted bool   `json:"isCompactSummary"`
+		Message   struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &l) != nil || l.Type != "user" && l.Type != "assistant" || l.Meta || l.Side || l.Compacted {
+		return nil
+	}
+	type part struct {
+		Type  string         `json:"type"`
+		Text  string         `json:"text"`
+		Name  string         `json:"name"`
+		Input map[string]any `json:"input"`
+	}
+	var parts []part
+	var text string
+	if json.Unmarshal(l.Message.Content, &text) == nil {
+		parts = []part{{Type: "text", Text: text}}
+	} else {
+		_ = json.Unmarshal(l.Message.Content, &parts)
+	}
+	role := session.RoleYou
+	if l.Type == "assistant" {
+		role = session.RoleAgent
+	}
+	var out []session.Message
+	for i, p := range parts {
+		m := session.Message{ID: l.UUID + "." + strconv.Itoa(i), At: l.At}
+		switch p.Type {
+		case "text":
+			m.Role, m.Text = role, p.Text
+			if role == session.RoleYou {
+				m.Text = strings.TrimSpace(reminder.ReplaceAllString(p.Text, ""))
+				if w := passedOn.FindStringSubmatch(m.Text); w != nil {
+					m.Text = strings.TrimSpace(w[1])
+				}
+			}
+		case "tool_use":
+			m.Role, m.Text = session.RoleTool, p.Name+": "+used(p.Input)
+		}
+		if m.Text != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// used is the one input of a tool that says best what it was used for.
+func used(in map[string]any) string {
+	for _, k := range []string{"command", "file_path", "pattern", "url", "query", "description"} {
+		if s, ok := in[k].(string); ok && s != "" {
+			r := []rune(s)
+			return string(r[:min(400, len(r))])
+		}
+	}
+	return ""
+}
