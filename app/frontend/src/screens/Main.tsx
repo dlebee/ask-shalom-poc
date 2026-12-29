@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { AgentView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, Logo, SlidersIcon } from '../icons'
@@ -7,7 +7,7 @@ import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
 import { Avatar, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
-import { CallStrip, Composer, TalkButton } from './Composer'
+import { CallStrip, Composer, TalkButton, Voice } from './Composer'
 import { Divider, useSize } from './Divider'
 import { FileList, FileViewer, Files, LivePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
@@ -122,6 +122,7 @@ function Sidebar({ agents, selected, onSelect, onNewAgent }: {
 function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
   info: AppInfo; chat: ChatEntry[]; merge: (e: ChatEntry[] | null) => void; hasAgents: boolean; onNewAgent: () => void; onAgent: (p: PaneRef) => void
 }) {
+  const voice = useContext(Voice)
   const [text, setText] = useState('')
   const [thinking, setThinking] = useState(false)
   const [context, setContext] = useState<{ used: number; max?: number } | null>(null)
@@ -164,7 +165,7 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
         <div class="middle-head">
           <h1 title="Say or type anything. It goes to the right agent.">Shalom</h1>
         </div>
-        <ShalomModel context={context} />
+        <ShalomModel context={context} gpt={voice.mode === 'call' && info.settings.voice.engine === 'gpt-live'} />
       </div>
       <div class="chat selectable" aria-live="polite">
         {chat.length === 0 && (

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { Model, ModelPick, PaneRef } from '../api'
-import { ModelUse, errText, useText } from './common'
+import { ModelUse, errText, modelName, useText } from './common'
 import type { Use } from './common'
 
 const own = 'standard'
@@ -84,10 +84,11 @@ function ModelDialog({ title, note, context, load, now, save, onClose }: {
 
 const tokens = (size: string) => parseFloat(size) * (/m$/i.test(size) ? 1e6 : 1e3)
 
-function ModelButton({ model, context, what, onClick }: { model?: string; context?: Use | null; what: string; onClick: () => void }) {
-  const about = [model, useText(context), `Press to change ${what}`].filter(Boolean).join('\n')
+function ModelButton({ model, context, what, gpt, onClick }: { model?: string; context?: Use | null; what: string; gpt?: boolean; onClick: () => void }) {
+  const about = [gpt && `GPT Live hears you and speaks. ${modelName(model).name || 'Shalom\'s model'} picks the agent for what it hands over.`, model, useText(context), `Press to change ${what}`].filter(Boolean).join('\n')
   return (
     <button type="button" class="model-btn" title={about} aria-label={about.replaceAll('\n', '. ')} onClick={onClick}>
+      {gpt && <span class="use-name">GPT Live →</span>}
       <ModelUse model={model || 'Model'} context={context} />
       <svg class="model-more" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
     </button>
@@ -114,8 +115,8 @@ export function SessionModel({ pane, model, context }: { pane: PaneRef; model?: 
   )
 }
 
-// Shalom's own model.
-export function ShalomModel({ context }: { context?: Use | null }) {
+// Shalom's own model. On a call with GPT, that one hears and speaks, and this one still picks the agent.
+export function ShalomModel({ context, gpt }: { context?: Use | null; gpt?: boolean }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [pick, setPick] = useState<ModelPick>({ model: '' })
@@ -123,8 +124,8 @@ export function ShalomModel({ context }: { context?: Use | null }) {
   const now = (ms: Model[]) => ms.some((m) => m.id === pick.model) ? pick : { model: ms.find((m) => m.id === name)?.id ?? '' }
   return (
     <>
-      <ModelButton model={name} context={context} what="Shalom's model" onClick={() => setOpen(true)} />
-      {open && <ModelDialog title="Shalom's model" context={context} note="Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."
+      <ModelButton model={name} context={context} gpt={gpt} what="Shalom's model" onClick={() => setOpen(true)} />
+      {open && <ModelDialog title="Shalom's model" context={context} note={(gpt ? 'On this call GPT Live hears you and speaks. The model you pick here decides which agent gets what you said. ' : '') + "Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."}
         load={() => Backend.ShalomModels()} now={now} onClose={() => setOpen(false)}
         save={async (p) => { const i = await Backend.SetShalomModel(p); setName(i.modelName); setPick(i.settings.shalom) }} />}
     </>
