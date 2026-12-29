@@ -83,7 +83,7 @@ const (
 	WorkspaceFailed  = "failed"
 )
 
-// Asleep is the State of a session on the owner's computer that isn't running: it can be read, not written to.
+// Asleep is the State of a session on the owner's computer that nobody has open. A message wakes it.
 const Asleep = "asleep"
 
 // DefaultWorkspace is the folder sessions were started in before there were workspaces.

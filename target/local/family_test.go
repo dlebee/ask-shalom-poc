@@ -29,6 +29,9 @@ func TestFamily(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.MkdirAll(home+"/app", 0o755); err != nil {
+		t.Fatal(err)
+	}
 	gone := map[string]any{"isArchived": true}
 	put("main", "Main", "", nil)
 	put("fork", "Awake fork", "main", nil)
@@ -46,6 +49,7 @@ func TestFamily(t *testing.T) {
 	put("lost2", "Asleep, parent archived", "past", nil)
 	put("a", "Circle a", "b", nil)
 	put("b", "Circle b", "a", nil)
+	put("moved", "On another computer", "", map[string]any{"cwd": home + "/elsewhere"})
 	put("stale", "Long ago", "main", nil)
 	long := time.Now().Add(-2 * keepFor)
 	if err := os.Chtimes(filepath.Join(dir, "local_stale.json"), long, long); err != nil {
@@ -80,12 +84,9 @@ func TestFamily(t *testing.T) {
 	want := map[string]string{
 		"Main": "idle ", "Awake fork": "idle Main", "Asleep fork": "asleep Main", "Fork of a fork": "asleep Main",
 		"Fork of an archived fork": "asleep Main", "Started from it": "asleep Main", "Asleep head": "asleep ",
-		"Its awake fork": "idle Asleep head", "Parent archived": "idle ", "In a terminal": "idle ",
+		"Its awake fork": "idle Asleep head", "Asleep, no family": "asleep ", "Asleep, parent archived": "asleep ", "Circle a": "asleep ", "Circle b": "asleep ", "Parent archived": "idle ", "In a terminal": "idle ",
 	}
 	check(want)
-	if err := c.Send(t.Context(), "Asleep fork", "hello"); err == nil || !strings.Contains(err.Error(), "is asleep") {
-		t.Errorf("sending to one that is asleep: %v", err)
-	}
 	put("nap", "Asleep fork", "main", gone) // archived meanwhile
 	delete(want, "Asleep fork")
 	check(want)

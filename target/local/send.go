@@ -23,8 +23,8 @@ import (
 // heard is what the mod puts before the words, so the session knows they weren't typed into it.
 const heard = "Heard by voice through Ask Shalom: "
 
-// CantReceive is the note on a session without the mod.
-const CantReceive = "Can't receive messages yet"
+// CantReceive is the note on a session that is open in Claude, without the mod.
+const CantReceive = "Open in Claude: write to it there"
 
 func modDir(home string) string {
 	if d := os.Getenv("ASK_SHALOM_DIR"); d != "" {
@@ -103,6 +103,9 @@ func about(file string) (a aboutFile, ok bool) {
 func alive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
 
 func (c *client) Send(ctx context.Context, name, text string) error {
+	c.c.mu.Lock()
+	c.c.at = time.Time{} // it may have been opened just now
+	c.c.mu.Unlock()
 	r, err := c.c.find(ctx, name)
 	if err != nil {
 		return err
@@ -110,12 +113,15 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 	if r.State == string(v1.SessionNeedsYou) {
 		return fmt.Errorf("not sent: %s is asking you something. Answer it in Claude first", r.Name)
 	}
-	if r.State == session.Asleep {
-		return fmt.Errorf("not sent: %s is asleep. Open it in Claude first", r.Name)
+	if r.ours || r.State == session.Asleep {
+		if text = strings.TrimSpace(text); text == "" {
+			return errors.New("nothing to send")
+		}
+		return c.c.wake(r, text)
 	}
 	box := c.c.box(r)
 	if box == "" {
-		return fmt.Errorf("not sent: no Claude session is passing messages on to %s. In Claude, open the session that has the Ask Shalom mod and type /shalom relay, then send this again", r.Name)
+		return fmt.Errorf("not sent: %s is open in Claude right now. Write to it there, or send this again once Claude is closed or has put that session to sleep", r.Name)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -158,10 +164,23 @@ func put(box string, at time.Time, text string) (string, error) {
 // waiting sets what the list can't say: whether a session can receive, and that it is running while words
 // given to it wait for their turn, so its answer to something earlier isn't taken for the answer to them.
 func (c *claude) waiting(r *row) {
-	if r.State == session.Asleep {
-		r.Note = asleepNote
+	if t := c.turns[r.id]; t.atWork() {
+		r.ours, r.State = true, string(v1.SessionRunning)
+		return
+	} else if r.State == session.Asleep {
+		if t == nil {
+			return
+		}
+		r.ours, r.State = true, string(v1.SessionIdle) // it has just answered
+		switch {
+		case t.why != "":
+			r.State, r.Note = string(v1.SessionFailed), t.why
+		case t.asked > 0:
+			r.Note = "It needed your approval for something, so it left that out. Open it in Claude to approve."
+		}
 		return
 	}
+	delete(c.turns, r.id) // opened in Claude since
 	if c.box(*r) == "" {
 		r.Note = CantReceive
 	}

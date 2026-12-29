@@ -118,10 +118,16 @@ the live pane leave out the computer's sessions until one is picked; the menu ha
 finds the session but often picks the wrong action (looks instead of sending): 2 of 8.
 
 **Forks and sleeping sessions (Dec 29).** `claude agents --json` lists only sessions Claude is running, and not where one
-came from. `target/local/family.go` reads that from Claude Desktop's own records (undocumented; without them the
-list is as before): a fork is under the first of its family that isn't archived, and the family's sleeping ones are
-listed while one of it is awake (records written in the last 14 days). They can be read, not written to. The menu folds
-them away, and Shalom's model gets only their number.
+came from. `target/local/family.go` reads that from Claude Desktop's own records (undocumented; without them only the
+open ones are listed): a fork is under the first of its family that isn't archived, and all that were used in the last 14 days are
+listed. The menu folds the sleeping ones away, and Shalom's model gets the last 8 by name.
+
+**Claude Desktop isn't needed (Dec 29).** A session nobody has open is continued with `claude -p --resume` in its folder
+(`target/local/wake.go`): same conversation, with the owner's settings. It can't ask for an approval, so it leaves those steps
+out and the session says so. It goes on when the app is closed. One that is open in Claude is left alone, or gets the words
+through the mod if that is loaded; the mod is optional and belongs to the separate extension.
+Checked: `LOCAL_WAKE=1 go test ./target/local -run TestWakeForReal`, and once with a session of Claude Desktop, which then
+had both messages. Not checked: Desktop opening a session while Ask Shalom's turn is still at work.
 
 **Files of this computer (Dec 29).** `target.Here`: a file opens only when the session mentions it, relative to the folder it
 works in, and never from a folder for settings or sign-ins, also through a link. "Open in browser" opens the file itself.

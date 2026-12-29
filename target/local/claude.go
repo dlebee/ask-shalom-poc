@@ -28,10 +28,12 @@ const (
 // row is one session with what only this package needs.
 type row struct {
 	session.Session
-	id  string // Claude's own
-	pid int
-	dir string // its workspace's folder
-	cwd string // where it was started, in there or in a worktree of it
+	id            string // Claude's own
+	pid           int
+	dir           string // its workspace's folder
+	model, effort string // as Claude Desktop has them
+	ours          bool   // Ask Shalom itself goes on with it (wake.go)
+	cwd           string // where it was started, in there or in a worktree of it
 }
 
 // claude is the Claude Code on this computer, asked with its own command.
@@ -49,6 +51,9 @@ type claude struct {
 
 	alive func(pid int) bool
 
+	start func(job) (wait func() (int, error), err error) // wake.go
+	turns map[string]*turn                                // by session
+
 	desktop string          // where Claude Desktop keeps its records (family.go)
 	read    map[string]kept // by file
 
@@ -58,7 +63,7 @@ type claude struct {
 
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
-	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive,
+	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive, start: startClaude, turns: map[string]*turn{},
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }
@@ -152,7 +157,12 @@ func (c *claude) parse(out []byte) ([]row, error) {
 	if err := json.Unmarshal(out, &list); err != nil {
 		return nil, errors.New("claude agents --json gave something else than its list of sessions; is Claude Code up to date?")
 	}
-	asleep, parents := c.family(list)
+	asleep, parents, recs := c.family(list)
+	for i, s := range list {
+		if c.turns[s.ID].atWork() && recs[s.ID].Title != "" { // Claude names it otherwise while it runs for us
+			list[i].Name = recs[s.ID].Title
+		}
+	}
 	list = append(list, asleep...)
 	rows, named, dirs := []row{}, map[string]int{}, map[string]string{}
 	for _, s := range list {
@@ -167,7 +177,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 		dir := project(real(s.CWD), c.home)
 		dirs[dir] = ""
 		named[name]++
-		rows = append(rows, row{id: s.ID, pid: s.PID, dir: dir, cwd: real(s.CWD), Session: session.Session{Name: name, State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
+		rows = append(rows, row{id: s.ID, pid: s.PID, dir: dir, cwd: real(s.CWD), model: recs[s.ID].Model, effort: recs[s.ID].Effort, Session: session.Session{Name: name, State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
 	}
 	c.nameDirs(dirs)
 	for i := range rows {

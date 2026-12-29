@@ -75,13 +75,13 @@ func NewWorld(seed bool) *World {
 	mac := add(local.Platform, "", true, "healthy", "", local.Name)
 	if seed {
 		m := w.seedAgent(mac, local.Namespace, local.Name, "claude", local.Name)
-		for _, s := range [][4]string{{"Storefront redesign", "storefront", "running", ""}, {"Checkout bug", "storefront", "idle", ""}, {"Checkout fix, take two", "storefront", "running", ""}, {"Try another payment form", "storefront", session.Asleep, "Asleep."}, {"Look at the old logs", "storefront", session.Asleep, "Asleep."}, {"Trip planning", "home", "needs-you", local.CantReceive}} {
+		for _, s := range [][4]string{{"Storefront redesign", "storefront", "running", ""}, {"Checkout bug", "storefront", "idle", ""}, {"Checkout fix, take two", "storefront", "running", ""}, {"Try another payment form", "storefront", session.Asleep, "Asleep."}, {"Look at the old logs", "storefront", session.Asleep, "Asleep."}, {"Old checkout", "storefront", session.Asleep, ""}, {"Holiday photos", "photos", session.Asleep, ""}, {"Tax letters", "letters", session.Asleep, ""}, {"Trip planning", "home", "needs-you", local.CantReceive}} {
 			fs := m.addSession(s[0], "", s[2], nil, "", "", 1)
 			fs.Workspace, fs.Note, fs.Model, fs.Context = s[1], s[3], "", nil
 			if s[2] == "needs-you" {
 				fs.Ask = "It is asking you something. Answer it in Claude."
 			}
-			if s[0] == "Checkout fix, take two" || s[2] == session.Asleep {
+			if s[0] == "Checkout fix, take two" || s[2] == session.Asleep && s[3] != "" {
 				fs.Parent = "Checkout bug"
 			}
 			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + ". What I found is in `out/report.html`."}}

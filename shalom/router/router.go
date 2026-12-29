@@ -87,6 +87,9 @@ type Reply struct {
 	Tokens int           `json:"tokens,omitempty"` // the most the model had in its context during the turn
 }
 
+// named is how many sessions that are asleep the model gets by name: there can be dozens.
+const named = 8
+
 // agentsNote is the live agent list. It goes after the conversation, right before the new user
 // turn, so the system prompt and past turns stay a stable prefix the model server can cache.
 func (r *Router) agentsNote(ctx context.Context) string {
@@ -100,8 +103,15 @@ func (r *Router) agentsNote(ctx context.Context) string {
 		var ss []string
 		asleep := 0
 		for _, s := range a.Sessions {
-			if s.State == session.Asleep { // there can be dozens, and they can't get a message
+			if s.State == session.Asleep {
 				asleep++
+			}
+		}
+		asleep = max(0, asleep-named)
+		hide := asleep // the oldest come first
+		for _, s := range a.Sessions {
+			if s.State == session.Asleep && hide > 0 {
+				hide--
 				continue
 			}
 			state := tools.StateWord(string(s.State))

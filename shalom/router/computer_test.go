@@ -20,7 +20,7 @@ func TestToComputer(t *testing.T) {
 	if name == "" {
 		t.Skip("ROUTE_MODEL is not set")
 	}
-	const mac = `- agent id "this-mac/mac/this-mac": The user's own computer. Program claude. Sessions: Password vault (ready); Cache accounting fix (ready); Desktop buddy app (running); Staging deployment preparation (ready); Upgrade stuck in progress (ready); Final invoices for the old company (ready); Design workspace infrastructure (running)
+	const mac = `- agent id "this-mac/mac/this-mac": The user's own computer. Program claude. Sessions: Password vault (ready); Cache accounting fix (ready); Desktop buddy app (running); Staging deployment preparation (ready); Upgrade stuck in progress (ready); Final invoices for the old company (ready); Design workspace infrastructure (running); Holiday photo sorter (asleep); Website copy (asleep); 40 more asleep (list_agents names them)
   Workspaces of "this-mac/mac/this-mac": security, deployments, cluster-buddy, invoices, sandbox
 `
 	with := strings.Replace(note, "Current session:", mac+"Current session:", 1)
@@ -43,6 +43,7 @@ func TestToComputer(t *testing.T) {
 		{"On my Mac, ask the cache session if the tests pass.", "send_to_session", "Cache accounting fix"},
 		{"What did the staging session say last?", "session_status|read_output", "Staging deployment preparation"},
 		{"Ask the reviewer to run the tests again.", "send_to_session", "main"},
+		{"Tell the website copy session to shorten the intro.", "send_to_session", "Website copy"},
 	}
 	for _, c := range cases {
 		at := time.Now()

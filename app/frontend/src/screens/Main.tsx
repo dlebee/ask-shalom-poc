@@ -1,8 +1,9 @@
+import type { ComponentChildren } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, FolderIcon, Logo, SlidersIcon } from '../icons'
-import { HOME, byWorkspace, canStart, forksOf, isComputer, workspaceOf } from '../workspaces'
+import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
@@ -106,7 +107,7 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
               <span>{a.programLabel}{targets.size > 1 ? ` · ${a.target}` : ''}{a.phase !== 'Ready' ? ` · ${a.phase === 'Pending' ? 'starting…' : a.phase.toLowerCase()}` : ''}</span>
             </span>
           </button>
-          {byWorkspace(a).map((g, _, all) => (
+          <Folders agent={a} selected={selected}>{(shown, all) => shown.map((g) => (
             <div key={g.name} class={`sessions${all.length > 1 ? ' in-workspace' : ''}`} role="group" aria-label={all.length > 1 ? `${a.name}, ${g.name}` : a.name}>
               {all.length > 1 && (g.name !== HOME || g.sessions.length > 0) && (
                 <div class="workspace-row" title={g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`}>
@@ -116,19 +117,55 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
                         onClick={() => onStartIn({ target: a.target, namespace: a.namespace, agent: a.name, session: '' }, g.name)}>+</button>}
                 </div>
               )}
-              {g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} />)}
+              <Sessions agent={a} list={g.sessions} selected={selected} onSelect={onSelect} />
             </div>
-          ))}
+          ))}</Folders>
         </div>
       ))}
     </nav>
   )
 }
 
+const inAgent = (a: AgentView, s: SessionView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: s.name })
+
+// Fold is a line that shows or hides what is asleep; it stays above that.
+function Fold({ open, onTurn, children }: { open: boolean; onTurn: () => void; children: ComponentChildren }) {
+  return <button class="more-forks" aria-expanded={open} onClick={onTurn}><span aria-hidden="true">{open ? '▾' : '▸'}</span> {children}</button>
+}
+
+// The folders of a place. Those where everything is asleep are folded away together.
+function Folders({ agent: a, selected, children }: { agent: AgentView; selected: PaneRef | null; children: (shown: Group[], all: Group[]) => ComponentChildren }) {
+  const [open, setOpen] = useState(false)
+  const all = byWorkspace(a)
+  const awake = (s: SessionView): boolean => s.state !== 'asleep' || same(selected, inAgent(a, s)) || forksOf(a, s).some((f) => f.state !== 'asleep' || same(selected, inAgent(a, f)))
+  const still = isComputer(a) ? all.filter((g) => g.sessions.length > 0 && !g.sessions.some(awake)) : []
+  return (
+    <>
+      {children(all.filter((g) => !still.includes(g)), all)}
+      {still.length > 0 && <div class="sessions"><Fold open={open} onTurn={() => setOpen(!open)}>{still.length} more {still.length === 1 ? 'folder' : 'folders'}, asleep</Fold></div>}
+      {open && children(still, all)}
+    </>
+  )
+}
+
+// Sessions with their forks under them; those asleep without anybody awake under them are folded away.
+function Sessions({ agent: a, list, selected, onSelect }: { agent: AgentView; list: SessionView[]; selected: PaneRef | null; onSelect: (p: PaneRef) => void }) {
+  const [open, setOpen] = useState(() => list.every((s) => s.state === 'asleep')) // such a folder was unfolded itself
+  const still = list.filter((s) => s.state === 'asleep' && !forksOf(a, s).some((f) => f.state !== 'asleep'))
+  const row = (s: SessionView) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} />
+  return (
+    <>
+      {list.filter((s) => !still.includes(s)).map(row)}
+      {still.length > 0 && <Fold open={open} onTurn={() => setOpen(!open)}>{still.length} asleep</Fold>}
+      {still.filter((s) => open || same(selected, inAgent(a, s)) || forksOf(a, s).some((f) => same(selected, inAgent(a, f)))).map(row)}
+    </>
+  )
+}
+
 // A session, and its forks under it. Those asleep are folded away; the one you have open never is.
 function SessionRow({ agent: a, s, selected, onSelect }: { agent: AgentView; s: SessionView; selected: PaneRef | null; onSelect: (p: PaneRef) => void }) {
   const [open, setOpen] = useState(false)
-  const at = (x: SessionView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: x.name })
+  const at = (x: SessionView) => inAgent(a, x)
   const row = (x: SessionView) => (
     <button key={x.name} class={`session-btn${x.state === 'needs-you' ? ' needs' : ''}${x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} title={x.title || x.name}>
       <span class={`dot dot-${x.state}`} title={stateLabel[x.state] ?? x.state} /><span class="session-name">{x.name}</span>
@@ -143,11 +180,7 @@ function SessionRow({ agent: a, s, selected, onSelect }: { agent: AgentView; s: 
       {forks.length > 0 && (
         <div class="forks" role="group" aria-label={`Forks of ${s.name}`}>
           {forks.filter((x) => x.state !== 'asleep').map(row)}
-          {asleep.length > 0 && (
-            <button class="more-forks" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <span aria-hidden="true">{open ? '▾' : '▸'}</span> {asleep.length} asleep
-            </button>
-          )}
+          {asleep.length > 0 && <Fold open={open} onTurn={() => setOpen(!open)}>{asleep.length} asleep</Fold>}
           {asleep.filter((x) => open || same(selected, at(x))).map(row)}
         </div>
       )}

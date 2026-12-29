@@ -12,19 +12,19 @@ import (
 // keepFor: a record not written for this long is left alone. There can be hundreds, 150 KB each.
 const keepFor = 14 * 24 * time.Hour
 
-const asleepNote = "Asleep: Claude isn't running it. Open it in Claude to go on with it."
-
 // record is what Claude Desktop keeps about a session, only the fields that say what it is and where it came
 // from. The format isn't documented: whatever can't be read is as if it weren't there.
 type record struct {
-	ID        string `json:"sessionId"`
-	Claude    string `json:"cliSessionId"`
-	Title     string `json:"title"`
-	CWD       string `json:"cwd"`
-	Archived  bool   `json:"isArchived"`
-	CreatedAt int64  `json:"createdAt"` // ms
-	Fork      string `json:"forkedFromSessionId"`
-	Spawned   struct {
+	ID       string `json:"sessionId"`
+	Claude   string `json:"cliSessionId"`
+	Title    string `json:"title"`
+	CWD      string `json:"cwd"`
+	Archived bool   `json:"isArchived"`
+	ActiveAt int64  `json:"lastActivityAt"` // ms
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
+	Fork     string `json:"forkedFromSessionId"`
+	Spawned  struct {
 		From string `json:"sessionId"`
 		Side bool   `json:"btw"` // a side chat
 	} `json:"spawnedFrom"`
@@ -68,9 +68,9 @@ func (c *claude) records() map[string]record {
 	return out
 }
 
-// family adds what claude's own list doesn't say: which session another was started from, and those of a
-// family that are asleep, while one of it is awake. Archived ones stay away. parents are by Claude's id.
-func (c *claude) family(awake []listing) (asleep []listing, parents map[string]string) {
+// family adds what claude's own list doesn't say: which session another was started from, and the recent ones
+// that nobody has open. Archived ones stay away. parents and known are by Claude's id.
+func (c *claude) family(awake []listing) (asleep []listing, parents map[string]string, known map[string]record) {
 	recs := c.records()
 	on := map[string]bool{}
 	for _, l := range awake {
@@ -87,27 +87,24 @@ func (c *claude) family(awake []listing) (asleep []listing, parents map[string]s
 		}
 		return h
 	}
-	alive := map[string]bool{} // heads with somebody awake
+	parents, known = map[string]string{}, map[string]record{}
 	for _, r := range recs {
-		if on[r.Claude] {
-			alive[head(r).ID] = true
-		}
-	}
-	parents = map[string]string{}
-	for _, r := range recs {
-		h := head(r)
-		if r.Claude == "" || !alive[h.ID] || r.Archived && !on[r.Claude] {
+		if r.Claude == "" || r.Archived && !on[r.Claude] {
 			continue
 		}
+		known[r.Claude] = r
 		if !on[r.Claude] {
 			if r.Title == "" || r.Spawned.Side {
 				continue
 			}
-			asleep = append(asleep, listing{CWD: r.CWD, Name: r.Title, ID: r.Claude, StartedAt: r.CreatedAt, Status: session.Asleep})
+			if _, err := os.Stat(r.CWD); err != nil { // on another computer, or its folder is gone
+				continue
+			}
+			asleep = append(asleep, listing{CWD: r.CWD, Name: r.Title, ID: r.Claude, StartedAt: r.ActiveAt, Status: session.Asleep})
 		}
-		if h.ID != r.ID {
+		if h := head(r); h.ID != r.ID {
 			parents[r.Claude] = h.Claude
 		}
 	}
-	return asleep, parents
+	return asleep, parents, known
 }

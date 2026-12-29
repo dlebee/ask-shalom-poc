@@ -27,6 +27,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
   const ref: PaneRef = { target: agent.target, namespace: agent.namespace, agent: agent.name, session: '' }
   const [view, setView] = useState<AgentOverview | null>(null)
   const [adding, setAdding] = useState(false)
+  const [all, setAll] = useState(false) // also those asleep
   useEffect(() => { if (startIn) { setAdding(true); setSizing(false) } }, [startIn])
   const [sizing, setSizing] = useState(false)
   const [error, setError] = useState('')
@@ -63,6 +64,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
 
   const cards = [...(view?.sessions ?? [])].sort((a, b) =>
     rank(a.state) - rank(b.state) || (b.started ?? '').localeCompare(a.started ?? ''))
+  const asleep = cards.filter((c) => c.state === 'asleep').length
   const ready = agent.phase === 'Ready'
 
   return (
@@ -72,6 +74,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
           <h1>{agent.name}</h1>
           <span>{agent.computer ? 'Your own Claude sessions' : `${agent.programLabel} · ${sizeText(agent.size)}`}{cards.length > 0 && ` · ${summary(cards)}`}</span>
         </div>
+        {asleep > 0 && <div class="agent-actions"><button class="btn btn-outline" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Hide' : 'Show'} {asleep} asleep</button></div>}
         {!agent.computer && <div class="agent-actions">
           {!sizing && <button class="btn btn-outline" title={`${sizeText(agent.size)}. Change its size`} onClick={() => { setSizing(true); setAdding(false) }}>Resize</button>}
           {ready && !adding && <button class="btn btn-outline" onClick={() => { setAdding(true); setSizing(false) }}>New session</button>}
@@ -85,8 +88,8 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
       <div class="overview">
         {!ready && <p class="note">{agent.phase === 'Failed' ? `This agent failed to start. ${agent.message ?? ''}` : `This agent is starting. ${agent.message ?? ''}`}</p>}
         {ready && !view && <p class="note">Reading its sessions…</p>}
-        {ready && view && !view.error && cards.length === 0 && <p class="note">{agent.computer ? 'No Claude session is open on this computer. Open one in Claude and it shows up here.' : `No sessions yet. Start one here, or ask Shalom to give ${agent.name} something to do.`}</p>}
-        {cards.map((c) => (
+        {ready && view && !view.error && cards.length === 0 && <p class="note">{agent.computer ? 'No Claude session was used on this computer lately.' : `No sessions yet. Start one here, or ask Shalom to give ${agent.name} something to do.`}</p>}
+        {cards.filter((c) => all || c.state !== 'asleep').map((c) => (
           <article key={c.name} class={`session-card${c.state === 'needs-you' ? ' needs' : ''}`}>
             <button class="session-open" onClick={() => onOpen({ ...ref, session: c.name })} aria-label={`Open ${c.name}`}>
               <span class="session-top">
@@ -96,7 +99,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
               <span class="session-sub">
                 {c.workspace && c.workspace !== HOME && <span class="in-folder" title={`Workspace ${c.workspace}`}><FolderIcon /> {c.workspace}</span>}
                 {c.title && c.title !== c.name && <span class="session-title">{c.title}</span>}
-                {c.started && <span>started {ago(c.started, Date.now())}</span>}
+                {c.started && <span>{c.state === 'asleep' ? 'last used' : 'started'} {ago(c.started, Date.now())}</span>}
                 {(c.model || c.context) && <span class="use" title={[c.model, useText(c.context)].filter(Boolean).join('\n')}><ModelUse model={c.model} context={c.context} /></span>}
               </span>
               <PaneNote note={c.note} progress={c.progress} />
