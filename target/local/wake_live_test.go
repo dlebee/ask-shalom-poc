@@ -38,6 +38,10 @@ func TestWakeForReal(t *testing.T) {
 		_ = json.Unmarshal(all[len(all)-1], &r)
 	}
 	cl := newClaude()
+	mode := os.Getenv("LOCAL_WAKE_MODE") // auto: it shouldn't ask about the files, only its own question
+	if mode == "" {
+		mode = "default"
+	}
 	file := transcript(cl.home, r.ID)
 	if r.ID == "" || file == "" {
 		t.Fatalf("no session: %.300s", out)
@@ -48,7 +52,7 @@ func TestWakeForReal(t *testing.T) {
 	if err := os.MkdirAll(at, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(map[string]any{"sessionId": "local_1", "cliSessionId": r.ID, "title": "Throwaway wake test", "cwd": dir, "model": "haiku"})
+	b, _ := json.Marshal(map[string]any{"sessionId": "local_1", "cliSessionId": r.ID, "title": "Throwaway wake test", "cwd": dir, "model": "haiku", "permissionMode": mode})
 	if err := os.WriteFile(filepath.Join(at, "local_1.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +110,7 @@ func TestWakeForReal(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "made.txt")); err != nil {
 		t.Error("approved, not done:", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "not.txt")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "not.txt")); err == nil && mode != "auto" {
 		t.Error("declined, but done")
 	}
 }

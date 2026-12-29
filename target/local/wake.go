@@ -40,6 +40,8 @@ type ask struct {
 // job is what Claude Code is started with. asks gets what is still open whenever that changes.
 type job struct {
 	id, dir, model, effort, text string
+	mode                         string   // how much it asks (--permission-mode)
+	folders                      []string // it may work in these too
 	asks                         func([]ask)
 }
 
@@ -52,8 +54,14 @@ func (c *claude) wake(r row, text string) error {
 	if c.turns[r.id].atWork() {
 		return fmt.Errorf("not sent: %s is still working on your last message", r.Name)
 	}
+	var rec record
+	for _, x := range c.records() {
+		if x.Claude == r.id {
+			rec = x
+		}
+	}
 	t := &turn{}
-	wait, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, asks: func(open []ask) {
+	wait, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, mode: rec.Mode, folders: rec.folders(), asks: func(open []ask) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		t.asks, c.at = open, time.Time{}
@@ -95,23 +103,43 @@ func (c *claude) answer(r row, yes bool, words string) error {
 	return a.reply(yes, words)
 }
 
-// startClaude runs it in a session of its own, writing to a file, so it finishes its work also when the app is
-// closed. It does what the owner's settings allow, and asks the user for anything else; with the app gone
-// nobody can answer, and Claude Code takes that for a no.
-func startClaude(j job) (wait func() error, err error) {
-	bin, err := cli.Find("claude")
-	if err != nil {
-		return nil, errors.New("Claude Code isn't installed on this computer")
-	}
+// args has it ask as much as it does in Claude Desktop, so also when the user picked auto mode there. Only
+// "never ask" isn't taken over: that becomes auto, where Claude still looks at what it is about to do. A session
+// Claude Desktop doesn't know goes by the user's own settings.
+func (j job) args() []string {
 	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--permission-mode", "default", "--permission-prompt-tool", "stdio"}
+		"--permission-prompt-tool", "stdio"}
+	mode := j.mode
+	switch mode {
+	case "bypassPermissions":
+		mode = "auto"
+	case "default":
+		mode = "manual"
+	}
+	if slices.Contains([]string{"auto", "acceptEdits", "plan", "manual", "dontAsk"}, mode) {
+		args = append(args, "--permission-mode", mode)
+	}
 	if j.model != "" {
 		args = append(args, "--model", j.model)
 	}
 	if j.effort != "" {
 		args = append(args, "--effort", j.effort)
 	}
-	cmd := exec.Command(bin, args...)
+	for _, d := range j.folders {
+		args = append(args, "--add-dir="+d)
+	}
+	return args
+}
+
+// startClaude runs it in a session of its own, writing to a file, so it finishes its work also when the app is
+// closed. It does what the session's mode and the owner's settings allow, and asks the user for anything else; with the app gone
+// nobody can answer, and Claude Code takes that for a no.
+func startClaude(j job) (wait func() error, err error) {
+	bin, err := cli.Find("claude")
+	if err != nil {
+		return nil, errors.New("Claude Code isn't installed on this computer")
+	}
+	cmd := exec.Command(bin, j.args()...)
 	cmd.Dir, cmd.SysProcAttr = j.dir, &syscall.SysProcAttr{Setsid: true}
 	for _, e := range os.Environ() { // the app may itself have been started from a Claude session
 		if !strings.HasPrefix(e, "CLAUDE") || strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") {

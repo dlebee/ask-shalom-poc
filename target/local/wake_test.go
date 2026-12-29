@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,8 @@ func TestWake(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := json.Marshal(map[string]any{"sessionId": "local_1", "cliSessionId": "abcd-1", "title": "Docs", "cwd": home, "model": "claude-x", "effort": "low"})
+	b, _ := json.Marshal(map[string]any{"sessionId": "local_1", "cliSessionId": "abcd-1", "title": "Docs", "cwd": home, "model": "claude-x", "effort": "low",
+		"permissionMode": "auto", "sessionPermissionUpdates": []any{map[string]any{"type": "addDirectories", "directories": []string{"/other"}}, map[string]any{"type": "addRules", "rules": []any{}}}})
 	if err := os.WriteFile(filepath.Join(dir, "local_1.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func TestWake(t *testing.T) {
 	if err := c.Send(t.Context(), "Docs", " go on "); err != nil {
 		t.Fatal(err)
 	}
-	if j := jobs[0]; len(jobs) != 1 || j.id != "abcd-1" || j.dir != home || j.model != "claude-x" || j.effort != "low" || j.text != "go on" {
+	if j := jobs[0]; len(jobs) != 1 || j.id != "abcd-1" || j.dir != home || j.model != "claude-x" || j.effort != "low" || j.text != "go on" || j.mode != "auto" || !slices.Equal(j.folders, []string{"/other"}) {
 		t.Fatalf("%+v", jobs)
 	}
 	is("running", "")
@@ -162,6 +164,19 @@ func TestHost(t *testing.T) {
 		h.hear([]byte(c.line))
 		if err := h.outcome(c.err); (err == nil) != (c.want == "") || err != nil && err.Error() != c.want {
 			t.Errorf("%s: %v", c.line, err)
+		}
+	}
+}
+
+func TestAsksAsMuchAsClaude(t *testing.T) {
+	for mode, want := range map[string]string{"auto": "auto", "acceptEdits": "acceptEdits", "plan": "plan", "default": "manual", "bypassPermissions": "auto", "": "", "new-one": ""} {
+		args := job{id: "x", mode: mode, folders: []string{"/other"}}.args()
+		got := ""
+		if i := slices.Index(args, "--permission-mode"); i >= 0 {
+			got = args[i+1]
+		}
+		if got != want || !slices.Contains(args, "--add-dir=/other") {
+			t.Errorf("%q: %q", mode, args)
 		}
 	}
 }

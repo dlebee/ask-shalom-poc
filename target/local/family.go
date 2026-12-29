@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -23,8 +24,13 @@ type record struct {
 	ActiveAt int64  `json:"lastActivityAt"` // ms
 	Model    string `json:"model"`
 	Effort   string `json:"effort"`
-	Fork     string `json:"forkedFromSessionId"`
-	Last     struct {
+	Mode     string `json:"permissionMode"`
+	Allowed  []struct {
+		Type string   `json:"type"`
+		Dirs []string `json:"directories"`
+	} `json:"sessionPermissionUpdates"` // what the user allowed in it so far
+	Fork string `json:"forkedFromSessionId"`
+	Last struct {
 		Category string `json:"status_category"`
 		Needs    string `json:"needs_action"`
 		Message  string `json:"summarizes_uuid"`
@@ -40,6 +46,21 @@ func (r record) from() string {
 		return r.Fork
 	}
 	return r.Spawned.From
+}
+
+// folders are the ones it may work in besides its own.
+func (r record) folders() (out []string) {
+	for _, u := range r.Allowed {
+		if u.Type != "addDirectories" {
+			continue
+		}
+		for _, d := range u.Dirs {
+			if filepath.IsAbs(d) && !slices.Contains(out, d) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }
 
 type kept struct {
