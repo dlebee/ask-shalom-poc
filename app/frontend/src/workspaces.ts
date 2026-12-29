@@ -32,6 +32,7 @@ export const recent = (agents: AgentView[]) => agents
 // needsYou: it asks something right now, or it stopped with something for you to do.
 export const shownState = (s: { state: string; waiting?: string }) => s.waiting ? 'needs-you' : s.state
 export const needsYou = (s: SessionView) => shownState(s) === 'needs-you'
+export const isBusy = (s: SessionView) => ['running', 'needs-you', 'failed'].includes(shownState(s))
 
 // A session's parent is the one it was forked from, if that is listed. Forks are shown under it, also when
 // they work in another folder.

@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, FolderIcon, Logo, SlidersIcon } from '../icons'
-import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
+import { type Group, HOME, byWorkspace, canStart, forksOf, isBusy, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
@@ -87,11 +87,18 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
   const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
   const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
   const [waiting, setWaiting] = useState(false) // only those that need you
+  const [busyOnly, setBusyOnly] = useState(() => localStorage.getItem('menu.active') === 'yes')
+  const turnBusy = () => { setBusyOnly(!busyOnly); localStorage.setItem('menu.active', busyOnly ? 'no' : 'yes') }
+  // What the switch leaves: at work, waiting for you or broken, the one you have open, and the parents of those.
+  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || isBusy(s) || same(selected, inAgent(a, s)) || forksOf(a, s).some((f) => stays(a, f))
+  const folders = (a: AgentView) => byWorkspace(a).map((g) => ({ ...g, sessions: g.sessions.filter((s) => stays(a, s)) })).filter((g) => !busyOnly || g.sessions.length > 0 || g.state)
+  const mixed = recent(agents).map((x) => ({ ...x, group: { ...x.group, sessions: x.group.sessions.filter((s) => stays(x.agent, s)) } })).filter((x) => x.group.sessions.length > 0)
   const targets = new Set(agents.map((a) => a.target))
   const need = agents.flatMap((a) => (a.sessions ?? []).filter(needsYou).map((s) => ({ a, s }))).sort((x, y) => y.s.active - x.s.active)
   const only = waiting && need.length > 0
   const place = (a: AgentView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })
-  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} />)
+  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} shows={(f) => stays(a, f)} />)
+  const many = (a: AgentView) => byWorkspace(a).length > 1 // else its folder needs no name
   const about = (g: Group) => g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`
   return (
     <nav class="sidebar" aria-label="Shalom and your agents">
@@ -106,17 +113,20 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
         </div>
         <button class="icon-btn" aria-label="New agent" title="New agent" onClick={onNewAgent}>+</button>
       </div>
+      {agents.length > 0 && <button class="busy-switch" role="switch" aria-checked={busyOnly} title="Hide the sessions that aren't doing anything" onClick={turnBusy}>
+        <span class="track" aria-hidden="true" />Active only
+      </button>}
       {need.length > 0 && <button class="waiting-row" aria-pressed={only} title={only ? 'Show all again' : 'Show only these'} onClick={() => setWaiting(!only)}>
         <span class="dot dot-needs-you" />{need.length} waiting for you
       </button>}
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
-      {!only && view === 'recent' && agents.length > 0 && !agents.some((a) => a.sessions?.length) && <div class="side-empty">No sessions yet.</div>}
+      {!only && view === 'recent' && agents.length > 0 && mixed.length === 0 && <div class="side-empty">{agents.some((a) => a.sessions?.length) ? 'Nothing is working or waiting right now.' : 'No sessions yet.'}</div>}
       {only ? need.map(({ a, s }) => (
         <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))}>
           <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span title={`On ${a.target}`}>{a.name}</span></span>
           {(s.waiting || s.ask) && <span class="waits-for">{s.waiting || s.ask}</span>}
         </button>
-      )) : view === 'recent' ? recent(agents).map(({ agent: a, group: g }) => (
+      )) : view === 'recent' ? mixed.map(({ agent: a, group: g }) => (
         <div key={`${a.target}/${a.namespace}/${a.name}/${g.name}`} class="sessions in-workspace recent" role="group" aria-label={`${g.name}, ${a.name}`}>
           <div class="workspace-row">
             <FolderIcon /><span class="session-name" title={about(g)}>{g.name}</span>
@@ -133,9 +143,9 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
               <span>{a.programLabel}{targets.size > 1 ? ` · ${a.target}` : ''}{a.phase !== 'Ready' ? ` · ${a.phase === 'Pending' ? 'starting…' : a.phase.toLowerCase()}` : ''}</span>
             </span>
           </button>
-          {byWorkspace(a).map((g, _, all) => (
-            <div key={g.name} class={`sessions${all.length > 1 ? ' in-workspace' : ''}`} role="group" aria-label={all.length > 1 ? `${a.name}, ${g.name}` : a.name}>
-              {all.length > 1 && (g.name !== HOME || g.sessions.length > 0) && (
+          {folders(a).map((g) => (
+            <div key={g.name} class={`sessions${many(a) ? ' in-workspace' : ''}`} role="group" aria-label={many(a) ? `${a.name}, ${g.name}` : a.name}>
+              {many(a) && (g.name !== HOME || g.sessions.length > 0) && (
                 <div class="workspace-row" title={about(g)}>
                   <FolderIcon /><span class="session-name">{g.name}</span>
                   {g.state ? <span class={g.state === 'failed' ? 'err' : 'muted'}>{g.state === 'failed' ? 'failed' : 'cloning…'}</span>
@@ -160,7 +170,7 @@ function Fold({ open, onTurn, children }: { open: boolean; onTurn: () => void; c
 }
 
 // A session, and its forks under it. Those asleep are folded away; the one you have open never is.
-function SessionRow({ agent: a, s, selected, onSelect }: { agent: AgentView; s: SessionView; selected: PaneRef | null; onSelect: (p: PaneRef) => void }) {
+function SessionRow({ agent: a, s, selected, onSelect, shows }: { agent: AgentView; s: SessionView; shows: (f: SessionView) => boolean; selected: PaneRef | null; onSelect: (p: PaneRef) => void }) {
   const [open, setOpen] = useState(false)
   const at = (x: SessionView) => inAgent(a, x)
   const row = (x: SessionView) => (
@@ -169,7 +179,7 @@ function SessionRow({ agent: a, s, selected, onSelect }: { agent: AgentView; s: 
       <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span>
     </button>
   )
-  const forks = forksOf(a, s)
+  const forks = forksOf(a, s).filter(shows)
   const asleep = forks.filter((x) => x.state === 'asleep' && !needsYou(x))
   return (
     <>
