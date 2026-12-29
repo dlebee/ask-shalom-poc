@@ -4,7 +4,8 @@ import { lazy, Suspense } from 'preact/compat'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
-import { Brand, CubeIcon, FolderIcon, Logo, SlidersIcon } from '../icons'
+import { Brand, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon } from '../icons'
+import { agentColor } from '../agentColor'
 import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { type OpenMenu, type SetDone, DoneButton, canBeDone, useArchive } from './Archive'
@@ -16,6 +17,7 @@ import { CallStrip, Composer, TalkButton, Voice } from './Composer'
 import { said } from './Pictures'
 import { Divider, Tiles, useSize } from './Divider'
 import { LatelySlider, useLately } from './Lately'
+import { letters, Peek, RAIL } from './Rail'
 import { FileList, FileViewer, Files, LivePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
 
@@ -65,7 +67,9 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
   const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
   const [startIn, setStartIn] = useState<{ workspace: string } | null>(null) // asked for in the menu, for the overview's form
-  const side = useSize('menu', 184) // px
+  const width = useSize('menu', 184) // px
+  const rail = width.size < 120 // too small for words: a picture for each session
+  const side = { ...width, size: rail ? RAIL : width.size, set: (n: number) => width.set(n < 120 ? RAIL : n) }
   const [roomy, setRoomy] = useState(false) // a file is open in it
   const talkOnly = useSize('beside', 440), talkAndFile = useSize('beside-file', Math.min(880, innerWidth * 0.58)) // px, next to the 3D view
   const talkSide = roomy ? talkAndFile : talkOnly
@@ -83,9 +87,9 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} setDone={setDone} onBack={bringBack} onNewAgent={onNewAgent}
+        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} setDone={setDone} onBack={bringBack} onNewAgent={onNewAgent}
           onSelect={(p) => { setStartIn(null); if (space && p?.session) setBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
-        <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
+        <Divider label="Menu width" of={side} step={rail ? 100 : 16} at={(x, row) => x - row.left} />
         {space ? (
           <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView info={info} byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} time={time} picked={beside} onOpen={setBeside} onMenu={openMenu} setDone={setDone} />
             {beside && <>
@@ -118,11 +122,12 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
 type Away = { a: AgentView; s: SessionView }
 
 // selected is null for Shalom, and undefined while the 3D view is there.
-function Sidebar({ view, show, lately, busyOnly, time, stays, agents, away, selected, inSpace, onSpace, onMenu, setDone, onBack, onSelect, onStartIn, onNewAgent }: {
-  view: string; show: (v: string) => void; lately: string; busyOnly: boolean; time: ReturnType<typeof useLately>; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; setDone: SetDone; onBack: (p: PaneRef, id: string, name: string) => void
+function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, agents, away, selected, inSpace, onSpace, onMenu, setDone, onBack, onSelect, onStartIn, onNewAgent }: {
+  rail: boolean; onWiden: () => void; view: string; show: (v: string) => void; lately: string; busyOnly: boolean; time: ReturnType<typeof useLately>; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; setDone: SetDone; onBack: (p: PaneRef, id: string, name: string) => void
   agents: AgentView[]; selected: PaneRef | null | undefined; onSelect: (p: PaneRef | null) => void
   onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void
 }) {
+  const [peek, setPeek] = useState('') // whose panel is there, in the small menu
   const [showAway, setShowAway] = useState(false)
   const [waiting, setWaiting] = useState(false) // only those that need you
   const folders = (a: AgentView) => byWorkspace(a).map((g) => ({ ...g, sessions: g.sessions.filter((s) => stays(a, s)) })).filter((g) => !busyOnly || g.sessions.length > 0 || g.state)
@@ -134,8 +139,14 @@ function Sidebar({ view, show, lately, busyOnly, time, stays, agents, away, sele
   const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow setDone={setDone} key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} onMenu={onMenu} shows={(f) => stays(a, f)} />)
   const many = (a: AgentView) => byWorkspace(a).length > 1 // else its folder needs no name
   const about = (g: Group) => g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`
-  return (
-    <nav class="sidebar" aria-label="Shalom and your agents">
+  const waitList = need.map(({ a, s }) => (
+    <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))} onContextMenu={(e) => onMenu(e, inAgent(a, s), s)}>
+      <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span class="of-agent" title={`On ${a.target}`}><Avatar of={a} small /><span>{a.name}</span></span></span>
+      {(s.waiting || s.ask) && <span class="waits-for">{s.waiting || askLine(s.ask ?? '')}</span>}
+    </button>
+  ))
+  const all = (
+    <>
       <button class="shalom-item" aria-current={selected === null} onClick={() => onSelect(null)}>
         <Logo size={28} label="" />
         <b>Shalom</b>
@@ -154,12 +165,7 @@ function Sidebar({ view, show, lately, busyOnly, time, stays, agents, away, sele
       </button>}
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
       {!only && view === 'recent' && agents.length > 0 && mixed.length === 0 && <div class="side-empty">{agents.some((a) => a.sessions?.length) ? `Nothing was used in ${lately}.` : 'No sessions yet.'}</div>}
-      {only ? need.map(({ a, s }) => (
-        <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))} onContextMenu={(e) => onMenu(e, inAgent(a, s), s)}>
-          <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span class="of-agent" title={`On ${a.target}`}><Avatar of={a} small /><span>{a.name}</span></span></span>
-          {(s.waiting || s.ask) && <span class="waits-for">{s.waiting || askLine(s.ask ?? '')}</span>}
-        </button>
-      )) : view === 'recent' ? mixed.map(({ agent: a, group: g }) => (
+      {only ? waitList : view === 'recent' ? mixed.map(({ agent: a, group: g }) => (
         <div key={`${a.target}/${a.namespace}/${a.name}/${g.name}`} class="sessions in-workspace recent" role="group" aria-label={`${g.name}, ${a.name}`}>
           <div class="workspace-row">
             <FolderIcon /><span class="session-name" title={about(g)}>{g.name}</span>
@@ -198,6 +204,45 @@ function Sidebar({ view, show, lately, busyOnly, time, stays, agents, away, sele
           <button class="btn btn-outline btn-sm" onClick={() => onBack(inAgent(a, s), '', s.name)}>Bring back</button>
         </div>
       ))}
+    </>
+  )
+  if (!rail) return <nav class="sidebar" aria-label="Shalom and your agents">{all}</nav>
+
+  const groups = view === 'recent' ? mixed : agents.flatMap((agent) => {
+    const with_ = folders(agent).filter((g) => g.sessions.length > 0)
+    return with_.length ? with_.map((group) => ({ agent, group })) : [{ agent, group: { name: HOME, state: '', message: '', sessions: [] } }]
+  })
+  const at = { open: peek, setOpen: setPeek }
+  // What is under a session shows on it too: a fork that needs you, or works.
+  const family = (a: AgentView, s: SessionView): SessionView[] => [s, ...forksOf(a, s).flatMap((f) => family(a, f))]
+  const states = ['needs-you', 'failed', 'running']
+  const stateOf = (a: AgentView, s: SessionView) => { const l = family(a, s).map(shownState); return states.find((x) => l.includes(x)) ?? shownState(s) }
+  return (
+    <nav class="sidebar rail" aria-label="Shalom and your agents" onScroll={() => setPeek('')}>
+      <button type="button" class="rail-btn" aria-label="Shalom" title="Shalom" aria-current={selected === null} onClick={() => onSelect(null)}><Logo size={28} label="" /></button>
+      <button type="button" class="rail-btn" aria-label="3D view" title="3D view" aria-pressed={inSpace} onClick={onSpace}><CubeIcon /></button>
+      <Peek {...at} id="all" label="The whole menu" icon={<MenuIcon />}>{all}</Peek>
+      {need.length > 0 && <Peek {...at} id="need" label={`${need.length} waiting for you`} icon={<span class="rail-count">{need.length}</span>}><b class="peek-title">Waiting for you</b>{waitList}</Peek>}
+      {groups.map(({ agent: a, group: g }) => {
+        const key = `${a.target}/${a.namespace}/${a.name}/${g.name}`
+        const panel = <>
+          <button class="agent-row" title={`See all of ${a.name}'s sessions`} aria-current={same(selected, place(a))} onClick={() => onSelect(place(a))}>
+            <Avatar of={a} /><span class="agent-name"><b>{a.name}</b><span>{g.name !== HOME ? `${g.name} · ` : ''}{a.target}</span></span>
+          </button>
+          {g.sessions.length ? <div class="sessions recent">{rows(a, g)}</div> : <div class="side-empty">No sessions here{busyOnly ? ` in ${lately}` : ''}.</div>}
+        </>
+        return (
+          <div key={key} class="rail-group" role="group" aria-label={`${a.name}, ${g.name}`}>
+            {g.sessions.length === 0 && <Peek {...at} id={key} label={a.name} current={same(selected, place(a))} onClick={() => onSelect(place(a))} icon={<Avatar of={a} />}>{panel}</Peek>}
+            {g.sessions.map((s) => (
+              <Peek key={s.name} {...at} id={`${key}/${s.name}`} label={`${s.name}, ${stateLabel[stateOf(a, s)] ?? s.state}`} current={family(a, s).some((x) => same(selected, inAgent(a, x)))}
+                onClick={() => onSelect(inAgent(a, s))} onMenu={(e) => { setPeek(''); onMenu(e, inAgent(a, s), s) }}
+                icon={<span class={`rail-session${s.state === 'asleep' ? ' asleep' : ''}`} style={{ background: agentColor(a) }}>{letters(s.name)}<span class={`dot dot-${stateOf(a, s)}`} /></span>}>{panel}</Peek>
+            ))}
+          </div>
+        )
+      })}
+      <button type="button" class="rail-btn rail-wide" aria-label="Make the menu wide" title="Make the menu wide" onClick={onWiden}>»</button>
     </nav>
   )
 }

@@ -4,7 +4,7 @@ import { createContext } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { AppInfo, PaneRef, Transcript, VoiceSetup, VoiceState } from '../api'
-import { MicIcon, MicOffIcon, PhoneIcon, StopIcon } from '../icons'
+import { MicIcon, MicOffIcon, PhoneIcon, SendIcon, StopIcon } from '../icons'
 import { openSound } from '../livecall'
 import { errText, took } from './common'
 import { Chosen, picturesIn, readPicture, withPictures } from './Pictures'
@@ -100,6 +100,34 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
     try { for (const f of files) { const p = await readPicture(f); setPics((l) => [...l, p].slice(-6)) } } catch (e) { setError(errText(e)) }
   }
 
+  // Pictures can be dropped on the whole conversation, not only on the box.
+  const root = useRef<HTMLDivElement>(null)
+  const drop = useRef(add)
+  drop.current = add
+  useEffect(() => {
+    const area = root.current!.closest<HTMLElement>('.middle') ?? root.current!
+    let t = 0
+    const off = () => { clearTimeout(t); area.classList.remove('dropping') }
+    const over = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      area.classList.add('dropping')
+      clearTimeout(t)
+      t = window.setTimeout(off, 500) // it says nothing when the pointer leaves the window
+    }
+    const dropped = (e: DragEvent) => {
+      off()
+      if (!e.dataTransfer?.files.length) return
+      e.preventDefault()
+      const l = picturesIn(e.dataTransfer)
+      if (l.length) void drop.current(l).then(() => box.current?.focus())
+      else setError('Only pictures can be dropped here.')
+    }
+    area.addEventListener('dragover', over)
+    area.addEventListener('drop', dropped)
+    return () => { off(); area.removeEventListener('dragover', over); area.removeEventListener('drop', dropped) }
+  }, [])
+
   const submit = async () => {
     if (dictating || saving || !text.trim() && !pics.length) return
     setError('')
@@ -113,16 +141,16 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
     setSaving(false)
   }
 
+  const ready = !noCall && !dictating && !ending && (!!text.trim() || pics.length > 0) // with noCall the card around it has the button
+
   return (
-    <div class="compose">
+    <div class="compose" ref={root}>
       {dictating && <NotYou dropped={dropped} />}
       {!voice.mode && voice.note && <p class="voice-error" role="alert">{voice.note}</p>}
       {error && <p class="voice-error" role="alert">{error} <button type="button" class="icon-btn" aria-label="Dismiss" onClick={() => setError('')}>×</button></p>}
       {saving && <span class="muted small">Sending the picture…</span>}
       <Chosen all={pics} onRemove={(id) => setPics((l) => l.filter((p) => p.id !== id))} />
-      <form class="composer" onSubmit={(e) => { e.preventDefault(); void submit() }}
-        onDragOver={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }}
-        onDrop={(e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); const l = picturesIn(e.dataTransfer); if (l.length) void add(l); else setError('Only pictures can be dropped here.') }}>
+      <form class="composer" onSubmit={(e) => { e.preventDefault(); void submit() }}>
         <textarea ref={box} rows={1} class={`input${dictating ? ' hearing' : ''}`} aria-label={`Message ${who}`} value={shown} readOnly={dictating || saving}
           onPaste={(e) => { const l = picturesIn(e.clipboardData); if (l.length && !e.clipboardData?.getData('text/plain')) { e.preventDefault(); void add(l) } }}
           placeholder={dictating ? 'Listening… just stop talking when you are done' : placeholder} autoComplete="off"
@@ -132,11 +160,12 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
           <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={engine === 'gpt-live' ? `Call ${who} with GPT Live` : `Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
         )}
         {!onCall && (
-          <button type="button" class={`mic${dictating ? ' held' : ''}`} disabled={!pushToTalk || ending} onClick={toggle}
+          <button type="button" class={`mic${dictating ? ' held' : ready ? ' quiet' : ''}`} disabled={!pushToTalk || ending} onClick={toggle}
             aria-label={dictating ? 'Stop listening' : 'Speak your message'} title={!pushToTalk ? 'Click to talk is off in Settings › Voice' : dictating ? 'Click to stop' : 'Click to talk'}>
             {dictating ? <StopIcon /> : <MicIcon />}
           </button>
         )}
+        {ready && <button type="submit" class="send-btn" disabled={saving} title="Send (Enter)"><SendIcon />Send</button>}
       </form>
       {setup && <VoiceSetupDialog setup={setup} onClose={() => setSetup(null)} />}
     </div>
