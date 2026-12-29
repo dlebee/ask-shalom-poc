@@ -28,11 +28,30 @@ type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onCha
 const same = (a?: PaneRef | null, b?: PaneRef | null) =>
   !!a && !!b && a.target === b.target && a.namespace === b.namespace && a.agent === b.agent && a.session === b.session
 
+// What was open, for the next start.
+type Last = { space: boolean; selected: PaneRef | null; beside: PaneRef | null }
+const lastView = (): Last => {
+  const none = { space: false, selected: null, beside: null }
+  try { return { ...none, ...JSON.parse(localStorage.getItem('last.view') ?? '{}') } } catch { return none }
+}
+
 export function MainScreen({ info, agents: everything, onSettings, onChanged, onNewAgent }: Props) {
-  const [selected, select] = useState<PaneRef | null>(null) // null = Shalom; no session = the agent's overview
-  const [space, setSpace] = useState(false) // the 3D view, in place of that
-  const [beside, setBeside] = useState<PaneRef | null>(null) // the session open next to the 3D view
+  const [last] = useState(lastView)
+  const [selected, select] = useState<PaneRef | null>(last.selected) // null = Shalom; no session = the agent's overview
+  const [space, setSpace] = useState(last.space) // the 3D view, in place of that
+  const [beside, setBeside] = useState<PaneRef | null>(last.beside) // the session open next to the 3D view
   const setSelected = (p: PaneRef | null) => { setSpace(false); select(p) }
+  useEffect(() => localStorage.setItem('last.view', JSON.stringify({ space, selected, beside })), [space, selected, beside])
+  // After a start the agents come one by one. What was open waits for its own, and goes if that never comes.
+  const [early, setEarly] = useState(true)
+  const found = (p: PaneRef | null) => !!p && everything.some((a) => a.target === p.target && a.namespace === p.namespace && a.name === p.agent && (!p.session || a.sessions?.some((s) => s.name === p.session && !s.archived)))
+  const comes = (p: PaneRef | null) => early && (same(p, last.selected) || same(p, last.beside)) && !found(p)
+  useEffect(() => { const t = setTimeout(() => setEarly(false), 15_000); return () => clearTimeout(t) }, [])
+  useEffect(() => {
+    if (early) return
+    if (same(selected, last.selected) && !found(selected)) select(null)
+    if (same(beside, last.beside) && !found(beside)) setBeside(null)
+  }, [early])
   // Archived sessions are nowhere but in their own list in the menu.
   const agents = everything.map((a) => ({ ...a, sessions: (a.sessions ?? []).filter((s) => !s.archived) }))
   const away = everything.flatMap((a) => (a.sessions ?? []).filter((s) => s.archived).map((s) => ({ a, s })))
@@ -92,7 +111,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
         <Divider label="Menu width" of={side} step={rail ? 100 : 16} at={(x, row) => x - row.left} />
         {space ? (
           <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView info={info} byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} time={time} picked={beside} onOpen={setBeside} onMenu={openMenu} setDone={setDone} />
-            {beside && <>
+            {beside && !comes(beside) && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
               <aside class="beside" style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
                 <Direct setDone={setDone} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
@@ -100,6 +119,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
               </aside>
             </>}
           </Suspense>
+        ) : comes(selected) ? (
+          <section class="middle"><p class="note">Opening {selected!.session || selected!.agent}…</p></section>
         ) : open ? (
           <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} info={info} agent={open} startIn={startIn} onOpen={setSelected} />
         ) : selected && !selected.session ? (

@@ -133,9 +133,10 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   useEffect(() => { if (near) space.current?.lean(near); else space.current?.leave() }, [near])
 
   // Another grouping is another floor; the session picked in the menu is gone to.
-  useEffect(() => { space.current?.reset() }, [byFolder])
+  const grouped = useRef(byFolder)
+  useEffect(() => { if (grouped.current !== byFolder) space.current?.reset(); grouped.current = byFolder }, [byFolder])
   const at = picked ? `${picked.target}/${picked.namespace}/${picked.agent}/${picked.session}` : ''
-  const clicked = useRef('') // here, so it is in sight already
+  const clicked = useRef(Space.kept() ? at : '') // here, or open since the last time: it is in sight already
   useEffect(() => {
     if (at && clicked.current !== at) { const t = setTimeout(() => space.current?.visit(at), 250); return () => clearTimeout(t) } // the side bar takes its room first
     clicked.current = ''

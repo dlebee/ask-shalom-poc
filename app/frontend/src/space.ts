@@ -257,6 +257,8 @@ function bend(o: THREE.Mesh, r: number) {
 type Disc = { o: THREE.Object3D; r: number }
 const ROOM = 1.6 // a robot's circle
 
+type View = { at: number[]; from: number[] }
+
 export class Space {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
@@ -268,6 +270,7 @@ export class Space {
   private had = ''
   private frame = 0
   private last = 0
+  private checked = 0
   private moved = false // by the user: then the view isn't changed any more
   private readonly host: HTMLElement
   private readonly place: (spots: Spot[]) => void
@@ -298,7 +301,7 @@ export class Space {
     this.look.zoomToCursor = true
     this.look.minDistance = 5
     this.look.maxDistance = 90
-    this.look.addEventListener('start', () => { this.moved = true; this.goal = null; this.before = null })
+    this.look.addEventListener('start', () => { this.back = null; this.moved = true; this.goal = null; this.before = null })
     this.sizes = new ResizeObserver(() => this.resize())
     this.sizes.observe(host)
     this.resize()
@@ -347,6 +350,13 @@ export class Space {
     this.arch()
     for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.5, 0)))
     this.bounds.setFromObject(this.world)
+    if (this.back && this.bots.size) { // as you left it, once those are there that you looked at
+      this.camera.position.fromArray(this.back.from)
+      this.look.target.fromArray(this.back.at)
+      this.look.update()
+      this.camera.updateMatrixWorld()
+      this.moved = true
+    }
     if (!this.moved || !same && !this.inSight()) this.frameAll() // where you went stays
     this.draw(performance.now() / 1000)
   }
@@ -514,11 +524,25 @@ export class Space {
     localStorage.setItem('space.round', round ? 'yes' : 'no')
     const areas = JSON.parse(this.had || '[]') as Area[]
     this.had = ''
+    this.back = null
     this.moved = false
     this.show(areas)
   }
 
   private goal: { at: THREE.Vector3; far: number } | null = null // it is on its way there
+
+  // Where you look from is kept for the next time. After a start the robots come bit by bit: until then it isn't kept anew.
+  static kept(): View | null { try { return JSON.parse(localStorage.getItem('space.look') ?? 'null') } catch { return null } }
+  private back = Space.kept()
+  private wrote = ''
+  private readonly born = performance.now()
+  private keep() {
+    if (this.back) { if (performance.now() - this.born < 15_000) return; this.back = null }
+    if (this.goal || this.before || !this.bots.size) return // on its way, or at a robot for a moment
+    const round = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 100) / 100)
+    const now = JSON.stringify(this.moved ? { at: round(this.look.target), from: round(this.camera.position) } : null)
+    if (now !== this.wrote) localStorage.setItem('space.look', this.wrote = now)
+  }
 
   private inSight() {
     const v = new THREE.Vector3()
@@ -526,6 +550,7 @@ export class Space {
   }
 
   private go(at: THREE.Vector3, far: number) {
+    this.back = null
     this.moved = true
     this.goal = { at: at.clone().setY(0), far: Math.min(this.look.maxDistance, Math.max(this.look.minDistance, far)) }
   }
@@ -570,6 +595,7 @@ export class Space {
     const from = this.goal ?? { at: this.look.target, far: this.look.getDistance() }, a = this.look.getAzimuthalAngle()
     const by = new THREE.Vector3(x, 0, z).multiplyScalar(from.far).applyAxisAngle(new THREE.Vector3(0, 1, 0), a)
     if (turn) {
+      this.back = null
       this.moved = true
       const off = this.camera.position.clone().sub(this.look.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn)
       this.camera.position.copy(this.look.target).add(off)
@@ -601,6 +627,7 @@ export class Space {
 
   // reset shows everything again.
   reset() {
+    this.back = null
     this.moved = false
     this.before = null
     this.frameAll()
@@ -661,6 +688,7 @@ export class Space {
     this.follow()
     this.look.update()
     this.draw(now / 1000)
+    if (now - this.checked > 500) { this.checked = now; this.keep() }
   }
 
   private draw(t: number) {
