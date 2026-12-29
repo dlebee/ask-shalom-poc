@@ -26,6 +26,7 @@ const same = (a?: PaneRef | null, b?: PaneRef | null) =>
 export function MainScreen({ info, agents: everything, onSettings, onChanged, onNewAgent }: Props) {
   const [selected, select] = useState<PaneRef | null>(null) // null = Shalom; no session = the agent's overview
   const [space, setSpace] = useState(false) // the 3D view, in place of that
+  const [beside, setBeside] = useState<PaneRef | null>(null) // the session open next to the 3D view
   const setSelected = (p: PaneRef | null) => { setSpace(false); select(p) }
   // Archived sessions are nowhere but in their own list in the menu.
   const agents = everything.map((a) => ({ ...a, sessions: (a.sessions ?? []).filter((s) => !s.archived) }))
@@ -36,8 +37,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   const turnBusy = () => { setBusyOnly(!busyOnly); localStorage.setItem('menu.active', busyOnly ? 'no' : 'yes') }
   // What the switch leaves, in the menu and in 3D: at work or used in the last hours, the one you have open, and the
   // parents of those. What waits for you since longer is in its own list.
-  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || Date.now() - s.active < hours * 3600_000 || (!space && same(selected, inAgent(a, s))) || forksOf(a, s).some((f) => stays(a, f))
-  const { openMenu, bringBack, ui } = useArchive(agents, setSelected, (p) => { if (same(p, selected)) select(null) })
+  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || Date.now() - s.active < hours * 3600_000 || same(space ? beside : selected, inAgent(a, s)) || forksOf(a, s).some((f) => stays(a, f))
+  const { openMenu, bringBack, ui } = useArchive(agents, (p) => (space ? setBeside(p) : setSelected(p)), (p) => { if (same(p, selected)) select(null); if (same(p, beside)) setBeside(null) })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
   const [file, setFile] = useState<FileAt | null>(null) // the one open in the pane next to Shalom
@@ -62,6 +63,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
 
   const [startIn, setStartIn] = useState<{ workspace: string } | null>(null) // asked for in the menu, for the overview's form
   const side = useSize('menu', 184, 120, 420) // px
+  const [roomy, setRoomy] = useState(false) // a file is open in it
+  const talkSide = useSize('beside', 440, 320, 820) // px, next to the 3D view
   const half = useSize('shalom', 50, 25, 75) // Shalom's share of the rest, in %
 
   const open = selected && !selected.session
@@ -76,11 +79,19 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar lately={lately} busyOnly={busyOnly} turnBusy={turnBusy} stays={stays} agents={agents} away={away} selected={space ? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
-          onSelect={(p) => { setStartIn(null); setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
+        <Sidebar lately={lately} busyOnly={busyOnly} turnBusy={turnBusy} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
+          onSelect={(p) => { setStartIn(null); if (space && p?.session) setBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
         {space ? (
-          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} filter={busyOnly ? lately : ''} onOpen={setSelected} onMenu={openMenu} /></Suspense>
+          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} filter={busyOnly ? lately : ''} picked={beside} onOpen={setBeside} onMenu={openMenu} />
+            {beside && <>
+              <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
+              <aside class={`beside${roomy ? ' roomy' : ''}`} style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
+                <Direct key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
+                  onAgent={() => setSelected({ ...beside, session: '' })} onFull={() => setSelected(beside)} onClose={() => setBeside(null)} onRight={setRoomy} />
+              </aside>
+            </>}
+          </Suspense>
         ) : open ? (
           <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} info={info} agent={open} startIn={startIn} onOpen={setSelected} />
         ) : selected && !selected.session ? (
@@ -469,7 +480,8 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
   return <Term out={usePane(pane, 60)} empty="Connecting…" />
 }
 
-function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
+// With onClose it stands beside something else, and onFull gives it the whole window.
+function Direct({ info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
   const [done, setDone] = useState('') // marked here, not in the list yet
   const waits = agent?.sessions?.find((s) => s.name === pane.session)?.waiting
   const own = !!agent && isComputer(agent) // its chat and files: the rest is in the program on that computer
@@ -498,11 +510,23 @@ function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane
     setError('')
     try { await Backend.AnswerSession(pane, approve) } catch (err) { setError(errText(err)) }
   }
+  // A file, or the page the agent shows, stands to the right of the conversation. Without the room for both it is in its place.
+  const right = file ? <FileViewer key={file} beside pane={pane} path={file} onClose={() => setFile('')} />
+    : view === 'page' ? <LivePage key={page!.path} pane={pane} page={page!} onClose={() => setChoice('chat')} /> : null
+  const share = useSize('viewer', 55, 25, 75) // of the width, in %
+  const body = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(true)
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) => setWide(e.contentRect.width >= 620))
+    o.observe(body.current!)
+    return () => o.disconnect()
+  }, [])
+  useEffect(() => { onRight?.(!!right) }, [!right])
   return (
     <section class="middle" aria-label={`${pane.agent} · ${pane.session}`}>
       <div class="agent-head">
         <div class="middle-head">
-          <button class="back-btn" title={`All of ${pane.agent}'s sessions`} aria-label={`All of ${pane.agent}'s sessions`} onClick={onAgent}>←</button>
+          {!onClose && <button class="back-btn" title={`All of ${pane.agent}'s sessions`} aria-label={`All of ${pane.agent}'s sessions`} onClick={onAgent}>←</button>}
           <h1 title="Straight to this session, without Shalom"><Avatar of={agentOf(pane)} small /> {pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
         </div>
         <div class="head-tools">
@@ -513,23 +537,29 @@ function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane
           {(!own || made.length > 0) && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
           {!own && <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>}
         </div>}
+        {onFull && <button class="btn btn-outline btn-sm" title="Leave the 3D view for this session" onClick={onFull}>Full view</button>}
+        {onClose && <button class="icon-btn" aria-label="Close the conversation" title="Close" onClick={onClose}>×</button>}
         </div>
       </div>
       {agent && <SignInCard agent={agent} />}
+      <Files.Provider value={{ files: talk?.files ?? [], open: setFile }}>
+      <div class="split" ref={body}>
+        {(!right || wide) && <div class="split-talk">
       {waits && waits !== done && sent.length === 0 && <div class="waits-line">
         <span class="dot dot-needs-you" />
         <span>It stopped here, waiting for you: <q>{waits}</q></span>
         <button class="btn btn-outline btn-sm" title="Take it off the list. The session isn't told" onClick={() => { setDone(waits); Backend.Handled(pane).catch((e) => { setDone(''); setError(errText(e)) }) }}>Done</button>
       </div>}
-      <Files.Provider value={{ files: talk?.files ?? [], open: setFile }}>
-      {view === 'term' ? <DirectTerm pane={pane} />
-        : file ? <FileViewer key={file} pane={pane} path={file} onClose={() => setFile('')} />
-        : view === 'page' ? <LivePage key={page!.path} pane={pane} page={page!} />
-        : view === 'files' ? <FileList files={made} />
-        : <SessionChat talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />}
+          {view === 'term' ? <DirectTerm pane={pane} />
+            : view === 'files' ? <FileList files={made} />
+            : <SessionChat talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />}
+          {error && <p class="form-error" role="alert">{error}</p>}
+          <Composer info={info} to={pane} placeholder={`Message ${pane.agent} · ${pane.session}`} text={text} setText={setText} onSend={send} />
+        </div>}
+        {right && wide && <Divider label="File width" of={share} step={-3} at={(x, row) => ((row.right - x) / row.width) * 100} />}
+        {right && <div class="split-file" style={wide ? { flex: `0 0 ${share.size}%` } : undefined}>{right}</div>}
+      </div>
       </Files.Provider>
-      {error && <p class="form-error" role="alert">{error}</p>}
-      <Composer info={info} to={pane} placeholder={`Message ${pane.agent} · ${pane.session}`} text={text} setText={setText} onSend={send} />
     </section>
   )
 }

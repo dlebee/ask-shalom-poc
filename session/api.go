@@ -49,7 +49,9 @@ type Session struct {
 	// Workspace is the Name of the workspace it works in; "" is DefaultWorkspace.
 	Workspace string `json:"workspace,omitempty"`
 	// Parent is the Name of the session it was forked or started from, when that one is listed too.
-	Parent  string    `json:"parent,omitempty"`
+	Parent string `json:"parent,omitempty"`
+	// From is the one it was directly forked from, when that is itself a fork: Parent is then the first of them all.
+	From    string    `json:"from,omitempty"`
 	State   string    `json:"state"` // api/v1 SessionState values
 	Title   string    `json:"title,omitempty"`
 	Started time.Time `json:"started"`

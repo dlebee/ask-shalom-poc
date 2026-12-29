@@ -27,6 +27,7 @@ const plainCode = (s: string) => { const c = /^`+(.+?)`+$/.exec(s); return c ? <
 
 function inline(s: string): ComponentChildren[] {
   const out: ComponentChildren[] = []
+  s = s.replace(/!(?=\[[^\]\n]*\]\()/g, '').replace(/\[([^\]\n]+)\]\(#[^)\s]*\)/g, '$1') // a picture is a link to it, a place in the text just its words
   while (s) {
     const m = inlineRE.exec(s)
     if (!m) { out.push(s); break }
@@ -45,56 +46,111 @@ function inline(s: string): ComponentChildren[] {
 
 const lines = (ls: string[]) => ls.flatMap((l, i) => (i ? [<br />, ...inline(l)] : inline(l)))
 
-const itemRE = /^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/
+const itemRE = /^(\s*)([-*•+]|\d+[.)])(\s+)(.*)$/
+const ruleRE = /^\s*([-*_])(\s*\1){2,}\s*$/
+const indent = (l: string) => l.length - l.trimStart().length
 
-export function Markdown({ text }: { text: string }) {
-  const src = text.split('\n')
+// The cells of a table's row; a | in code or after a \ is part of the text.
+function cells(l: string): string[] {
+  const out = ['']
+  let code = false
+  const t = l.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '\\' && t[i + 1] === '|') { out[out.length - 1] += '|'; i++; continue }
+    if (t[i] === '`') code = !code
+    if (t[i] === '|' && !code) out.push('')
+    else out[out.length - 1] += t[i]
+  }
+  return out.map((c) => c.trim())
+}
+
+// An item: its own words, with a box when it is a task, then whatever else is in it.
+function item(body: string[]): ComponentChildren[] {
+  let n = 1
+  while (n < body.length && body[n].trim() && !itemRE.test(body[n]) && !/^\s*(`{3,}|~{3,}|\||>)/.test(body[n])) n++
+  const task = /^\[([ xX])\]\s+(.*)$/.exec(body[0])
+  const own = lines([task ? task[2] : body[0], ...body.slice(1, n).map((l) => l.trim())])
+  return [...(task ? [<input type="checkbox" disabled checked={task[1] !== ' '} aria-label={task[1] !== ' ' ? 'Done' : 'Not done'} />, ' '] : []), ...own, ...blocks(body.slice(n))]
+}
+
+function blocks(src: string[]): ComponentChildren[] {
   const out: ComponentChildren[] = []
   let i = 0
+  const title = (level: number, text: string) => { const H = `h${Math.min(6, level + 1)}` as 'h2'; out.push(<H class={`t${level}`}>{inline(text)}</H>) } // the window has its own h1
   while (i < src.length) {
     const l = src[i]
     if (!l.trim()) { i++; continue }
     const fence = /^\s*(`{3,}|~{3,})/.exec(l)
     if (fence) {
-      const body: string[] = []
-      for (i++; i < src.length && !src[i].trim().startsWith(fence[1]); i++) body.push(src[i])
+      const body: string[] = [], off = indent(l)
+      for (i++; i < src.length && !src[i].trim().startsWith(fence[1]); i++) body.push(src[i].slice(Math.min(off, indent(src[i]))))
       i++
       out.push(<pre><code>{body.join('\n')}</code></pre>)
       continue
     }
-    const h = /^#{1,6}\s+(.*)$/.exec(l)
-    if (h) { out.push(<h3>{inline(h[1])}</h3>); i++; continue }
-    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { i++; continue }
-    if (/^\s*\|.*\|\s*$/.test(l)) { // a table: keep its columns lined up as typed
+    const h = /^(#{1,6})\s+(.*?)(\s+#+)?\s*$/.exec(l)
+    if (h) { title(h[1].length, h[2]); i++; continue }
+    if (ruleRE.test(l)) { out.push(<hr />); i++; continue }
+    if (/^\s*\|.*\|\s*$/.test(l)) {
       const body: string[] = []
       for (; i < src.length && /^\s*\|/.test(src[i]); i++) body.push(src[i])
-      out.push(<pre><code>{body.join('\n')}</code></pre>)
+      const marks = body.length > 1 ? cells(body[1]) : []
+      if (marks.length && marks.every((c) => /^:?-+:?$/.test(c))) {
+        const side = marks.map((c) => (c.endsWith(':') ? (c.startsWith(':') ? 'center' : 'right') : undefined))
+        const row = (r: string, T: 'th' | 'td') => { const cs = cells(r); return <tr>{marks.map((_, k) => <T style={{ textAlign: side[k] }}>{inline(cs[k] ?? '')}</T>)}</tr> }
+        out.push(<div class="md-table"><table><thead>{row(body[0], 'th')}</thead><tbody>{body.slice(2).map((r) => row(r, 'td'))}</tbody></table></div>)
+      } else out.push(<pre><code>{body.join('\n')}</code></pre>) // drawn with lines: as typed
       continue
     }
     if (l.startsWith('>')) {
       const body: string[] = []
       for (; i < src.length && src[i].startsWith('>'); i++) body.push(src[i].replace(/^>\s?/, ''))
-      out.push(<blockquote>{lines(body)}</blockquote>)
+      out.push(<blockquote>{blocks(body)}</blockquote>)
       continue
     }
-    const it = itemRE.exec(l)
-    if (it) {
-      const ordered = it[2] !== undefined
+    const first = itemRE.exec(l)
+    if (first) {
+      const ordered = /\d/.test(first[2]), at = first[1].length
       const items: string[][] = []
+      let inner = 0
       for (; i < src.length; i++) {
         const m = itemRE.exec(src[i])
-        if (m && (m[2] !== undefined) === ordered) items.push([m[3]])
-        else if (src[i].trim() && /^\s/.test(src[i]) && !m) items[items.length - 1].push(src[i].trim())
-        else if (m && /^\s/.test(src[i])) items[items.length - 1].push(`${m[2] ? `${m[2]}.` : '•'} ${m[3]}`)
+        if (m && m[1].length < at + 2 && !ruleRE.test(src[i])) {
+          if (/\d/.test(m[2]) !== ordered || m[1].length < at) break
+          inner = m[1].length + m[2].length + Math.min(m[3].length, 4)
+          items.push([m[4]])
+        } else if (!src[i].trim()) {
+          // It goes on after an empty line when what follows is another item, or further in.
+          const next = src.slice(i).find((x) => x.trim())
+          if (!next || (indent(next) < at + 2 && !itemRE.test(next))) break
+          items[items.length - 1].push('')
+        } else if (indent(src[i]) > at) items[items.length - 1].push(src[i].slice(Math.min(inner, indent(src[i]))))
         else break
       }
-      const lis = items.map((x, k) => <li key={k}>{lines(x)}</li>)
-      out.push(ordered ? <ol start={Number(it[2])}>{lis}</ol> : <ul>{lis}</ul>)
+      const lis = items.map((x, k) => <li key={k} class={/^\[[ xX]\]\s/.test(x[0]) ? 'task' : undefined}>{item(x)}</li>)
+      out.push(ordered ? <ol start={Number.parseInt(first[2])}>{lis}</ol> : <ul>{lis}</ul>)
       continue
     }
     const body: string[] = [l]
-    for (i++; i < src.length && src[i].trim() && !/^(#{1,6}\s|>|\s*(```|~~~|\|))/.test(src[i]) && !itemRE.test(src[i]); i++) body.push(src[i])
+    for (i++; i < src.length && src[i].trim() && !/^(#{1,6}\s|>|\s*(```|~~~|\|))/.test(src[i]) && !itemRE.test(src[i]) && !/^\s*(=+|-{2,})\s*$/.test(src[i]); i++) body.push(src[i])
+    const under = /^\s*(=+|-{2,})\s*$/.exec(src[i] ?? '') // a title with a line under it
+    if (under && body.length === 1) { title(under[1][0] === '=' ? 1 : 2, l.trim()); i++; continue }
     out.push(<p>{lines(body)}</p>)
   }
-  return <div class="md">{out}</div>
+  return out
+}
+
+export function Markdown({ text }: { text: string }) {
+  return <div class="md">{blocks(text.split('\n'))}</div>
+}
+
+// A Markdown file, laid out as a page. What stands before the text (front matter) is shown apart, comments aren't.
+export function Doc({ text }: { text: string }) {
+  const [, about, rest] = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(text) ?? [, '', text]
+  return (
+    <div class="doc-page selectable">
+      {about && <pre class="doc-about">{about}</pre>}
+      <Markdown text={rest!.replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '')} />
+    </div>
+  )
 }

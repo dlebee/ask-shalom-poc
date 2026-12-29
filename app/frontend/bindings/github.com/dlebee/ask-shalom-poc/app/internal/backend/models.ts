@@ -334,6 +334,11 @@ export interface SessionView {
      * Parent is the session it was forked or started from.
      */
     "parent"?: string;
+
+    /**
+     * when that is a fork itself: the closest one; Parent is the first
+     */
+    "from"?: string;
     "state": string;
     "title"?: string;
 

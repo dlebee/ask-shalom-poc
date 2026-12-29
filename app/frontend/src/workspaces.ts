@@ -39,6 +39,12 @@ const parentOf = (a: AgentView, s: SessionView) => s.parent ? a.sessions?.find((
 export const forksOf = (a: AgentView, s: SessionView) => (a.sessions ?? []).filter((x) => parentOf(a, x) === s)
   .sort((x, y) => order(used(x), used(y), x.name, y.name))
 
+// madeFrom are those forked directly from a session, where forksOf has the whole family under its first.
+export const madeFrom = (a: AgentView, s: SessionView) => {
+  const from = (x: SessionView) => (x.from && a.sessions?.find((y) => y.name === x.from && y !== x)) || parentOf(a, x)
+  return (a.sessions ?? []).filter((x) => from(x) === s)
+}
+
 // workspaceOf is what to call a session's workspace: nothing for home.
 export const workspaceOf = (agents: AgentView[], p: { target: string; namespace: string; agent: string; session: string }) => {
   const a = agents.find((x) => x.target === p.target && x.namespace === p.namespace && x.name === p.agent)

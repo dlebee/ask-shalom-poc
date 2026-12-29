@@ -102,8 +102,8 @@ func Find(msgs []session.Message) []File {
 					}
 					p := l[x[2]:x[3]]
 					k := Kind(p)
-					// Pages, pictures and PDFs are made to be looked at, however they were made.
-					add(p, (k == "page" || k == "pdf" || k == "image") && strings.Contains(p, "/"))
+					// Pages, also in Markdown, pictures and PDFs are made to be looked at, however they were made.
+					add(p, (k == "page" || strings.EqualFold(path.Ext(p), ".md") || k == "pdf" || k == "image") && strings.Contains(p, "/"))
 					l = l[x[3]:]
 				}
 			}

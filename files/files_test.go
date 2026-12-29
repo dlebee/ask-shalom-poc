@@ -17,7 +17,7 @@ func TestFind(t *testing.T) {
 		{Role: "agent", Text: "The page is at [`/home/agent/work/c3-review.html`](/home/agent/work/c3-review.html). A chart: `out/chart.png`, notes in `out/notes.md`."},
 	})
 	want := []File{
-		{"out/notes.md", "notes.md", "doc", false},
+		{"out/notes.md", "notes.md", "doc", true},
 		{"out/chart.png", "chart.png", "image", true},
 		{"/home/agent/work/c3-review.html", "c3-review.html", "page", true},
 		{"src/main.go", "main.go", "code", true},

@@ -89,6 +89,7 @@ type SessionView struct {
 	Workspace string `json:"workspace,omitempty"`
 	// Parent is the session it was forked or started from.
 	Parent   string `json:"parent,omitempty"`
+	From     string `json:"from,omitempty"` // when that is a fork itself: the closest one; Parent is the first
 	State    string `json:"state"`
 	Title    string `json:"title,omitempty"`
 	Waiting  string `json:"waiting,omitempty"` // what it needs since it stopped; any message goes on with it
@@ -192,7 +193,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()

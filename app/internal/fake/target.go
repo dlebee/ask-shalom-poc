@@ -76,7 +76,7 @@ func NewWorld(seed bool) *World {
 	mac := add(local.Platform, "", true, "healthy", "", local.Name)
 	if seed {
 		m := w.seedAgent(mac, local.Namespace, local.Name, "claude", local.Name)
-		for _, s := range [][4]string{{"Storefront redesign", "storefront", "running", ""}, {"Checkout bug", "storefront", "idle", ""}, {"Checkout fix, take two", "storefront", "running", ""}, {"Try another payment form", "storefront", session.Asleep, "Asleep."}, {"Look at the old logs", "storefront", session.Asleep, "Asleep."}, {"Old checkout", "storefront", session.Asleep, ""}, {"Holiday photos", "photos", session.Asleep, ""}, {"Tax letters", "letters", session.Asleep, ""}, {"Trip planning", "home", "needs-you", local.CantReceive}} {
+		for _, s := range [][4]string{{"Storefront redesign", "storefront", "running", ""}, {"Checkout bug", "storefront", "idle", ""}, {"Checkout fix, take two", "storefront", "running", ""}, {"Compare two payment libraries", "storefront", "running", ""}, {"Try another payment form", "storefront", session.Asleep, "Asleep."}, {"Look at the old logs", "storefront", session.Asleep, "Asleep."}, {"Old checkout", "storefront", session.Asleep, ""}, {"Holiday photos", "photos", session.Asleep, ""}, {"Tax letters", "letters", session.Asleep, ""}, {"Trip planning", "home", "needs-you", local.CantReceive}} {
 			fs := m.addSession(s[0], "", s[2], nil, "", "", 1)
 			fs.Workspace, fs.Note, fs.Model, fs.Context = s[1], s[3], "", nil
 			if h := map[string]time.Duration{"Checkout bug": 3, "Old checkout": 90, "Holiday photos": 200, "Tax letters": 26, "Look at the old logs": 70, "Try another payment form": 30}[s[0]]; h > 0 {
@@ -88,10 +88,13 @@ func NewWorld(seed bool) *World {
 			if s[2] == "needs-you" {
 				fs.Ask, fs.AskThere = "It is asking you something. Answer it in Claude.", true
 			}
-			if s[0] == "Checkout fix, take two" || s[2] == session.Asleep && s[3] != "" {
+			if s[0] == "Checkout fix, take two" || s[0] == "Compare two payment libraries" || s[2] == session.Asleep && s[3] != "" {
 				fs.Parent = "Checkout bug"
+				if s[0] == "Look at the old logs" || s[0] == "Compare two payment libraries" {
+					fs.From = "Checkout fix, take two"
+				}
 			}
-			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + ". What I found is in `out/report.html`."}}
+			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + ". What I found is in `out/report.html`, the plan in `out/plan.md`."}}
 			if step := map[string]string{"Storefront redesign": "Bash: git push origin redesign", "Checkout fix, take two": "Edit: /Users/you/storefront/src/payment.tsx"}[s[0]]; step != "" {
 				fs.said = append(fs.said, session.Message{Role: "tool", Text: step})
 			}
@@ -357,6 +360,9 @@ func (t *tgt) CreateAgent(_ context.Context, in v1.Agent) (v1.Agent, error) {
 
 // ReadFile has one report, for every path that ends in .html.
 func (t *tgt) ReadFile(_ context.Context, _ target.AgentRef, path string, _ int) ([]byte, error) {
+	if strings.HasSuffix(path, ".md") {
+		return []byte(demoPlan), nil
+	}
 	if strings.HasSuffix(path, "dashboard.html") {
 		n := time.Now().Unix() / 4 % 39
 		return fmt.Appendf(nil, demoDashboard, n, n*100/38), nil
@@ -644,3 +650,5 @@ func (s *sessions) Panes(context.Context) ([]session.Pane, error) {
 }
 
 func (s *sessions) Close() error { return nil }
+
+const demoPlan = "---\ntitle: Checkout plan\nowner: storefront\n---\n# Checkout plan\n\nThe form **loses the address** when a card is declined. This is how we fix it, see [the ticket](https://example.com/42).\n\n## Steps\n\n1. Keep the address in the session\n   - also when the tab closes\n   - for `30 min`, then forget it\n2. Show what went wrong next to the field\n\n   ```go\n   if err := pay(ctx, card); err != nil {\n   \treturn keep(address)\n   }\n   ```\n3. Test with a declined card\n\n## Libraries\n\n| Library | Size | Keeps the form? |\n|:--|--:|:-:|\n| One | 12 KB | yes |\n| Two, with `a|b` | 48 KB | no |\n\n### To do\n\n- [x] Compare the two\n- [ ] Pick one\n\n> Decide before Friday.\n>\n> - The sale starts then\n\n---\n\nLast changed by the agent.\n"

@@ -87,7 +87,22 @@ func TestFamily(t *testing.T) {
 		"Its awake fork": "idle Asleep head", "Asleep, no family": "asleep ", "Asleep, parent archived": "asleep ", "Circle a": "asleep ", "Circle b": "asleep ", "Parent archived": "idle ", "In a terminal": "idle ",
 	}
 	check(want)
+	from := func(name string) string {
+		ss, _ := c.List(t.Context())
+		for _, s := range ss {
+			if s.Name == name {
+				return s.From
+			}
+		}
+		return "not listed"
+	}
+	if a, b := from("Fork of a fork"), from("Asleep fork"); a != "Asleep fork" || b != "" {
+		t.Errorf("from %q, %q", a, b)
+	}
 	put("nap", "Asleep fork", "main", gone) // archived meanwhile
 	delete(want, "Asleep fork")
 	check(want)
+	if a := from("Fork of a fork"); a != "" { // its head is now the closest
+		t.Errorf("from %q", a)
+	}
 }

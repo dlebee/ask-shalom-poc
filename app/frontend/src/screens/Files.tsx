@@ -4,13 +4,13 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Browser } from '@wailsio/runtime'
 import { Backend } from '../api'
 import type { File, FileView, PaneRef } from '../api'
-import { Markdown as DocMarkdown } from '../markdown'
+import { Doc } from '../markdown'
 import { errText } from './common'
 
 type Open = { files: File[]; open: (path: string) => void }
 export const Files = createContext<Open>({ files: [], open: () => {} })
 
-const kindName: Record<string, string> = { page: 'Page', pdf: 'PDF', image: 'Picture', doc: 'Document', data: 'Data', code: 'Code' }
+const kindName: Record<string, string> = { page: 'Page', pdf: 'PDF', image: 'Picture', doc: 'Document', md: 'Page', data: 'Data', code: 'Code' }
 
 // The file a piece of text names: its path, or its name when only one file has it.
 export function useFile(text: string): (() => void) | null {
@@ -27,7 +27,7 @@ export function FileCard({ file }: { file: File }) {
   return (
     <button class="file-card" onClick={() => open(file.path)} title={file.path}>
       <span class={`file-icon k-${file.kind}`} aria-hidden="true">{(file.name.split('.').pop() ?? '').slice(0, 4)}</span>
-      <span class="file-text"><b>{file.name}</b><span>{kindName[file.kind] ?? 'File'}</span></span>
+      <span class="file-text"><b>{file.name}</b><span>{kindName[/\.md$/i.test(file.name) ? 'md' : file.kind] ?? 'File'}</span></span>
       <span class="file-open">Open</span>
     </button>
   )
@@ -62,7 +62,8 @@ function useLinkAsk() {
   )
 }
 
-export function FileViewer({ pane, path, onClose }: { pane: PaneRef; path: string; onClose: () => void }) {
+// With beside it stands next to the conversation, not in its place.
+export function FileViewer({ pane, path, beside, onClose }: { pane: PaneRef; path: string; beside?: boolean; onClose: () => void }) {
   const [view, setView] = useState<FileView | null>(null)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -92,11 +93,12 @@ export function FileViewer({ pane, path, onClose }: { pane: PaneRef; path: strin
   return (
     <div class="viewer" role="region" aria-label={name}>
       <div class="viewer-head">
-        <button class="back-btn" onClick={onClose}>← Back</button>
+        {!beside && <button class="back-btn" onClick={onClose}>← Back</button>}
         <b title={`${path}\nIt follows the file: what the agent changes shows up here`}>{name}</b>
         <span class="grow" />
         {view?.browser && <button class="btn btn-outline btn-sm" onClick={() => run(() => Backend.OpenFileOutside(pane, path))}>Open in browser</button>}
         <button class="btn btn-outline btn-sm" onClick={() => run(async () => { const to = await Backend.SaveFile(pane, path); if (to) setNote(`Saved to ${to}`) })}>Save</button>
+        {beside && <button class="icon-btn" aria-label="Close the file" title="Close" onClick={onClose}>×</button>}
       </div>
       {error && <p class="form-error" role="alert">{error}</p>}
       {note && <p class="note selectable">{note}</p>}
@@ -154,7 +156,7 @@ function Frames({ html, name }: { html: string; name: string }) {
 }
 
 // The page an agent has on its pane.
-export function LivePage({ pane, page }: { pane: PaneRef; page: { path: string; version?: string } }) {
+export function LivePage({ pane, page, onClose }: { onClose?: () => void; pane: PaneRef; page: { path: string; version?: string } }) {
   const [html, setHtml] = useState<string | null>(null)
   const [web, setWeb] = useState(false)
   const [error, setError] = useState('')
@@ -180,6 +182,7 @@ export function LivePage({ pane, page }: { pane: PaneRef; page: { path: string; 
         <span class="grow" />
         <button class="btn btn-outline btn-sm" onClick={() => run(() => Backend.OpenFileOutside(pane, page.path))}>Open in browser</button>
         <button class="btn btn-outline btn-sm" onClick={() => run(async () => { const to = await Backend.SaveFile(pane, page.path); if (to) setNote(`Saved to ${to}`) })}>Save</button>
+        {onClose && <button class="icon-btn" aria-label="Close the page" title="Close" onClick={onClose}>×</button>}
       </div>
       {error && <p class="form-error" role="alert">{error}</p>}
       {note && <p class="note selectable">{note}</p>}
@@ -195,6 +198,6 @@ function Body({ view }: { view: FileView }) {
   if (view.kind === 'page') return <Frames html={view.text ?? ''} name={view.name} />
   if (view.kind === 'image') return <div class="viewer-image"><img src={view.data} alt={view.name} /></div>
   if (view.kind === 'pdf') return <p class="note">A PDF opens in the browser, or save it.</p>
-  if (view.name.endsWith('.md')) return <div class="viewer-doc selectable"><DocMarkdown text={view.text ?? ''} /></div>
+  if (/\.md$/i.test(view.name)) return <div class="viewer-doc"><Doc text={view.text ?? ''} /></div>
   return <pre class="viewer-text selectable">{view.text}</pre>
 }

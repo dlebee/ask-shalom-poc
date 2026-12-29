@@ -74,14 +74,26 @@ func (c *claude) records() map[string]record {
 }
 
 // family adds what claude's own list doesn't say: which session another was started from, and the recent ones
-// that nobody has open. Archived ones stay away. parents and known are by Claude's id.
-func (c *claude) family(awake []listing) (asleep []listing, parents map[string]string, known map[string]record) {
+// that nobody has open. Archived ones stay away. parents, from
+// (session.Session has both) and known are by Claude's id.
+func (c *claude) family(awake []listing) (asleep []listing, parents, from map[string]string, known map[string]record) {
 	recs := c.records()
 	on := map[string]bool{}
 	for _, l := range awake {
 		on[l.ID] = true
 	}
 	// The head is the first of a family that is still shown; all others are directly under it.
+	// near is the closest one instead.
+	near := func(r record) record {
+		seen := map[string]bool{r.ID: true}
+		for up, ok := recs[r.from()]; ok && !seen[up.ID]; up, ok = recs[up.from()] {
+			seen[up.ID] = true
+			if !up.Archived {
+				return up
+			}
+		}
+		return r
+	}
 	head := func(r record) record {
 		h, seen := r, map[string]bool{}
 		for up, ok := recs[r.from()]; ok && !seen[up.ID]; up, ok = recs[up.from()] {
@@ -92,7 +104,7 @@ func (c *claude) family(awake []listing) (asleep []listing, parents map[string]s
 		}
 		return h
 	}
-	parents, known = map[string]string{}, map[string]record{}
+	parents, from, known = map[string]string{}, map[string]string{}, map[string]record{}
 	for _, r := range recs {
 		if r.Claude == "" || r.Archived && !on[r.Claude] {
 			continue
@@ -109,7 +121,10 @@ func (c *claude) family(awake []listing) (asleep []listing, parents map[string]s
 		}
 		if h := head(r); h.ID != r.ID {
 			parents[r.Claude] = h.Claude
+			if n := near(r); n.ID != h.ID && n.ID != r.ID {
+				from[r.Claude] = n.Claude
+			}
 		}
 	}
-	return asleep, parents, known
+	return asleep, parents, from, known
 }

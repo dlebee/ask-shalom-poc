@@ -230,12 +230,17 @@ export class Space {
     const same = this.had && plan(JSON.parse(this.had) as Area[]) === plan(areas)
     this.had = now
     this.clear()
+    this.laid = this.shape()
     const shown = areas.map((a) => this.area(a))
-    const p = pack(shown.map((x) => x.size), 1.2, 2)
+    const p = pack(shown.map((x) => x.size), 1.2, this.shape())
     shown.forEach((x, i) => { x.o.position.set(p.at[i].x, 0, p.at[i].z); this.world.add(x.o) })
     if (!this.moved || !same) this.frameAll()
     this.draw(performance.now() / 1000)
   }
+
+  // shape is how much wider than deep things should lie to fill the window, seen from above at an angle.
+  private shape() { return Math.min(3.2, Math.max(0.6, this.camera.aspect * 1.7)) }
+  private laid = 0 // for this shape
 
   // A plate with things on it, and its name at the front.
   private plate(key: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
@@ -252,40 +257,36 @@ export class Space {
 
   private area(a: Area) {
     const base = new THREE.Color(a.color)
-    const folders = a.folders.map((f) => this.plate(f.key, f.bots.map((b) => this.family(b, a.color)), 0.2, 0.25, 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), 1.8))
-    return this.plate(a.key, folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), 1.6)
+    const ratio = Math.min(2, this.shape())
+    const folders = a.folders.map((f) => this.plate(f.key, f.bots.map((b) => this.family(b, a.color)), 0.2, 0.25, 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
+    return this.plate(a.key, folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
   }
 
-  // A robot with its forks before it, all on one disc when there are any.
-  private family(b: Bot, color: string): { o: THREE.Object3D; size: Size } {
-    const o = new THREE.Group(), cols = Math.min(4, Math.max(1, b.forks.length)), wide = WIDE * 0.76
-    const rows = Math.ceil(b.forks.length / cols), size = { w: Math.max(WIDE, cols * wide + (rows ? 0.4 : 0)), d: DEEP + rows * DEEP * 0.78 }
-    const stand = (x: Bot, scale: number, at: [number, number], room: number) => {
-      const r = robot(x.kind, color, this.bots.size)
-      r.o.scale.setScalar(scale)
-      r.o.position.set(at[0], 0.02, at[1])
-      r.o.userData.key = x.key
-      o.add(r.o)
-      this.bots.set(x.key, { ...r, room })
+  // A robot with its forks before it, and theirs before them, on one plate when there are any.
+  private family(b: Bot, color: string, deep = 0): { o: THREE.Object3D; size: Size } {
+    const scale = [1, SMALL][deep] ?? 0.52, own = { w: WIDE * (deep ? 0.76 : 1), d: DEEP * (deep ? 0.78 : 1) }
+    const o = new THREE.Group(), kids = b.forks.map((f) => this.family(f, color, deep + 1))
+    const p = pack(kids.map((k) => k.size), 0.12, 2.4)
+    const size = kids.length ? { w: Math.max(own.w, p.w) + 0.3, d: own.d + p.d + 0.2 } : own
+    const z = -size.d / 2 + (deep ? 0.95 : 1.25)
+    if (kids.length) {
+      const base = new THREE.Color(color).lerp(new THREE.Color(PAPER), 0.42 - deep * 0.14), line = paint(color, 0.35), high = 0.08 + deep * 0.05
+      o.add(rounded(size.w - 0.1, high, size.d - 0.1, 0.035, paint(base), 0, 0.02))
+      kids.forEach((k, i) => {
+        const x = p.at[i].x, kz = -size.d / 2 + own.d + p.d / 2 + p.at[i].z, to = kz - k.size.d / 2 + 0.95 // where that robot stands
+        k.o.position.set(x, 0.02, kz)
+        o.add(k.o)
+        const l = box(0.06, 0.03, Math.max(0.1, Math.hypot(x, to - z) - 0.9), line, x / 2, 0.1 + deep * 0.05, (z + to) / 2)
+        l.rotation.y = Math.atan2(x, to - z)
+        o.add(l)
+      })
     }
-    const head = -size.d / 2 + 1.25
-    if (rows) {
-      o.add(rounded(size.w - 0.1, 0.08, size.d - 0.1, 0.035, paint(new THREE.Color(color).lerp(new THREE.Color(PAPER), 0.4)), 0, 0.02))
-      const line = paint(color, 0.35)
-      for (let r = 0; r < rows; r++) {
-        const n = Math.min(cols, b.forks.length - r * cols), z = head + DEEP * 0.95 + r * DEEP * 0.78
-        for (let i = 0; i < n; i++) {
-          const x = (i - (n - 1) / 2) * wide
-          if (r === 0) { // from the one it came from
-            const far = Math.hypot(x, z - head), l = box(0.06, 0.03, far - 0.9, line, x / 2, 0.08, (z + head) / 2)
-            l.rotation.y = Math.atan2(x, z - head)
-            o.add(l)
-          }
-          stand(b.forks[r * cols + i], SMALL, [x, z], wide - 0.15)
-        }
-      }
-    }
-    stand(b, 1, [0, head], size.w - 0.2)
+    const r = robot(b.kind, color, this.bots.size)
+    r.o.scale.setScalar(scale)
+    r.o.position.set(0, 0.04, z)
+    r.o.userData.key = b.key
+    o.add(r.o)
+    this.bots.set(b.key, { ...r, room: (kids.length ? size.w : own.w) - 0.2 })
     return { o, size }
   }
 
@@ -344,6 +345,12 @@ export class Space {
     this.renderer.setSize(w, h)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
+    if (this.had && Math.abs(Math.log(this.shape() / this.laid)) > 0.25) { // lay it out anew
+      const areas = JSON.parse(this.had) as Area[]
+      this.had = ''
+      this.show(areas)
+      return
+    }
     if (!this.moved) this.frameAll()
     this.draw(performance.now() / 1000)
   }

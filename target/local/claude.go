@@ -163,7 +163,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 	if err := json.Unmarshal(out, &list); err != nil {
 		return nil, errors.New("claude agents --json gave something else than its list of sessions; is Claude Code up to date?")
 	}
-	asleep, parents, recs := c.family(list)
+	asleep, parents, from, recs := c.family(list)
 	for i, s := range list {
 		if c.turns[s.ID].atWork() && recs[s.ID].Title != "" { // Claude names it otherwise while it runs for us
 			list[i].Name = recs[s.ID].Title
@@ -201,7 +201,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 		names[r.id] = r.Name
 	}
 	for i := range rows {
-		rows[i].Parent = names[parents[rows[i].id]]
+		rows[i].Parent, rows[i].From = names[parents[rows[i].id]], names[from[rows[i].id]]
 		c.waiting(&rows[i])
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Started.Before(rows[j].Started) })
