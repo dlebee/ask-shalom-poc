@@ -50,7 +50,7 @@ type Target interface {
 
 	ListAgents(ctx context.Context, namespace string) ([]v1.Agent, error) // "" = all namespaces
 	GetAgent(ctx context.Context, ref AgentRef) (v1.Agent, error)
-	CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) // refuses v1.SystemNamespace
+	CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) // refuses v1.SystemNamespace; no namespace means v1.AgentsNamespace, made if it is missing
 	DeleteAgent(ctx context.Context, ref AgentRef) error           // and its workload
 
 	// DefaultSize is what an agent that names no size gets; an empty field is no limit.

@@ -205,7 +205,7 @@ func (t *Target) CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) 
 		return v1.Agent{}, errors.New("agent needs a name and spec.program.kind")
 	}
 	if a.Metadata.Namespace == "" {
-		a.Metadata.Namespace = "default"
+		a.Metadata.Namespace = v1.AgentsNamespace
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()

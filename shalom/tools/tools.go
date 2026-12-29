@@ -350,7 +350,7 @@ func (s *Set) Tools() []Tool {
 			Terminal: true, Call: s.stopSession},
 		{Tool: shalom.Tool{Name: "create_agent", Description: "Create a new agent on a target. Only when the user asks for a new agent.",
 			Parameters: obj(map[string]any{
-				"name": prop("string", "Agent name."), "namespace": prop("string", "Namespace; default 'default'."),
+				"name": prop("string", "Agent name."), "namespace": prop("string", "Namespace. Leave it out unless the user names one: agents go in "+v1.AgentsNamespace+"."),
 				"program": map[string]any{"type": "string", "description": "The agent program.", "enum": []any{"claude", "grok"}},
 				"model":   prop("string", "Optional model for the program."), "role": prop("string", "Optional: what the agent is for."),
 				"target": prop("string", "Target name; required when there is more than one target."),

@@ -307,8 +307,11 @@ type CreateAgentRequest struct {
 
 func (b *Backend) CreateAgent(req CreateAgentRequest) (AgentView, error) {
 	req.Name, req.Namespace = strings.TrimSpace(req.Name), strings.TrimSpace(req.Namespace)
-	if req.Name == "" || req.Namespace == "" || req.Program == "" {
-		return AgentView{}, errors.New("name, namespace and program are required")
+	if req.Name == "" || req.Program == "" {
+		return AgentView{}, errors.New("name and program are required")
+	}
+	if req.Namespace == "" {
+		req.Namespace = v1.AgentsNamespace
 	}
 	if req.Namespace == v1.SystemNamespace {
 		return AgentView{}, fmt.Errorf("%s is Ask Shalom's own namespace; pick another", v1.SystemNamespace)

@@ -6,6 +6,7 @@ import { ModelFields } from './Models'
 import { SizeFields } from './Size'
 
 const SYSTEM_NS = 'ask-shalom'
+const AGENTS_NS = 'ask-shalom-agents' // made with the first agent
 
 export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const [programs, setPrograms] = useState<ProgramChoice[]>([])
@@ -15,7 +16,7 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
   const [program, setProgram] = useState('')
   const [target, setTarget] = useState('')
   const [placement, setPlacement] = useState('')
-  const [ns, setNs] = useState('default')
+  const [ns, setNs] = useState(AGENTS_NS)
   const [models, setModels] = useState<Model[]>([])
   const [pick, setPick] = useState<ModelPick>({ model: '' })
   const [size, setSize] = useState<Size>({})
@@ -134,7 +135,7 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
         <div class="field">
           <label for="ca-ns">Namespace</label>
           <input id="ca-ns" class="input mono" value={ns} onInput={(e) => setNs(e.currentTarget.value)} />
-          <span class={nsError ? 'form-error' : 'hint'}>{nsError || `Any namespace, usually one per project. Not ${SYSTEM_NS}: that one is Ask Shalom's own.`}</span>
+          <span class={nsError ? 'form-error' : 'hint'}>{nsError || `${AGENTS_NS} is made for you. Any other has to exist already.`}</span>
         </div>
 
         {error && <p class="form-error" role="alert">{error}</p>}

@@ -158,7 +158,7 @@ func (t *Target) GetAgent(ctx context.Context, ref target.AgentRef) (v1.Agent, e
 
 func (t *Target) CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) {
 	if a.Metadata.Namespace == "" {
-		return a, errors.New("an agent needs a namespace")
+		a.Metadata.Namespace = v1.AgentsNamespace
 	}
 	if a.Metadata.Namespace == v1.SystemNamespace {
 		return a, fmt.Errorf("namespace %s is Ask Shalom's own: agents go in any other", v1.SystemNamespace)
@@ -170,7 +170,15 @@ func (t *Target) CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) 
 	if err != nil {
 		return a, err
 	}
-	if err := t.c.Create(ctx, u); err != nil {
+	err = t.c.Create(ctx, u)
+	if a.Metadata.Namespace == v1.AgentsNamespace && client.IsNotFound(err) { // only ours: another one is more likely misspelled
+		ns := &kv1.Namespace{TypeMeta: meta.TypeMeta{APIVersion: "kevaso/v1", Kind: "Namespace"}, ObjectMeta: meta.ObjectMeta{Name: v1.AgentsNamespace}}
+		if err := t.c.Create(ctx, ns); err != nil && !client.IsAlreadyExists(err) {
+			return a, fmt.Errorf("making namespace %s: %w", v1.AgentsNamespace, err)
+		}
+		err = t.c.Create(ctx, u)
+	}
+	if err != nil {
 		return a, err
 	}
 	return kevasodef.ToAgent(u)

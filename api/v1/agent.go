@@ -14,6 +14,9 @@ const (
 	// SystemNamespace holds what Ask Shalom installs on a target (its controller). Never agents.
 	SystemNamespace = "ask-shalom"
 
+	// AgentsNamespace is where agents go unless told otherwise. It is made with the first one.
+	AgentsNamespace = "ask-shalom-agents"
+
 	// LabelAgent is set on every workload an Agent owns, so any client finds it on the target alone.
 	LabelAgent = "askshalom.ai/agent"
 )

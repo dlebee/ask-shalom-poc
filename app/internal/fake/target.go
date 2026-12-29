@@ -286,6 +286,9 @@ func (t *tgt) GetAgent(_ context.Context, ref target.AgentRef) (v1.Agent, error)
 }
 
 func (t *tgt) CreateAgent(_ context.Context, in v1.Agent) (v1.Agent, error) {
+	if in.Metadata.Namespace == "" {
+		in.Metadata.Namespace = v1.AgentsNamespace
+	}
 	t.w.mu.Lock()
 	defer t.w.mu.Unlock()
 	if in.Metadata.Namespace == v1.SystemNamespace {

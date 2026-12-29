@@ -7,6 +7,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -40,12 +41,25 @@ func (t *Target) GetAgent(ctx context.Context, ref target.AgentRef) (v1.Agent, e
 
 // CreateAgent creates the Agent only; the controller makes its workload.
 func (t *Target) CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) {
+	if a.Metadata.Namespace == "" {
+		a.Metadata.Namespace = v1.AgentsNamespace
+	}
 	if err := agentNamespace(a.Metadata.Namespace); err != nil {
 		return v1.Agent{}, err
 	}
 	obj := k8sapi.FromV1(a)
 	obj.Status = v1.AgentStatus{} // the controller's to write
-	if err := t.client.Create(ctx, obj); err != nil {
+	err := t.client.Create(ctx, obj)
+	// Only our own namespace is made: another one that is missing is more likely misspelled. It is made
+	// only when it is missing, so whoever may not make namespaces can still use one that is there.
+	if a.Metadata.Namespace == v1.AgentsNamespace && apierrors.IsNotFound(err) {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: v1.AgentsNamespace}}
+		if err := t.client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+			return v1.Agent{}, fmt.Errorf("making namespace %s: %w", v1.AgentsNamespace, err)
+		}
+		err = t.client.Create(ctx, obj)
+	}
+	if err != nil {
 		return v1.Agent{}, err
 	}
 	return obj.V1(), nil
