@@ -25,5 +25,7 @@ export const workspaceOf = (agents: AgentView[], p: { target: string; namespace:
   return w && w !== HOME ? w : ''
 }
 
-// canStart: sessions on the owner's own computer (marked "computer") are started in Claude, not here.
-export const canStart = (a: AgentView) => a.phase === 'Ready' && !(a as { computer?: boolean }).computer
+// isComputer: the sessions there are the owner's own. Nothing opens one unless the owner picks it, and new
+// ones are started in Claude, not here.
+export const isComputer = (a: AgentView) => !!(a as { computer?: boolean }).computer
+export const canStart = (a: AgentView) => a.phase === 'Ready' && !isComputer(a)

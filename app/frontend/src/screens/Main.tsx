@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, FolderIcon, Logo, SlidersIcon } from '../icons'
-import { HOME, byWorkspace, canStart, workspaceOf } from '../workspaces'
+import { HOME, byWorkspace, canStart, isComputer, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
@@ -288,21 +288,23 @@ function Term({ out, empty }: { out: PaneOutput | null; empty: string }) {
 const refKey = (p: PaneRef) => `${p.target}/${p.namespace}/${p.agent}/${p.session}`
 
 // The other half: the session being worked in. That is the one you picked here or Shalom last used,
-// else the one that needs you, is running, or was started last. The tabs switch between them all.
+// else the one that needs you, is running, or was started last. One on your own computer is private: it shows
+// only when you pick it. The tabs switch between them all.
 function Live({ agents, focus, file, onFile, onOpen }: {
   agents: AgentView[]; focus: PaneRef | null; file: FileAt | null; onFile: (f: FileAt | null) => void; onOpen: (p: PaneRef) => void
 }) {
-  const all = agents.flatMap((a) => (a.sessions ?? []).map((s) => ({ s, p: { target: a.target, namespace: a.namespace, agent: a.name, session: s.name } as PaneRef })))
-  const at = (state: string) => all.find((x) => x.s.state === state)
-  const now = (focus && all.find((x) => same(x.p, focus))) || at('needs-you') || at('running') || all[all.length - 1]
+  const all = agents.flatMap((a) => (a.sessions ?? []).map((s) => ({ s, own: isComputer(a), p: { target: a.target, namespace: a.namespace, agent: a.name, session: s.name } as PaneRef })))
+  const open = all.filter((x) => !x.own)
+  const at = (state: string) => open.find((x) => x.s.state === state)
+  const now = (focus && all.find((x) => same(x.p, focus))) || at('needs-you') || at('running') || open[open.length - 1]
   const [many, setMany] = useState(localStorage.getItem('side-by-side') === 'on')
-  const [off, setOff] = useState<string[]>([]) // left out of it
-  const shown = many ? all.filter((x) => !off.includes(refKey(x.p))) : []
+  const [flipped, setFlipped] = useState<string[]>([]) // left out of it, or for a private one, put in
+  const shown = many ? all.filter((x) => flipped.includes(refKey(x.p)) === x.own) : []
   const turn = () => { localStorage.setItem('side-by-side', many ? 'off' : 'on'); setMany(!many) }
   const pick = (p: PaneRef) => {
     if (!many) return Backend.SetFocus(p)
     const k = refKey(p)
-    setOff(off.includes(k) ? off.filter((x) => x !== k) : [...off, k])
+    setFlipped(flipped.includes(k) ? flipped.filter((x) => x !== k) : [...flipped, k])
   }
   return (
     <aside class="live" aria-label="The agents at work">
@@ -320,17 +322,17 @@ function Live({ agents, focus, file, onFile, onOpen }: {
       )}
       {many && all.length > 1 && !file ? (
         <div class="many">
-          {shown.map((x) => <LiveSession key={refKey(x.p)} small pane={x.p} workspace={workspaceOf(agents, x.p)} file="" onFile={(path) => onFile(path ? { ...x.p, path } : null)} onOpen={() => onOpen(x.p)} />)}
+          {shown.map((x) => <LiveSession key={refKey(x.p)} small pane={x.p} own={x.own} workspace={workspaceOf(agents, x.p)} file="" onFile={(path) => onFile(path ? { ...x.p, path } : null)} onOpen={() => onOpen(x.p)} />)}
           {!shown.length && <span class="muted">Pick the sessions to see above.</span>}
         </div>
-      ) : now ? <LiveSession key={refKey(now.p)} workspace={workspaceOf(agents, file ?? now.p)} pane={file ? { target: file.target, namespace: file.namespace, agent: file.agent, session: file.session } : now.p} file={file ? file.path : ''} onFile={(path) => onFile(path ? { ...now.p, path } : null)} onOpen={() => onOpen(now.p)} />
+      ) : now ? <LiveSession key={refKey(now.p)} own={now.own} workspace={workspaceOf(agents, file ?? now.p)} pane={file ? { target: file.target, namespace: file.namespace, agent: file.agent, session: file.session } : now.p} file={file ? file.path : ''} onFile={(path) => onFile(path ? { ...now.p, path } : null)} onOpen={() => onOpen(now.p)} />
         : <div class="pane pane-empty"><span class="muted">No agent is working yet. Ask Shalom to start something, and you'll see it here.</span></div>}
     </aside>
   )
 }
 
 // The conversation, or the terminal for a session that keeps none.
-function LiveSession({ pane, workspace, file, small, onFile, onOpen }: { pane: PaneRef; workspace: string; file: string; small?: boolean; onFile: (path: string) => void; onOpen: () => void }) {
+function LiveSession({ pane, workspace, own, file, small, onFile, onOpen }: { pane: PaneRef; workspace: string; own: boolean; file: string; small?: boolean; onFile: (path: string) => void; onOpen: () => void }) {
   const talk = useConversation(pane)
   const [list, setList] = useState(false)
   const [choice, setChoice] = useState<'chat' | 'page' | null>(null)
@@ -348,21 +350,21 @@ function LiveSession({ pane, workspace, file, small, onFile, onOpen }: { pane: P
         <h2>{pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session}</h2>
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
-        {talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
+        {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
         {page && (
           <div class="seg" role="group" aria-label="View">
             <button aria-pressed={!list && !onPage} onClick={() => pick('chat')}>Chat</button>
             <button aria-pressed={onPage} onClick={() => pick('page')}>Page</button>
           </div>
         )}
-        {made.length > 0 && !small && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
+        {!own && made.length > 0 && !small && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
         <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
       </div>}
       {!file && <PaneNote note={talk?.note} progress={talk?.progress} />}
       <Files.Provider value={{ files: talk?.files ?? [], open: onFile }}>
       {file ? <FileViewer key={file} pane={pane} path={file} onClose={() => onFile('')} />
         : onPage ? <LivePage key={page!.path} pane={pane} page={page!} />
-        : talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
+        : !own && talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
         : list ? <FileList files={made} />
         : <SessionChat talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
             onAnswer={(yes) => { Backend.AnswerSession(pane, yes).catch((e) => console.warn(errText(e))) }} />}
@@ -376,6 +378,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
 }
 
 function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
+  const own = !!agent && isComputer(agent) // only its chat: the rest is in the program on that computer
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
@@ -383,7 +386,7 @@ function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane
   const [file, setFile] = useState('')
   const talk = useConversation(pane)
   // A session the program keeps no record of only has its terminal.
-  const noChat = !!talk && !talk.error && !talk.available
+  const noChat = !own && !!talk && !talk.error && !talk.available
   const page = talk?.page
   const view = choice === 'page' && page ? 'page' : noChat ? 'term' : choice && choice !== 'page' ? choice : 'chat'
   const made = (talk?.files ?? []).filter((f) => f.listed)
@@ -409,13 +412,13 @@ function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane
           <h1 title="Straight to this session, without Shalom">{pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
         </div>
         <div class="head-tools">
-        {talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
-        <div class="seg" role="group" aria-label="View">
+        {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
+        {(!own || page) && <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
           {page && <button aria-pressed={view === 'page'} onClick={() => { setFile(''); setChoice('page') }}>Page</button>}
-          {!noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
-          <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>
-        </div>
+          {!own && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
+          {!own && <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>}
+        </div>}
         </div>
       </div>
       {agent && <SignInCard agent={agent} />}
