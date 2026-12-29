@@ -11,16 +11,17 @@ const Port = 7717
 
 // HTTP routes, all JSON.
 const (
-	RouteSessions = "/v1/sessions"               // GET list, POST start {name, prompt}
-	RouteSession  = "/v1/sessions/{name}"        // GET one, DELETE stop
-	RouteSend     = "/v1/sessions/{name}/send"   // POST {text}
-	RouteOutput   = "/v1/sessions/{name}/output" // GET ?lines=N: recent screen text
-	RouteChat     = "/v1/sessions/{name}/chat"   // GET: the conversation
-	RouteAnswer   = "/v1/sessions/{name}/answer" // POST {approve bool}: a needs-you prompt
-	RouteModel    = "/v1/sessions/{name}/model"  // POST ModelPick: go on with another model
-	RouteModels   = "/v1/models"                 // GET: what the program can run
-	RoutePanes    = "/v1/panes"                  // GET: current panes (one per session)
-	RouteHealth   = "/v1/health"                 // GET: service + program login state
+	RouteSessions   = "/v1/sessions"               // GET list, POST start {name, prompt}
+	RouteSession    = "/v1/sessions/{name}"        // GET one, DELETE stop
+	RouteSend       = "/v1/sessions/{name}/send"   // POST {text}
+	RouteOutput     = "/v1/sessions/{name}/output" // GET ?lines=N: recent screen text
+	RouteChat       = "/v1/sessions/{name}/chat"   // GET: the conversation
+	RouteAnswer     = "/v1/sessions/{name}/answer" // POST {approve bool}: a needs-you prompt
+	RouteModel      = "/v1/sessions/{name}/model"  // POST ModelPick: go on with another model
+	RouteModels     = "/v1/models"                 // GET: what the program can run
+	RouteWorkspaces = "/v1/workspaces"             // GET list, POST add WorkspaceRequest
+	RoutePanes      = "/v1/panes"                  // GET: current panes (one per session)
+	RouteHealth     = "/v1/health"                 // GET: service + program login state
 
 	// RouteStatus is the one route also served on the status listener (StatusPort), which the
 	// platform opens to its controller only: login state and session names and states, nothing a
@@ -44,10 +45,12 @@ const (
 )
 
 type Session struct {
-	Name    string    `json:"name"`
-	State   string    `json:"state"` // api/v1 SessionState values
-	Title   string    `json:"title,omitempty"`
-	Started time.Time `json:"started"`
+	Name string `json:"name"`
+	// Workspace is the Name of the workspace it works in; "" is DefaultWorkspace.
+	Workspace string    `json:"workspace,omitempty"`
+	State     string    `json:"state"` // api/v1 SessionState values
+	Title     string    `json:"title,omitempty"`
+	Started   time.Time `json:"started"`
 	// Ask is set when State is needs-you: what the program is asking.
 	Ask string `json:"ask,omitempty"`
 	// Context is how full the model's context is, when known.
@@ -59,6 +62,25 @@ type Session struct {
 	Progress *int   `json:"progress,omitempty"` // percent
 	// Page is the HTML file the agent has put on its pane (shalom-pane --page).
 	Page *Page `json:"page,omitempty"`
+}
+
+// Workspace is a folder that sessions work in, usually a project: on an agent, or on a computer whose own
+// sessions Ask Shalom shows. One place has several, and two sessions in the same one share its files.
+type Workspace struct {
+	Name string `json:"name"` // one of its kind in its place; the folder's name, where that is free
+	Path string `json:"path"`
+	// Repo is the git remote it was cloned from, without credentials; empty: a plain folder, or not known.
+	Repo string `json:"repo,omitempty"`
+}
+
+// DefaultWorkspace is the folder sessions were started in before there were workspaces.
+const DefaultWorkspace = "home"
+
+// WorkspaceRequest adds a workspace: a clone of Repo (public https), or an empty folder.
+type WorkspaceRequest struct {
+	Name   string `json:"name,omitempty"` // empty: the repo's
+	Repo   string `json:"repo,omitempty"`
+	Branch string `json:"branch,omitempty"`
 }
 
 // Page is a file on the agent's disk. Version changes whenever the file does; "" while it isn't there.
@@ -98,6 +120,8 @@ type Context struct {
 type StartRequest struct {
 	Name   string `json:"name"`
 	Prompt string `json:"prompt,omitempty"`
+	// Workspace is where it works; "" is DefaultWorkspace.
+	Workspace string `json:"workspace,omitempty"`
 	// Pick is this session's model; nil: the agent's.
 	Pick *ModelPick `json:"pick,omitempty"`
 }
