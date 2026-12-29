@@ -40,13 +40,17 @@ func (f FileSource) Open(ctx context.Context) (<-chan []float32, error) {
 		defer close(out)
 		tk := time.NewTicker(20 * time.Millisecond)
 		defer tk.Stop()
-		for {
+		start := time.Now()
+		for n := 1; ; n++ {
 			frame := make([]float32, frameLen)
 			all = all[copy(frame, all):]
 			select {
 			case out <- frame:
 			case <-ctx.Done():
 				return
+			}
+			if time.Since(start) > time.Duration(n)*20*time.Millisecond { // a busy Mac skips ticks
+				continue
 			}
 			select {
 			case <-tk.C:

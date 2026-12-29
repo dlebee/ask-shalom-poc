@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
+	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 )
 
 //go:embed lab.html
@@ -60,6 +63,7 @@ func (t *take) score() {
 }
 
 type lab struct {
+	codex   bool // installed on this Mac
 	dir     string
 	real    string // the app's folder
 	engines []engine
@@ -219,7 +223,7 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if l.now != nil && !l.since.IsZero() {
 			secs = time.Since(l.since).Seconds()
 		}
-		answer(map[string]any{"engines": es, "takes": l.takes, "recording": l.now != nil, "ready": secs > 0, "secs": secs, "level": l.level, "busy": l.busy, "problem": l.problem, "live": l.live.show(), "brains": l.brains.list()}, nil)
+		answer(map[string]any{"engines": es, "takes": l.takes, "recording": l.now != nil, "ready": secs > 0, "secs": secs, "level": l.level, "busy": l.busy, "problem": l.problem, "live": l.live.show(), "codex": l.codex, "brains": l.brains.list()}, nil)
 	case "/start":
 		answer("ok", l.start(q.Get("card"), q.Get("truth"), q.Get("raw") == "1", q.Get("hints") == "1"))
 	case "/stop":
@@ -231,6 +235,39 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer("ok", nil)
 	case "/live/start":
 		answer("ok", l.startLive(q.Get("stt"), q.Get("ai"), q.Get("speak") == "1", q.Get("only") == "1"))
+	case "/live/connect":
+		offer, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil || l.live == nil {
+			answer(nil, errors.Join(errors.New("no conversation"), err))
+			return
+		}
+		answer(l.live.connect(string(offer)))
+	case "/log": // from the page
+		log.Printf("page: %.500s", q.Get("text"))
+		answer("ok", nil)
+	case "/live/sound":
+		v := l.live
+		if v == nil {
+			answer(nil, errors.New("no conversation"))
+			return
+		}
+		v.mu.Lock()
+		p := v.phone
+		v.mu.Unlock()
+		if p == nil {
+			answer(nil, errors.New("not ready yet"))
+			return
+		}
+		v.set(func() {
+			if v.Phase == "opening" { // the call is up, and hears from now on
+				v.Phase = "listening"
+			}
+		})
+		n, err := strconv.Atoi(q.Get("from"))
+		if err != nil {
+			n = -1
+		}
+		answer(p.from(r.Context(), n), nil)
 	case "/live/stop":
 		l.mu.Lock()
 		v := l.live
@@ -296,6 +333,7 @@ func player(files []string) func(bool) localvoice.Source {
 func main() {
 	serve := flag.String("serve", "", "serve the page on this address instead of opening a window, for tests")
 	files := flag.String("files", "", "WAV files (16 kHz mono), comma separated, instead of the microphone")
+	stt := flag.String("stt", "", "the speech model picked at first, for tests")
 	dir := flag.String("dir", "", "where recordings go")
 	flag.Parse()
 	conf, err := os.UserConfigDir()
@@ -322,6 +360,8 @@ func main() {
 	}
 	l.load()
 	l.real = real
+	_, err = cli.Find("codex")
+	l.codex = err == nil
 	l.brains.load(real)
 	go func() { // so the first recording's times are fair too
 		for _, e := range l.engines {
@@ -336,7 +376,7 @@ func main() {
 		Assets: application.AssetOptions{Handler: l},
 		Mac:    application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
-	app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "Shalom Voice Lab", Width: 1080, Height: 860, MinWidth: 760, MinHeight: 600, URL: "/"})
+	app.Window.NewWithOptions(application.WebviewWindowOptions{Title: "Shalom Voice Lab", Width: 1080, Height: 860, MinWidth: 760, MinHeight: 600, URL: "/#" + *stt})
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

@@ -169,6 +169,7 @@ type live struct {
 	Turns   []*turn
 	Dropped []string // said by somebody else, or by us
 	stop    context.CancelFunc
+	phone   *phone // of a call with GPT, once ready
 }
 
 type view struct {
@@ -182,6 +183,7 @@ type view struct {
 	Level   float64  `json:"level"`
 	Turns   []turn   `json:"turns"`
 	Dropped []string `json:"dropped"`
+	Ready   bool     `json:"ready"` // for the page to call GPT
 }
 
 func (v *live) show() *view {
@@ -194,7 +196,7 @@ func (v *live) show() *view {
 }
 
 func (v *live) view() *view {
-	w := &view{v.ID, v.STT, v.AI, v.On, v.Phase, v.Partial, v.Problem, v.Level, []turn{}, append([]string{}, v.Dropped...)}
+	w := &view{v.ID, v.STT, v.AI, v.On, v.Phase, v.Partial, v.Problem, v.Level, []turn{}, append([]string{}, v.Dropped...), v.phone != nil}
 	for _, t := range v.Turns {
 		w.Turns = append(w.Turns, *t)
 	}
@@ -283,6 +285,17 @@ func (l *lab) startLive(stt, ai string, speak, only bool) error {
 	if l.now != nil || l.busy || l.live != nil && l.live.On {
 		return errors.New("still busy with the last one")
 	}
+	dir := filepath.Join(l.dir, "live")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	id := time.Now().Format("20060102-150405")
+	if stt == "codex" {
+		ctx, cancel := context.WithCancel(context.Background())
+		l.live = &live{ID: id, path: filepath.Join(dir, id), STT: stt, On: true, Phase: "opening", stop: cancel}
+		go l.live.talk(ctx, l)
+		return nil
+	}
 	var e *engine
 	for i := range l.engines {
 		if l.engines[i].ID == stt {
@@ -296,12 +309,6 @@ func (l *lab) startLive(stt, ai string, speak, only bool) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(l.dir, "live")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		closeModel()
-		return err
-	}
-	id := time.Now().Format("20060102-150405")
 	ctx, cancel := context.WithCancel(context.Background())
 	v := &live{ID: id, path: filepath.Join(dir, id), STT: stt, AI: ai, On: true, Phase: "opening", stop: cancel}
 	l.live = v
