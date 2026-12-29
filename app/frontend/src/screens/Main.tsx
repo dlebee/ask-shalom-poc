@@ -13,7 +13,8 @@ import { SignInCard } from './SignIn'
 import { Avatar, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
 import { CallStrip, Composer, TalkButton, Voice } from './Composer'
-import { Divider, useSize } from './Divider'
+import { Divider, Tiles, useSize } from './Divider'
+import { LatelySlider, useLately } from './Lately'
 import { FileList, FileViewer, Files, LivePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
 
@@ -32,13 +33,10 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   // Archived sessions are nowhere but in their own list in the menu.
   const agents = everything.map((a) => ({ ...a, sessions: (a.sessions ?? []).filter((s) => !s.archived) }))
   const away = everything.flatMap((a) => (a.sessions ?? []).filter((s) => s.archived).map((s) => ({ a, s })))
-  const hours = info.settings.recentHours || 4
-  const lately = `the last ${hours === 1 ? 'hour' : hours < 48 ? `${hours} hours` : `${Math.round(hours / 24)} days`}`
-  const [busyOnly, setBusyOnly] = useState(() => localStorage.getItem('menu.active') === 'yes')
-  const turnBusy = () => { setBusyOnly(!busyOnly); localStorage.setItem('menu.active', busyOnly ? 'no' : 'yes') }
-  // What the switch leaves, in the menu and in 3D: at work or used in the last hours, the one you have open, and the
+  const time = useLately(), lately = time.words, busyOnly = !!lately
+  // What the slider leaves, in the menu and in 3D: at work or used in the last hours, the one you have open, and the
   // parents of those. What waits for you since longer is in its own list.
-  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || Date.now() - s.active < hours * 3600_000 || same(space ? beside : selected, inAgent(a, s)) || forksOf(a, s).some((f) => stays(a, f))
+  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || Date.now() - s.active < time.hours * 3600_000 || same(space ? beside : selected, inAgent(a, s)) || forksOf(a, s).some((f) => stays(a, f))
   const { openMenu, bringBack, ui } = useArchive(agents, (p) => (space ? setBeside(p) : setSelected(p)), (p) => { if (same(p, selected)) select(null); if (same(p, beside)) setBeside(null) })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
@@ -66,10 +64,11 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
   const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
   const [startIn, setStartIn] = useState<{ workspace: string } | null>(null) // asked for in the menu, for the overview's form
-  const side = useSize('menu', 184, 120, 420) // px
+  const side = useSize('menu', 184) // px
   const [roomy, setRoomy] = useState(false) // a file is open in it
-  const talkSide = useSize('beside', 440, 320, 820) // px, next to the 3D view
-  const half = useSize('shalom', 50, 25, 75) // Shalom's share of the rest, in %
+  const talkOnly = useSize('beside', 440), talkAndFile = useSize('beside-file', Math.min(880, innerWidth * 0.58)) // px, next to the 3D view
+  const talkSide = roomy ? talkAndFile : talkOnly
+  const half = useSize('shalom', 50, 100) // Shalom's share of the rest, in %
 
   const open = selected && !selected.session
     ? agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)
@@ -83,16 +82,16 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar view={view} show={show} lately={lately} busyOnly={busyOnly} turnBusy={turnBusy} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
+        <Sidebar view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
           onSelect={(p) => { setStartIn(null); if (space && p?.session) setBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
         {space ? (
-          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} filter={busyOnly ? lately : ''} picked={beside} onOpen={setBeside} onMenu={openMenu} />
+          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} time={time} picked={beside} onOpen={setBeside} onMenu={openMenu} />
             {beside && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
-              <aside class={`beside${roomy ? ' roomy' : ''}`} style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
+              <aside class="beside" style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
                 <Direct key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
-                  onAgent={() => setSelected({ ...beside, session: '' })} onFull={() => setSelected(beside)} onClose={() => setBeside(null)} onRight={setRoomy} />
+                  onAgent={() => setSelected({ ...beside, session: '' })} onFull={() => setSelected(beside)} onClose={() => { setBeside(null); setRoomy(false) }} onRight={setRoomy} />
               </aside>
             </>}
           </Suspense>
@@ -118,8 +117,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
 type Away = { a: AgentView; s: SessionView }
 
 // selected is null for Shalom, and undefined while the 3D view is there.
-function Sidebar({ view, show, lately, busyOnly, turnBusy, stays, agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent }: {
-  view: string; show: (v: string) => void; lately: string; busyOnly: boolean; turnBusy: () => void; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
+function Sidebar({ view, show, lately, busyOnly, time, stays, agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent }: {
+  view: string; show: (v: string) => void; lately: string; busyOnly: boolean; time: ReturnType<typeof useLately>; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
   agents: AgentView[]; selected: PaneRef | null | undefined; onSelect: (p: PaneRef | null) => void
   onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void
 }) {
@@ -148,9 +147,7 @@ function Sidebar({ view, show, lately, busyOnly, turnBusy, stays, agents, away, 
         </div>
         <button class="icon-btn" aria-label="New agent" title="New agent" onClick={onNewAgent}>+</button>
       </div>
-      {agents.length > 0 && <button class="busy-switch" role="switch" aria-checked={busyOnly} title={`Only what is at work or was used in ${lately}. Settings has the hours`} onClick={turnBusy}>
-        <span class="track" aria-hidden="true" />Active only
-      </button>}
+      {agents.length > 0 && <LatelySlider of={time} />}
       {need.length > 0 && <button class="waiting-row" aria-pressed={only} title={only ? 'Show all again' : 'Show only these'} onClick={() => setWaiting(!only)}>
         <span class="dot dot-needs-you" />{need.length} waiting for you
       </button>}
@@ -426,10 +423,7 @@ function Live({ agents, focus, file, onFile, onOpen }: {
         </div>
       )}
       {many && all.length > 1 && !file ? (
-        <div class="many">
-          {shown.map((x) => <LiveSession key={refKey(x.p)} small pane={x.p} own={x.own} workspace={workspaceOf(agents, x.p)} file="" onFile={(path) => onFile(path ? { ...x.p, path } : null)} onOpen={() => onOpen(x.p)} />)}
-          {!shown.length && <span class="muted">Pick the sessions to see above.</span>}
-        </div>
+        shown.length ? <Tiles items={shown.map((x) => ({ key: refKey(x.p), view: <LiveSession small pane={x.p} own={x.own} workspace={workspaceOf(agents, x.p)} file="" onFile={(path) => onFile(path ? { ...x.p, path } : null)} onOpen={() => onOpen(x.p)} /> }))} /> : <span class="muted">Pick the sessions to see above.</span>
       ) : now ? <LiveSession key={refKey(now.p)} own={now.own} workspace={workspaceOf(agents, file ?? now.p)} pane={file ? { target: file.target, namespace: file.namespace, agent: file.agent, session: file.session } : now.p} file={file ? file.path : ''} onFile={(path) => onFile(path ? { ...now.p, path } : null)} onOpen={() => onOpen(now.p)} />
         : <div class="pane pane-empty"><span class="muted">No agent is working yet. Ask Shalom to start something, and you'll see it here.</span></div>}
     </aside>
@@ -515,11 +509,11 @@ function Direct({ info, pane, workspace, agent, onAgent, onFull, onClose, onRigh
   // A file, or the page the agent shows, stands to the right of the conversation. Without the room for both it is in its place.
   const right = file ? <FileViewer key={file} beside pane={pane} path={file} onClose={() => setFile('')} />
     : view === 'page' ? <LivePage key={page!.path} pane={pane} page={page!} onClose={() => setChoice('chat')} /> : null
-  const share = useSize('viewer', 55, 25, 75) // of the width, in %
+  const share = useSize('viewer', 55, 100) // of the width, in %
   const body = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(true)
   useEffect(() => {
-    const o = new ResizeObserver(([e]) => setWide(e.contentRect.width >= 620))
+    const o = new ResizeObserver(([e]) => setWide(e.contentRect.width >= 420))
     o.observe(body.current!)
     return () => o.disconnect()
   }, [])

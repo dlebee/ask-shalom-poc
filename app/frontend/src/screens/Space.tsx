@@ -9,6 +9,7 @@ import { type Bot, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
 import { Avatar } from './common'
+import { LatelySlider, type useLately } from './Lately'
 
 const WATCHED = 12
 
@@ -40,8 +41,8 @@ const calm = (s: SessionView): Doing => {
 }
 
 // agents have only the sessions that the menu shows too.
-export default function SpaceView({ agents, byFolder, filter, picked, onOpen, onMenu }: {
-  byFolder: boolean; agents: AgentView[]; filter: string; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
+export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMenu }: {
+  byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const space = useRef<Space | null>(null)
@@ -155,8 +156,9 @@ export default function SpaceView({ agents, byFolder, filter, picked, onOpen, on
         </div>
       </div>
       {error && <p class="form-error" role="alert">{error}</p>}
-      {!all.length && <p class="note space-empty">{filter ? `Nothing was used in ${filter}. Turn off “Active only” in the menu to see all.` : 'No sessions yet.'}</p>}
-      <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot to talk to it{filter && ` · Only ${filter}`}</span><div class="space-tools" role="group" aria-label="Move the view">
+      {!all.length && <p class="note space-empty">{time.words ? `Nothing was used in ${time.words}. Move the slider to see more.` : 'No sessions yet.'}</p>}
+      <div class="space-time"><LatelySlider of={time} /></div>
+      <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot to talk to it</span><div class="space-tools" role="group" aria-label="Move the view">
         {([['Closer', '+', { nearer: 0.7 }], ['Further away', '−', { nearer: 1.43 }], ['Turn left', '↺', { turn: 0.4 }], ['Turn right', '↻', { turn: -0.4 }]] as const).map(([what, sign, by]) => <button key={what} class="icon-btn" aria-label={what} title={what} onClick={() => space.current?.step(by)}>{sign}</button>)}
         <button class="icon-btn" aria-label={round ? 'Square sections' : 'Round sections'} title={round ? 'Square sections' : 'Round sections'} onClick={() => { space.current?.shapes(!round); setRound(!round) }}>{round ? '▢' : '◯'}</button>
         <button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button>
