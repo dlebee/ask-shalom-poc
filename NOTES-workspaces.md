@@ -124,8 +124,15 @@ listed. The menu folds the sleeping ones away, and Shalom's model gets the last 
 
 **Claude Desktop isn't needed (Dec 29).** A session nobody has open is continued with `claude -p --resume` in its folder
 (`target/local/wake.go`): same conversation, with the owner's settings. Its approvals and questions come to Ask Shalom (`--permission-prompt-tool stdio`, as the Agent SDK does it): Approve, Not
-yet, or words. It goes on when the app is closed; an approval nobody can give then counts as a no. One that is open in Claude is left alone, or gets the words
-through the mod if that is loaded; the mod is optional and belongs to the separate extension.
+yet, or words. It goes on when the app is closed; an approval nobody can give then counts as a no. One that is open in
+Claude is never continued that way: a second Claude on an open conversation isn't seen by the first, and what it was told
+drops out once the first goes on (tried Dec 29).
+
+**Ask Shalom Link (Dec 29).** For those, `target/local/link` is a small Claude Code plugin that takes the messages the app
+leaves in `~/.shalom/claude/<id>.in`. Settings installs it by copying it to `~/.claude/skills/ask-shalom-link` (`link.go`), from where
+Claude loads it into every session it starts. The voice extension for Claude itself is another project, in its own repo.
+Checked with throwaway sessions of Claude Code, also the build Claude Desktop runs; not yet inside Claude Desktop.
+
 Checked: `LOCAL_WAKE=1 go test ./target/local -run TestWakeForReal`, and once with a session of Claude Desktop, which then
 had both messages. Not checked: Desktop opening a session while Ask Shalom's turn is still at work.
 

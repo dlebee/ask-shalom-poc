@@ -15,13 +15,17 @@ import (
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
-// A Claude session takes words from outside through the Ask Shalom mod, a Claude Code plugin loaded in
+// A Claude session takes words from outside through Ask Shalom Link (link.go), a Claude Code plugin loaded in
 // that session, or in one that passes texts on to the others. It keeps <session id>.json about itself in modDir while it is open, and takes the texts put
 // in <session id>.in there as *.txt, each once, in the order of their names. The answer is read from the
 // session's own conversation.
 
-// heard is what the mod puts before the words, so the session knows they weren't typed into it.
-const heard = "Heard by voice through Ask Shalom: "
+// What is put before the words, so the session knows they weren't typed into it: by the voice extension, and by
+// Ask Shalom Link (link.go).
+const (
+	heard   = "Heard by voice through Ask Shalom: "
+	written = "From the user, through Ask Shalom: "
+)
 
 // CantReceive is the note on a session that is open in Claude, without the mod.
 const CantReceive = "Open in Claude: write to it there"
@@ -124,7 +128,10 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 	}
 	box := c.c.box(r)
 	if box == "" {
-		return fmt.Errorf("not sent: %s is open in Claude right now. Write to it there, or send this again once Claude is closed or has put that session to sleep", r.Name)
+		if LinkState(ClaudeDir()) == LinkMissing {
+			return fmt.Errorf("not sent: %s is open in Claude right now. To write to open sessions from here, install Ask Shalom Link in Settings, under This Mac", r.Name)
+		}
+		return fmt.Errorf("not sent: %s is open in Claude since before Ask Shalom Link was installed. It takes messages once Claude has started it again: quit Claude and open it", r.Name)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {

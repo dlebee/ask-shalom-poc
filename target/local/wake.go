@@ -118,7 +118,8 @@ func startClaude(j job) (wait func() error, err error) {
 			cmd.Env = append(cmd.Env, e)
 		}
 	}
-	out, err := os.CreateTemp("", "ask-shalom-*") // private to the owner
+	cmd.Env = append(cmd.Env, "ASK_SHALOM_INSIDE=1") // the link stays out of it
+	out, err := os.CreateTemp("", "ask-shalom-*")    // private to the owner
 	if err != nil {
 		return nil, err
 	}

@@ -58,11 +58,13 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
   const [installing, setInstalling] = useState<string>('')
   const [error, setError] = useState('')
   const [now, setNow] = useState(Date.now())
+  const [link, setLink] = useState('') // Ask Shalom Link: missing, old or installed
 
   const load = () => Backend.Targets().then((t) => setTargets(t ?? []))
   useEffect(() => {
     load()
     Backend.ConfigFiles().then((f) => setFiles(f ?? []))
+    Backend.Link().then(setLink)
     const t = setInterval(() => { setNow(Date.now()) }, 5000)
     const r = setInterval(load, 20000)
     return () => { clearInterval(t); clearInterval(r) }
@@ -83,6 +85,10 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
       onSettings(await Backend.AddComputer())
       await load()
     } catch (e) { setError(errText(e)) }
+  }
+  const setUpLink = async (how: () => Promise<string>) => {
+    setError('')
+    try { setLink(await how()) } catch (e) { setError(errText(e)) }
   }
   const remove = async (name: string) => {
     onSettings(await Backend.RemoveTarget(name))
@@ -183,8 +189,21 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
             {targets && (targets.some((t) => t.ref.platform === 'local') ? <span class="ok">Added</span>
               : <button class="btn btn-primary btn-sm" onClick={addMac}>Add</button>)}
           </div>
-          <div class="card-row"><span class="note">See the sessions you have open in Claude on this Mac, by folder, and talk to them through Shalom. Ask Shalom reads what is said in one only when you open it or ask about it. Shalom's model does see the names of the sessions and folders.</span></div>
-          <div class="card-row"><span class="note">It goes on with the same conversations, also when Claude is closed. A session you have open in Claude right now is only shown: write to it there.</span></div>
+          <div class="card-row"><span class="note">See your recent Claude sessions on this Mac, by folder, and talk to them through Shalom. Ask Shalom reads what is said in one only when you open it or ask about it. Shalom's model does see the names of the sessions and folders.</span></div>
+          <div class="card-row"><span class="note">It goes on with the same conversations, also when Claude is closed.</span></div>
+        </div>
+        <div class="card" style={{ maxWidth: '680px', marginTop: '12px' }}>
+          <div class="card-head">
+            <b>Ask Shalom Link, for sessions open in Claude</b>
+            <span class="row-between" style={{ gap: '8px' }}>
+              {link === 'installed' && <span class="ok">Installed</span>}
+              {link === 'missing' && <button class="btn btn-primary btn-sm" onClick={() => setUpLink(Backend.InstallLink)}>Install</button>}
+              {link === 'old' && <button class="btn btn-primary btn-sm" onClick={() => setUpLink(Backend.InstallLink)}>Update</button>}
+              {(link === 'installed' || link === 'old') && <button class="btn btn-outline btn-sm" onClick={() => setUpLink(Backend.RemoveLink)}>Remove</button>}
+            </span>
+          </div>
+          <div class="card-row"><span class="note">While a session is open in Claude, only Claude can write to it. This small extension for Claude passes your messages on to it. It has no microphone, sends nothing anywhere, and doesn't read your conversations. Any program you run on this Mac could leave a message for it too.</span></div>
+          <div class="card-row"><span class="note">It goes into every Claude session you start from then on. For those open now, quit Claude and open it again. Sessions that aren't open don't need it.</span></div>
         </div>
       </section>
 

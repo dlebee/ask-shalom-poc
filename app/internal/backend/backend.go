@@ -300,6 +300,20 @@ func (b *Backend) AddComputer() (Settings, error) {
 	})
 }
 
+// Link is the state of Ask Shalom Link in the owner's Claude: missing, old or installed.
+func (b *Backend) Link() string { return local.LinkState(b.w.ClaudeDir) }
+
+// InstallLink installs it or brings it up to date, RemoveLink takes it away; both say the state it is in then.
+func (b *Backend) InstallLink() (string, error) {
+	err := local.InstallLink(b.w.ClaudeDir)
+	return b.Link(), err
+}
+
+func (b *Backend) RemoveLink() (string, error) {
+	err := local.RemoveLink(b.w.ClaudeDir)
+	return b.Link(), err
+}
+
 func (b *Backend) RemoveTarget(name string) (Settings, error) {
 	b.fl.forget(name)
 	return b.st.update(func(s *Settings) {

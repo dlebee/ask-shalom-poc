@@ -3,6 +3,8 @@ package fake
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -21,16 +23,17 @@ func Wiring(seed bool) backend.Wiring {
 		mode = "demo"
 	}
 	return backend.Wiring{
-		Mode:     mode,
-		Open:     w.Open,
-		Discover: discover{},
-		Model:    &Model{},
-		Memory:   &Memory{},
-		Voice:    &Voice{},
-		Vault:    &keeper{},
-		Ollama:   func(context.Context, string, bool) error { return nil },
-		Programs: Programs,
-		Choices:  func(context.Context) []session.Model { return models },
+		Mode:      mode,
+		Open:      w.Open,
+		Discover:  discover{},
+		Model:     &Model{},
+		Memory:    &Memory{},
+		Voice:     &Voice{},
+		Vault:     &keeper{},
+		ClaudeDir: filepath.Join(os.TempDir(), fmt.Sprintf("ask-shalom-demo-%d", os.Getpid())), // never the real one
+		Ollama:    func(context.Context, string, bool) error { return nil },
+		Programs:  Programs,
+		Choices:   func(context.Context) []session.Model { return models },
 		NewModel: func(p session.ModelPick) (shalom.Model, func(), error) {
 			n, _ := strconv.Atoi(strings.TrimSuffix(p.Window, "k"))
 			return &Model{name: p.Model, size: n}, func() {}, nil

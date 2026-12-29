@@ -110,6 +110,13 @@ export function InstallDefinition(name: string): $CancellablePromise<$models.Tar
 }
 
 /**
+ * InstallLink installs it or brings it up to date, RemoveLink takes it away; both say the state it is in then.
+ */
+export function InstallLink(): $CancellablePromise<string> {
+    return $Call.ByID(3031115251);
+}
+
+/**
  * InstallVoice downloads what listening needs. Its progress comes as EventVoiceSetup.
  */
 export function InstallVoice(): $CancellablePromise<$models.VoiceSetup> {
@@ -129,6 +136,13 @@ export function InstallVoiceExtra(id: string): $CancellablePromise<$models.Voice
  */
 export function LearnVoice(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(1969427084);
+}
+
+/**
+ * Link is the state of Ask Shalom Link in the owner's Claude: missing, old or installed.
+ */
+export function Link(): $CancellablePromise<string> {
+    return $Call.ByID(1142541076);
 }
 
 /**
@@ -215,6 +229,10 @@ export function ReadAloud(key: string, text: string): $CancellablePromise<void> 
 
 export function ReadAnswer(p: $models.PaneRef): $CancellablePromise<void> {
     return $Call.ByID(330997874, p);
+}
+
+export function RemoveLink(): $CancellablePromise<string> {
+    return $Call.ByID(273229412);
 }
 
 export function RemoveTarget(name: string): $CancellablePromise<$models.Settings> {

@@ -262,7 +262,7 @@ func TestSend(t *testing.T) {
 	earlier := `{"type":"assistant","uuid":"e","timestamp":"` + at + `","message":{"content":[{"type":"text","text":"Something earlier."}]}}` + "\n"
 	write(earlier)
 	is("running")
-	write(earlier + `{"type":"user","uuid":"u","timestamp":"` + at + `","message":{"content":"The ask-shalom plugin sent a message:\nHeard by voice through Ask Shalom: run the tests\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns."}}` + "\n" +
+	write(earlier + `{"type":"user","uuid":"u","timestamp":"` + at + `","message":{"content":"The ask-shalom-link plugin sent a message:\nFrom the user, through Ask Shalom: run the tests\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns."}}` + "\n" +
 		`{"type":"assistant","uuid":"a","timestamp":"` + at + `","message":{"content":[{"type":"text","text":"They pass."}]}}` + "\n")
 	is("idle")
 	// Words that nobody takes are taken back.

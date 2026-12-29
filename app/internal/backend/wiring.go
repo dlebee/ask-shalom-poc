@@ -21,15 +21,16 @@ import (
 // Backend only to these interfaces, so swapping a fake for a real implementation changes nothing
 // above this line.
 type Wiring struct {
-	Mode     string // fake, demo, real
-	Open     target.Opener
-	Discover Discoverer
-	Model    shalom.Model
-	Memory   shalom.Memory
-	Voice    shalom.Voice
-	Live     shalom.LiveCaller // nil: none
-	Vault    VaultKeeper       // nil: none
-	Programs func() []ProgramChoice
+	ClaudeDir string // where the owner's Claude keeps its own; Ask Shalom Link goes there
+	Mode      string // fake, demo, real
+	Open      target.Opener
+	Discover  Discoverer
+	Model     shalom.Model
+	Memory    shalom.Memory
+	Voice     shalom.Voice
+	Live      shalom.LiveCaller // nil: none
+	Vault     VaultKeeper       // nil: none
+	Programs  func() []ProgramChoice
 	// Choices are what Shalom's model can be now; NewModel makes one, and a function that releases it.
 	Choices  func(ctx context.Context) []session.Model
 	NewModel func(session.ModelPick) (shalom.Model, func(), error)

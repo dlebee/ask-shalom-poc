@@ -1,0 +1,109 @@
+package local
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestLinkForReal sends through the link into a Claude session of its own that stays open, and asks that session
+// whether it knows. LOCAL_LINK is the claude to use, 1 for the usual one.
+func TestLinkForReal(t *testing.T) {
+	bin := os.Getenv("LOCAL_LINK")
+	if bin == "" {
+		t.Skip("LOCAL_LINK=1 starts a throwaway Claude session (haiku)")
+	} else if bin == "1" {
+		bin = "claude"
+	}
+	dir := real(t.TempDir())
+	t.Setenv("ASK_SHALOM_DIR", filepath.Join(dir, "shalom"))
+	plugin, err := filepath.Abs("link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "-p", "--model", "haiku", "--plugin-dir", plugin, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	cmd.Dir = dir
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "CLAUDE") && !strings.HasPrefix(e, "ASK_SHALOM_INSIDE") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := time.AfterFunc(55*time.Second, func() { _ = cmd.Process.Kill() })
+	defer stop.Stop()
+	type result struct {
+		Type string `json:"type"`
+		ID   string `json:"session_id"`
+		Text string `json:"result"`
+	}
+	results := make(chan result, 9)
+	go func() {
+		defer close(results)
+		for r := bufio.NewReader(out); ; {
+			l, err := r.ReadBytes('\n')
+			var e result
+			if json.Unmarshal(l, &e) == nil && e.Type == "result" {
+				results <- e
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	typed := func(s string) result {
+		fmt.Fprintf(in, `{"type":"user","message":{"role":"user","content":%q}}`+"\n", s)
+		return <-results
+	}
+	id := typed("Fact 1: my cat is Pixel. Reply only: ok").ID
+	cl := newClaude()
+	cl.temp, cl.desktop = nil, filepath.Join(dir, "none")
+	if f := transcript(cl.home, id); id != "" && f != "" {
+		t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(f)) }) // that folder's only
+	}
+	c := &client{c: cl}
+	rows, err := cl.list(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := ""
+	for _, r := range rows {
+		if r.id == id {
+			name = r.Name
+			if r.Note != "" {
+				t.Errorf("note %q", r.Note)
+			}
+		}
+	}
+	if name == "" {
+		t.Fatal("not listed")
+	}
+	start := time.Now()
+	if err := c.Send(t.Context(), name, "Fact 2: my dog is Waffle. Reply only: ok"); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("answered %q after %v", (<-results).Text, time.Since(start).Round(100*time.Millisecond))
+	knows := typed("Which facts have I told you? List only the facts.").Text
+	t.Logf("the open session knows: %q", knows)
+	if !strings.Contains(knows, "Waffle") {
+		t.Fail()
+	}
+	chat, err := c.Chat(t.Context(), name)
+	if err != nil || len(chat.Messages) < 4 || chat.Messages[2].Text != "Fact 2: my dog is Waffle. Reply only: ok" {
+		t.Errorf("%v %+v", err, chat.Messages)
+	}
+	_ = in.Close()
+	_ = cmd.Wait()
+	if _, err := os.Stat(filepath.Join(cl.mods, id+".json")); err == nil {
+		t.Error("still says it takes messages")
+	}
+}

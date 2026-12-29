@@ -99,7 +99,7 @@ var reminder = regexp.MustCompile(`(?s)<system-reminder[^>]*>.*?</system-reminde
 
 // passedOn is a text given through the mod, in the words Claude Code puts around it: those for what a plugin
 // submits, or those for a message from another session, the one that passed it on.
-var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*|(?:Another Claude session sent a message:\s*)?<cross-session-message[^>]*>\s*)?` + regexp.QuoteMeta(heard) +
+var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*|(?:Another Claude session sent a message:\s*)?<cross-session-message[^>]*>\s*)?` + `(?:` + regexp.QuoteMeta(heard) + `|` + regexp.QuoteMeta(written) + `)` +
 	`(.*?)(?:\s*This is how Claude Code surfaces a prompt a plugin submits.*|\s*(?:<artifact-content-authored-by-others/>.*)?</cross-session-message>.*)?$`)
 
 // said does what program/claude does with jq inside an agent: keeps what was said and the names of the

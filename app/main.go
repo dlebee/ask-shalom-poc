@@ -21,6 +21,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/target"
 	_ "github.com/dlebee/ask-shalom-poc/target/kevaso"
 	_ "github.com/dlebee/ask-shalom-poc/target/kubernetes"
+	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
 //go:embed all:frontend/dist
@@ -42,6 +43,7 @@ func wiring() backend.Wiring {
 	case "fake":
 		return fake.Wiring(false)
 	default:
+		_ = os.Setenv("ASK_SHALOM_INSIDE", "1") // Shalom's own Claude is no session to send messages to
 		spec := models.Default()
 		model, _, err := models.New(spec)
 		if err != nil {
@@ -59,7 +61,8 @@ func wiring() backend.Wiring {
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
 			Model: model, Memory: mem, Voice: voice, Live: gptlive.New(voice), Vault: vault.New(),
-			Choices: models.List, NewModel: models.Pick, Ollama: models.Ollama,
+			ClaudeDir: local.ClaudeDir(),
+			Choices:   models.List, NewModel: models.Pick, Ollama: models.Ollama,
 		}
 	}
 }
