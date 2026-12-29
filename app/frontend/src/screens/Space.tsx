@@ -2,15 +2,16 @@
 import { layLabels, type Label } from '../labels'
 import { askLine } from '../ask'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import type { AgentView, PaneRef, SessionView } from '../api'
+import type { AgentView, AppInfo, PaneRef, SessionView } from '../api'
 import { agentColor } from '../agentColor'
 import { type Doing, doing } from '../doing'
 import { type Bot, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
-import { DoneButton, type SetDone } from './Archive'
+import type { SetDone } from './Archive'
 import { Avatar } from './common'
 import { LatelySlider, type useLately } from './Lately'
+import { Wheel, followRobot } from './Wheel'
 
 const WATCHED = 12
 
@@ -42,7 +43,7 @@ const calm = (s: SessionView): Doing => {
 }
 
 // agents have only the sessions that the menu shows too.
-export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMenu, setDone }: { setDone: SetDone;
+export default function SpaceView({ info, agents, byFolder, time, picked, onOpen, onMenu, setDone }: { info: AppInfo; setDone: SetDone;
   byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -72,6 +73,10 @@ export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMe
   now.current = all
   const over = useRef('') // the robot the mouse is on
   const drawn = useRef('')
+  const [wheel, setWheel] = useState('') // the robot whose options are open
+  const ring = useRef<HTMLDivElement | null>(null), ringed = useRef(''), nudged = useRef('')
+  ringed.current = wheel
+  const inRing = all.find((x) => x.key === wheel)
   const pick = useRef(picked)
   pick.current = picked
   const same = (p: PaneRef) => { const q = pick.current; return !!q && q.session === p.session && q.agent === p.agent && q.namespace === p.namespace && q.target === p.target }
@@ -90,6 +95,12 @@ export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMe
   useEffect(() => {
     try {
       space.current = new Space(host.current!, (spots) => {
+        const mid = ring.current && spots.find((p) => p.key === ringed.current)
+        if (mid) {
+          const off = followRobot(ring.current!, mid, host.current!.clientWidth, host.current!.clientHeight), what = `${ringed.current} ${ring.current!.dataset.saying}`
+          if (nudged.current !== what && Math.hypot(off.x, off.y) > 6) space.current?.shift(off.x, off.y) // the robot comes to its ring
+          nudged.current = what
+        } else nudged.current = ''
         const says = new Map(now.current.map((o) => [o.key, o]))
         const ls: Label[] = spots.map((p) => {
           const o = says.get(p.key)
@@ -141,27 +152,27 @@ export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMe
         onClick={(e) => {
           if (e.target !== host.current?.querySelector('canvas') || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) > 4) return // turned, not clicked
           const s = under(e)
-          if (s?.more) turn(s.key)
-          else if (s) choose(s)
+          setWheel(!s || s.key === wheel ? '' : s.key)
         }}
         onPointerMove={(e) => { if (e.target instanceof HTMLCanvasElement) over.current = e.buttons ? '' : space.current?.at(e.clientX, e.clientY) ?? '' }}
         onContextMenu={(e) => { if (!(e.target instanceof HTMLCanvasElement)) return; e.preventDefault(); const s = under(e); if (s) onMenu(e, s.pane, s.s) }}>
         <div class="space-labels">
           {all.map((x) => (
             <div key={x.key} ref={label(x.key)} onPointerEnter={() => { over.current = x.key }} onPointerLeave={() => { over.current = '' }}>
-            <button aria-current={same(x.pane)} class={`bot-name kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={`${x.s.name}\n${x.pane.agent}\n${x.doing.text}`} onClick={() => choose(x)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
+            <button aria-current={same(x.pane)} class={`bot-name${x.key === wheel ? ' hushed' : ''} kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={`${x.s.name}\n${x.pane.agent}\n${x.doing.text}`} onClick={() => setWheel(x.key)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
               <b>{x.s.name}</b><span>{x.doing.text}</span>
             </button>
-            <DoneButton p={x.pane} s={x.s} setDone={setDone} />
             {x.more > 0 && <button class="bot-more" aria-expanded={!!open[x.key]} title={open[x.key] ? 'Hide what was forked from it' : 'Show what was forked from it'} onClick={() => turn(x.key)}>{open[x.key] ? '−' : `+${x.more}`}</button>}
             </div>
           ))}
         </div>
       </div>
+      {inRing && <div class="space-wheel"><Wheel key={wheel} of={ring} info={info} pane={inRing.pane} s={inRing.s} doing={inRing.doing.text} forks={inRing.more} forksOpen={!!open[wheel]}
+        onForks={() => turn(wheel)} onOpen={() => choose(inRing)} onDone={() => setDone(inRing.pane, inRing.s, true)} onMore={(e) => onMenu(e, inRing.pane, inRing.s)} onClose={() => setWheel('')} /></div>}
       {error && <p class="form-error" role="alert">{error}</p>}
       {!all.length && <p class="note space-empty">{time.words ? `Nothing was used in ${time.words}. Move the slider to see more.` : 'No sessions yet.'}</p>}
       <div class="space-time"><LatelySlider of={time} /></div>
-      <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot to talk to it</span><div class="space-tools" role="group" aria-label="Move the view">
+      <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot for what you can do</span><div class="space-tools" role="group" aria-label="Move the view">
         {([['Closer', '+', { nearer: 0.7 }], ['Further away', '−', { nearer: 1.43 }], ['Turn left', '↺', { turn: 0.4 }], ['Turn right', '↻', { turn: -0.4 }]] as const).map(([what, sign, by]) => <button key={what} class="icon-btn" aria-label={what} title={what} onClick={() => space.current?.step(by)}>{sign}</button>)}
         <button class="icon-btn" aria-label={round ? 'Square sections' : 'Round sections'} title={round ? 'Square sections' : 'Round sections'} onClick={() => { space.current?.shapes(!round); setRound(!round) }}>{round ? '▢' : '◯'}</button>
         <button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button>

@@ -62,7 +62,7 @@ func wiring() backend.Wiring {
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
 			Model: model, Memory: mem, Voice: voice, Live: gptlive.New(voice), Vault: vault.New(),
 			ClaudeDir: local.ClaudeDir(),
-			Choices:   models.List, NewModel: models.Pick, Ollama: models.Ollama,
+			Choices:   models.List, NewModel: models.Pick, Ollama: models.Ollama, Suggest: models.Suggest,
 		}
 	}
 }

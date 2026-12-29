@@ -13,7 +13,8 @@ export const Voice = createContext<VoiceState>({ mode: '', phase: '', to: null, 
 
 const join = (a: string, b: string) => (a && b ? `${a.trimEnd()} ${b}` : a || b)
 
-export function Composer({ info, to, placeholder, text, setText, onSend }: {
+export function Composer({ info, to, placeholder, text, setText, onSend, listen, noCall }: {
+  listen?: boolean; noCall?: boolean // listen starts right away
   info: AppInfo; to: PaneRef | null; placeholder: string; text: string; setText: (t: string) => void; onSend: (t: string) => void
 }) {
   const voice = useContext(Voice)
@@ -39,6 +40,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
     addEventListener('keydown', esc)
     return () => removeEventListener('keydown', esc)
   }, [dictating])
+  useEffect(() => { if (listen && pushToTalk && !voice.mode) begin('dictate') }, [])
   // Leaving the page drops a dictation; a call goes on.
   const now = useRef(voice.mode)
   now.current = voice.mode
@@ -84,7 +86,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
           placeholder={dictating ? 'Listening…' : placeholder} autoComplete="off"
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }} />
-        {to && !onCall && liveCall && !dictating && (
+        {to && !noCall && !onCall && liveCall && !dictating && (
           <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={engine === 'gpt-live' ? `Call ${who} with GPT Live` : `Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
         )}
         {!onCall && (

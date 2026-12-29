@@ -170,6 +170,12 @@ type Chat struct {
 	Messages  []Message `json:"messages"`
 }
 
+// Suggestion is where a session stands and what the user could answer, by a small model on the user's machine.
+type Suggestion struct {
+	Status  string   `json:"status,omitempty"`
+	Replies []string `json:"replies,omitempty"`
+}
+
 type Message struct {
 	ID   string `json:"id"`   // stable while the session lives; a message keeps it as its text grows
 	Role string `json:"role"` // you, agent, tool, note

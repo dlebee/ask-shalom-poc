@@ -7,6 +7,7 @@ export type {
     Model,
     ModelPick,
     Page,
+    Suggestion,
     Window,
     Workspace,
     WorkspaceRequest

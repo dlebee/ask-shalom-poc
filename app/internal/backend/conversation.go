@@ -60,3 +60,39 @@ func (b *Backend) Conversation(p PaneRef) Conversation {
 	}
 	return out
 }
+
+// Suggest says where a session stands and what you could answer, once it has stopped. Nothing is sent by it.
+// Without a model on this machine, or while the session works or asks for a permission, there is nothing.
+func (b *Backend) Suggest(p PaneRef) (session.Suggestion, error) {
+	var none session.Suggestion
+	if b.w.Suggest == nil {
+		return none, nil
+	}
+	c := b.Conversation(p)
+	if c.Error != "" || atWork(c.State) || len(c.Messages) == 0 {
+		return none, nil
+	}
+	last := c.Messages[len(c.Messages)-1]
+	key := p.key() + "\n" + last.ID + "\n" + last.Text
+	b.mu.Lock()
+	had := b.suggested
+	b.mu.Unlock()
+	if had.key == key {
+		return had.s, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s, err := b.w.Suggest(ctx, b.st.get().Shalom, c.Messages)
+	if err != nil {
+		return none, err
+	}
+	b.mu.Lock()
+	b.suggested = suggested{key, s}
+	b.mu.Unlock()
+	return s, nil
+}
+
+type suggested struct {
+	key string // the session and its last words
+	s   session.Suggestion
+}

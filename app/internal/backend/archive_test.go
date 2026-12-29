@@ -1,11 +1,13 @@
 package backend_test
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
@@ -87,5 +89,30 @@ func TestDoneForNow(t *testing.T) {
 	}
 	if err := b.SetDone(p, true); err == nil {
 		t.Fatal("it is at work")
+	}
+}
+
+func TestSuggest(t *testing.T) {
+	w, asked := fake.Wiring(true), 0
+	w.Suggest = func(_ context.Context, _ session.ModelPick, said []session.Message) (session.Suggestion, error) {
+		asked++
+		return session.Suggestion{Replies: []string{"Push it"}}, nil
+	}
+	b, err := backend.New(w, filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.AddTarget(backend.ConfigFile{Path: "~/.kevaso/config.yaml", Platform: "kevaso"}, "personal"); err != nil {
+		t.Fatal(err)
+	}
+	docs := backend.PaneRef{Target: "personal", Namespace: "kevaso", Agent: "builder", Session: "docs"}
+	for range 2 {
+		if s, err := b.Suggest(docs); err != nil || len(s.Replies) != 1 || asked != 1 {
+			t.Fatal(s, err, asked)
+		}
+	}
+	asks := backend.PaneRef{Target: "personal", Namespace: "kevaso", Agent: "reviewer", Session: "pr-12"}
+	if s, _ := b.Suggest(asks); len(s.Replies) > 0 || asked != 1 {
+		t.Fatal("a permission is answered where it is asked", s, asked)
 	}
 }

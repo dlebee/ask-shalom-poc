@@ -500,6 +500,12 @@ export class Space {
     } else this.go(from.at.clone().add(by), from.far * nearer)
   }
 
+  // shift moves what is in sight by so many pixels.
+  shift(x: number, y: number) {
+    const k = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / this.renderer.domElement.clientHeight
+    this.step({ x: -x * k, z: (-y * k) / Math.max(0.3, Math.cos(this.look.getPolarAngle())) })
+  }
+
   // follow takes the camera a bit closer to its goal, and never lets the floor out of sight.
   private follow() {
     const t = this.look.target, was = t.clone()

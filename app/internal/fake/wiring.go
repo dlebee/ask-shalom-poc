@@ -33,7 +33,10 @@ func Wiring(seed bool) backend.Wiring {
 		ClaudeDir: filepath.Join(os.TempDir(), fmt.Sprintf("ask-shalom-demo-%d", os.Getpid())), // never the real one
 		Ollama:    func(context.Context, string, bool) error { return nil },
 		Programs:  Programs,
-		Choices:   func(context.Context) []session.Model { return models },
+		Suggest: func(context.Context, session.ModelPick, []session.Message) (session.Suggestion, error) {
+			return session.Suggestion{Status: "Docs drafted, not pushed yet", Replies: []string{"Push it", "Show me the report", "Not yet"}}, nil
+		},
+		Choices: func(context.Context) []session.Model { return models },
 		NewModel: func(p session.ModelPick) (shalom.Model, func(), error) {
 			n, _ := strconv.Atoi(strings.TrimSuffix(p.Window, "k"))
 			return &Model{name: p.Model, size: n}, func() {}, nil

@@ -119,3 +119,17 @@ func List(ctx context.Context) []session.Model {
 	}
 	return out
 }
+
+// Suggest asks the local model for replies: the one Shalom uses if that is local, so that no second one is loaded.
+func Suggest(ctx context.Context, shaloms session.ModelPick, said []session.Message) (session.Suggestion, error) {
+	m := ollama.New("")
+	m.Context, m.KeepAlive = 8192, "5m"
+	if strings.HasPrefix(shaloms.Model, "ollama") && ollama.Where() == "" {
+		if own, _, err := Pick(shaloms); err == nil {
+			if o, ok := own.(*ollama.Model); ok {
+				m = o
+			}
+		}
+	}
+	return m.Suggest(ctx, said)
+}

@@ -400,6 +400,14 @@ export function StopVoice(): $CancellablePromise<void> {
 }
 
 /**
+ * Suggest says where a session stands and what you could answer, once it has stopped. Nothing is sent by it.
+ * Without a model on this machine, or while the session works or asks for a permission, there is nothing.
+ */
+export function Suggest(p: $models.PaneRef): $CancellablePromise<session$0.Suggestion> {
+    return $Call.ByID(2094911358, p);
+}
+
+/**
  * TakeBack drops the words a call is about to send.
  */
 export function TakeBack(): $CancellablePromise<void> {

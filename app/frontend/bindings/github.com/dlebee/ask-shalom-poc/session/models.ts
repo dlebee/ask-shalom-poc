@@ -62,6 +62,14 @@ export interface Page {
 }
 
 /**
+ * Suggestion is where a session stands and what the user could answer, by a small model on the user's machine.
+ */
+export interface Suggestion {
+    "status"?: string;
+    "replies"?: string[] | null;
+}
+
+/**
  * Window is a context size. The first of a model is what it takes by itself.
  */
 export interface Window {

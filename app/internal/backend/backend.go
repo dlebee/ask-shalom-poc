@@ -62,27 +62,28 @@ type Backend struct {
 	st *store
 	fl *fleet
 
-	mu       sync.Mutex
-	chat     []ChatEntry
-	seq      int
-	focus    *PaneRef
-	last     map[string]string    // agent/session -> state, for "it's done" notices
-	since    map[string]time.Time // the same -> when it began on what it is working on
-	given    map[string]bool      // the same -> it was given that here, not by the owner in the program itself
-	quiet    map[string]time.Time // the same, on a computer -> when it finished what wasn't given here
-	waiters  map[string]int       // the same -> calls waiting to say its answer
-	said     map[string]time.Time // the same -> when a call last had its answer to say
-	dictated heardWords           // what click to talk heard last
-	loud     sync.Mutex           // one answer is read aloud at a time
-	voice    *voiceRun            // nil: not listening
-	speak    context.CancelFunc   // stops what is being read aloud
-	speakN   int
-	emit     func(name string, data any)
-	cancel   context.CancelFunc
-	tokens   int                  // Shalom's model had this many in its context last time
-	learning context.CancelFunc   // of LearnVoice
-	starting map[string]time.Time // agents that are starting -> when they were first seen ready
-	signIn   context.CancelFunc   // the sign-in under way (signin.go)
+	mu        sync.Mutex
+	suggested suggested // the last, for when it is asked again
+	chat      []ChatEntry
+	seq       int
+	focus     *PaneRef
+	last      map[string]string    // agent/session -> state, for "it's done" notices
+	since     map[string]time.Time // the same -> when it began on what it is working on
+	given     map[string]bool      // the same -> it was given that here, not by the owner in the program itself
+	quiet     map[string]time.Time // the same, on a computer -> when it finished what wasn't given here
+	waiters   map[string]int       // the same -> calls waiting to say its answer
+	said      map[string]time.Time // the same -> when a call last had its answer to say
+	dictated  heardWords           // what click to talk heard last
+	loud      sync.Mutex           // one answer is read aloud at a time
+	voice     *voiceRun            // nil: not listening
+	speak     context.CancelFunc   // stops what is being read aloud
+	speakN    int
+	emit      func(name string, data any)
+	cancel    context.CancelFunc
+	tokens    int                  // Shalom's model had this many in its context last time
+	learning  context.CancelFunc   // of LearnVoice
+	starting  map[string]time.Time // agents that are starting -> when they were first seen ready
+	signIn    context.CancelFunc   // the sign-in under way (signin.go)
 
 	asks   int                        // turns so far
 	asking map[int]context.CancelFunc // the turns Shalom is thinking about
