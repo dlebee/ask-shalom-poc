@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -17,7 +18,8 @@ import (
 
 // Live is a shalom.LiveCaller.
 type Live struct {
-	ear *localvoice.Voice
+	ear   *localvoice.Voice
+	muted atomic.Bool
 
 	mu  sync.Mutex
 	now *call
@@ -54,6 +56,7 @@ type call struct {
 	p      phone
 	answer chan string // to the window's offer
 	stop   context.CancelFunc
+	muted  *atomic.Bool
 
 	mu     sync.Mutex
 	st     shalom.LiveState
@@ -94,7 +97,7 @@ func (k *call) down() { // with k.mu held
 	}
 	k.since, k.bye, k.mine, k.theirs = time.Time{}, time.Time{}, "", ""
 	k.st.On, k.st.Phase = false, "waiting"
-	if !k.Wait {
+	if !k.Wait && !k.muted.Load() {
 		k.stop()
 	}
 }
@@ -111,7 +114,7 @@ func (k *call) fail(err error) {
 func (l *Live) Call(ctx context.Context, o shalom.LiveCall) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	k := &call{LiveCall: o, answer: make(chan string, 1), stop: cancel, p: phone{more: make(chan struct{})}}
+	k := &call{LiveCall: o, answer: make(chan string, 1), stop: cancel, muted: &l.muted, p: phone{more: make(chan struct{})}}
 	k.set(func() { k.st.Phase = "opening" })
 	in, err := l.ear.Ear(ctx)
 	if err != nil {
@@ -238,6 +241,23 @@ func (l *Live) Sound(from int, loud bool) shalom.LiveSound {
 		k.set(func() { k.loud = time.Now() })
 	}
 	return k.p.from(context.Background(), from)
+}
+
+func (l *Live) Mute(on bool) { l.muted.Store(on) }
+
+func (l *Live) Resume() {
+	k := l.current()
+	if k == nil {
+		return
+	}
+	k.set(func() {
+		if k.st.On {
+			k.active = time.Now() // not hung up right away for the silence there was
+		} else if k.st.Phase == "waiting" {
+			k.p.now()
+			k.ring()
+		}
+	})
 }
 
 func (l *Live) Say(text string) bool {

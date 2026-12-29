@@ -218,6 +218,13 @@ func (p *phone) add(f []float32) {
 	p.more = make(chan struct{})
 }
 
+// now has the next call begin with what is heard from now on.
+func (p *phone) now() {
+	p.mu.Lock()
+	p.start = p.base + len(p.sound)
+	p.mu.Unlock()
+}
+
 // from gives the sound after n samples, as 16-bit base64, waiting a moment for some. n < 0 is where the call begins.
 func (p *phone) from(ctx context.Context, n int) shalom.LiveSound {
 	limit := time.After(time.Second)

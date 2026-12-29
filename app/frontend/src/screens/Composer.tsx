@@ -15,10 +15,12 @@ export const Voice = createContext<VoiceState>({ mode: '', phase: '', to: null, 
 
 const join = (a: string, b: string) => (a && b ? `${a.trimEnd()} ${b}` : a || b)
 
-const quiet = 1200 // ms without a word after a finished sentence: you are done
+const quiet = 2300 // ms after a sentence without another word: you are done. It comes 0.7 s after its last word, so 3 s
+
+let owner: object | null = null // the message box the words go to: several can be on screen
 
 export function Composer({ info, to, placeholder, text, setText, onSend, listen, noCall }: {
-  listen?: boolean; noCall?: boolean // listen starts right away, and stops once you do
+  listen?: boolean; noCall?: boolean // listen starts right away
   info: AppInfo; to: PaneRef | null; placeholder: string; text: string; setText: (t: string) => void; onSend: (t: string) => void
 }) {
   const voice = useContext(Voice)
@@ -32,7 +34,9 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
   const who = whoName(to)
 
   const onCall = voice.mode === 'call'
-  const dictating = voice.mode === 'dictate'
+  const me = useRef({}).current
+  const dictating = voice.mode === 'dictate' && owner === me
+  const dictate = () => { owner = me; return begin('dictate') }
   const shown = dictating ? join(text, live) : text
 
   const dropped = useDropped()
@@ -44,11 +48,11 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
     addEventListener('keydown', esc)
     return () => removeEventListener('keydown', esc)
   }, [dictating])
-  useEffect(() => { if (listen && pushToTalk && !voice.mode) begin('dictate') }, [])
+  useEffect(() => { if (listen && pushToTalk && !voice.mode) void dictate() }, [])
   // Leaving the page drops a dictation; a call goes on.
-  const now = useRef(voice.mode)
-  now.current = voice.mode
-  useEffect(() => () => { if (now.current === 'dictate') Backend.StopVoice() }, [])
+  const now = useRef(dictating)
+  now.current = dictating
+  useEffect(() => () => { if (now.current) Backend.StopVoice() }, [])
 
   // Grows with the text, up to six lines or so.
   useLayoutEffect(() => {
@@ -74,18 +78,19 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
   const end = useRef(finish)
   end.current = finish
   useEffect(() => {
-    if (!listen || !dictating) return
-    let t = 0
+    if (!dictating) return
+    let t = 0, spoke = false // before your first word it waits for you
     const off = on<Transcript>(EV.Transcript, (x) => {
       if (x.dropped) return // somebody else
       clearTimeout(t)
-      if (x.final && x.text.trim()) t = window.setTimeout(() => end.current(), quiet)
+      spoke ||= !!x.text.trim()
+      if (x.final && spoke) t = window.setTimeout(() => end.current(), quiet)
     })
     return () => { clearTimeout(t); off() }
-  }, [listen, dictating])
+  }, [dictating])
 
   // Click to start, click again to stop.
-  const toggle = () => (dictating ? finish() : begin('dictate'))
+  const toggle = () => (dictating ? finish() : dictate())
 
   const [pics, setPics] = useState<Picture[]>([])
   const [saving, setSaving] = useState(false)
@@ -120,7 +125,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
         onDrop={(e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); const l = picturesIn(e.dataTransfer); if (l.length) void add(l); else setError('Only pictures can be dropped here.') }}>
         <textarea ref={box} rows={1} class={`input${dictating ? ' hearing' : ''}`} aria-label={`Message ${who}`} value={shown} readOnly={dictating || saving}
           onPaste={(e) => { const l = picturesIn(e.clipboardData); if (l.length && !e.clipboardData?.getData('text/plain')) { e.preventDefault(); void add(l) } }}
-          placeholder={dictating ? listen ? 'Listening… just stop talking when you are done' : 'Listening…' : placeholder} autoComplete="off"
+          placeholder={dictating ? 'Listening… just stop talking when you are done' : placeholder} autoComplete="off"
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit() } }} />
         {to && !noCall && !onCall && liveCall && !dictating && (
@@ -212,7 +217,7 @@ export function CallStrip() {
   }, [holding])
   if (!onCall) return null
   const name = voice.to?.agent ?? 'Shalom'
-  const doing: Record<string, string> = { opening: 'Getting ready…', calling: 'Connecting, just talk', hearing: 'Listening', waiting: 'Hung up. Say “Shalom” to go on', listening: 'Listening', holding: 'About to send', sending: 'Sending…', working: `${name} is working…`, answering: `${name} is speaking` }
+  const doing: Record<string, string> = { opening: 'Getting ready…', calling: 'Connecting, just talk', hearing: 'Listening', waiting: 'Paused. Press Resume or say “Shalom”', listening: 'Listening', holding: 'About to send', sending: 'Sending…', working: `${name} is working…`, answering: `${name} is speaking` }
   const words = live || voice.text
   const deaf = voice.muted && ['listening', 'hearing', 'waiting'].includes(voice.phase)
   return (
@@ -224,6 +229,7 @@ export function CallStrip() {
         <span class={`call-text selectable${holding ? ' holding' : ''}`}>{words ? `“${words}”` : voice.note}</span>
         {!!voice.heard && !words && <span class="times" title="From when you stopped talking until your words were there">Heard in {took(voice.heard)}</span>}
         {holding && <button type="button" class="btn btn-outline btn-sm" onClick={() => Backend.TakeBack()}>Don't send</button>}
+        {voice.phase === 'waiting' && !voice.muted && <button type="button" class="mute on" title="Go on with the call" onClick={() => void Backend.ResumeCall()}><PhoneIcon />Resume</button>}
         <button type="button" class={`mute${voice.muted ? ' on' : ''}`} aria-pressed={voice.muted} title={voice.muted ? 'It doesn’t hear you. Click to talk again' : 'Stay on the call without being heard'}
           onClick={() => void Backend.Mute(!voice.muted).catch((e) => console.warn(errText(e)))}>{voice.muted ? <MicOffIcon /> : <MicIcon />}{voice.muted ? 'Unmute' : 'Mute'}</button>
         <button type="button" class="hangup" onClick={() => Backend.StopVoice()}>Hang up</button>

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,12 +16,16 @@ import (
 
 // gpt is a call the test plays both sides of.
 type gpt struct {
-	calls chan shalom.LiveCall
-	said  chan string
-	down  bool
-	err   chan error
+	calls   chan shalom.LiveCall
+	said    chan string
+	down    bool
+	muted   atomic.Bool
+	resumed atomic.Int32
+	err     chan error
 }
 
+func (g *gpt) Mute(on bool)                     { g.muted.Store(on) }
+func (g *gpt) Resume()                          { g.resumed.Add(1) }
 func (g *gpt) Problem() string                  { return "" }
 func (g *gpt) Connect(string) (string, error)   { return "", nil }
 func (g *gpt) Sound(int, bool) shalom.LiveSound { return shalom.LiveSound{} }
@@ -182,4 +187,25 @@ func TestLiveApproval(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("not approved")
+}
+
+// A press on Unmute is enough to go on with a call that hung up meanwhile.
+func TestUnmuteResumes(t *testing.T) {
+	b, g, v := liveSetup(t)
+	v.Mute(false)
+	if err := b.StartListening("call", nil); err != nil {
+		t.Fatal(err)
+	}
+	<-g.calls
+	if err := b.Mute(true); err != nil || !g.muted.Load() || g.resumed.Load() != 0 {
+		t.Error(err, g.muted.Load(), g.resumed.Load())
+	}
+	if err := b.Mute(false); err != nil || g.muted.Load() || g.resumed.Load() != 1 {
+		t.Error(err, g.muted.Load(), g.resumed.Load())
+	}
+	_ = b.Mute(true)
+	b.StopVoice()
+	if g.muted.Load() {
+		t.Error("the next call starts muted")
+	}
 }

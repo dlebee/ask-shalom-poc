@@ -1,6 +1,10 @@
 package gptlive
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/dlebee/ask-shalom-poc/shalom"
+)
 
 func TestRequest(t *testing.T) {
 	for item, want := range map[string]struct {
@@ -19,5 +23,34 @@ func TestRequest(t *testing.T) {
 		if wakeWord.MatchString(s) != want {
 			t.Errorf("wake %q", s)
 		}
+	}
+}
+
+// Muted, a call that hangs up for the silence waits, also where it would end; Resume goes on with what is said after.
+func TestResume(t *testing.T) {
+	ended, phases := false, []string{}
+	l := &Live{}
+	k := &call{stop: func() { ended = true }, muted: &l.muted, p: phone{more: make(chan struct{})}}
+	k.State = func(s shalom.LiveState) { phases = append(phases, s.Phase) }
+	l.now = k
+	k.set(k.ring)
+	k.p.add(make([]float32, 500))
+	l.Mute(true)
+	k.set(k.down)
+	if ended || k.st.Phase != "waiting" {
+		t.Fatal("it ended while muted")
+	}
+	l.Mute(false)
+	l.Resume()
+	l.Resume() // twice is once
+	if !k.st.On || k.st.Ring != 2 || k.p.start != 500 {
+		t.Errorf("%+v from %d", k.st, k.p.start)
+	}
+	k.set(k.down)
+	if !ended {
+		t.Error("not muted, and without the wake word, it waits")
+	}
+	if got := len(phases); got != 4 {
+		t.Error(phases)
 	}
 }

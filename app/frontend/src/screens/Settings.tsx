@@ -398,7 +398,7 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
             {engine === 'gpt-live' && (
               <label class="choice small-choice">
                 <input type="checkbox" checked={v.wake} onChange={(e) => save({ wake: e.currentTarget.checked })} />
-                <span class="choice-text"><b>Then wait for “Shalom”</b><span>GPT hangs up after 20 seconds of silence, or when you say goodbye. Say “Shalom” to call it again, until you press Hang up. The waiting is done on this Mac and costs nothing. Off: the call just ends.</span></span>
+                <span class="choice-text"><b>Then wait for “Shalom”</b><span>GPT hangs up after 20 seconds of silence, or when you say goodbye. Say “Shalom” or press Resume to call it again, until you press Hang up. The waiting is done on this Mac and costs nothing. Off: the call just ends.</span></span>
               </label>
             )}
           </fieldset>

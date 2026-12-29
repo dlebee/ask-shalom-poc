@@ -100,6 +100,10 @@ type LiveCaller interface {
 	Sound(from int, loud bool) LiveSound
 	// Say has the model tell the owner text. False when no call is connected.
 	Say(text string) bool
+	// Mute says that the user isn't heard on purpose: the call waits for them, also without LiveCall.Wait.
+	Mute(on bool)
+	// Resume goes on with a call that waits, as the wake word does.
+	Resume()
 }
 
 type LiveCall struct {

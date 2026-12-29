@@ -255,10 +255,23 @@ func (b *Backend) Mute(on bool) error {
 	st := run.state()
 	b.mu.Unlock()
 	b.emit(EventVoice, st)
+	if !on {
+		b.ResumeCall()
+	}
 	return nil
 }
 
+// ResumeCall goes on with a GPT call that hung up because nobody talked.
+func (b *Backend) ResumeCall() {
+	if b.w.Live != nil {
+		b.w.Live.Resume()
+	}
+}
+
 func (b *Backend) deafen(on bool) bool {
+	if b.w.Live != nil {
+		b.w.Live.Mute(on)
+	}
 	m, ok := b.w.Voice.(shalom.VoiceMuter)
 	if ok {
 		m.Mute(on)

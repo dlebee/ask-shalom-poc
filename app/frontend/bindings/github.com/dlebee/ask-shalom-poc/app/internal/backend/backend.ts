@@ -291,6 +291,13 @@ export function ResizeAgent(p: $models.PaneRef, size: v1$0.Size): $CancellablePr
 }
 
 /**
+ * ResumeCall goes on with a GPT call that hung up because nobody talked.
+ */
+export function ResumeCall(): $CancellablePromise<void> {
+    return $Call.ByID(1372396263);
+}
+
+/**
  * Run runs a command a session shows, in the folder of the session, on this computer. It is for the user's own
  * press: nothing Shalom can call leads here, and the session isn't told unless the user sends it the output.
  */
