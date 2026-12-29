@@ -116,6 +116,11 @@ type Allower interface {
 	Allow(ctx context.Context, name, message string, alike bool) (rules []string, err error)
 }
 
+// Folders is a SessionClient whose sessions work in folders of this computer. Folder is a session's.
+type Folders interface {
+	Folder(ctx context.Context, name string) (string, error)
+}
+
 // ErrArchiveHere: whoever shows the session can only stop showing it.
 var ErrArchiveHere = errors.New("its program has no archive")
 

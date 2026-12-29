@@ -4,6 +4,7 @@ import type { ComponentChildren } from 'preact'
 import { Browser } from '@wailsio/runtime'
 import { Shell } from './shell'
 import { useFile } from './screens/Files'
+import { Runnable } from './screens/Run'
 
 function Link({ href, children }: { href: string; children: ComponentChildren }) {
   // Opens in the browser, never in the app's own window.
@@ -86,7 +87,8 @@ function blocks(src: string[]): ComponentChildren[] {
       const body: string[] = [], off = indent(l)
       for (i++; i < src.length && !src[i].trim().startsWith(fence[1]); i++) body.push(src[i].slice(Math.min(off, indent(src[i]))))
       i++
-      out.push(<pre><code>{/^(sh|bash|zsh|shell)$/.test(fence[2]) ? <Shell text={body.join('\n')} /> : body.join('\n')}</code></pre>)
+      const code = body.join('\n')
+      out.push(/^(sh|bash|zsh|shell)$/.test(fence[2]) ? <Runnable command={code}><pre><code><Shell text={code} /></code></pre></Runnable> : <pre><code>{code}</code></pre>)
       continue
     }
     const h = /^(#{1,6})\s+(.*?)(\s+#+)?\s*$/.exec(l)

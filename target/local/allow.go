@@ -45,6 +45,12 @@ func (c *client) Allow(ctx context.Context, name, message string, alike bool) ([
 	return rules, addRules(r.dir, rules)
 }
 
+// Folder implements target.Folders.
+func (c *client) Folder(ctx context.Context, name string) (string, error) {
+	r, err := c.c.find(ctx, name)
+	return r.cwd, err
+}
+
 // allowed says which of the stopped ones the project allows by now, on a copy.
 func allowed(chat session.Chat, dir string) session.Chat {
 	var have []string

@@ -6,16 +6,21 @@ import type { AppInfo, PaneRef, SessionView } from '../api'
 import { ChatIcon, CheckIcon, DotsIcon, ForkIcon, MicIcon, PenIcon } from '../icons'
 import type { Spot } from '../space'
 import { shownState } from '../workspaces'
+import { askLine } from '../ask'
 import { canBeDone } from './Archive'
+import { useConversation } from './Chat'
 import { Composer } from './Composer'
 import { errText } from './common'
 
 type Option = { key: string; label: string; icon: ComponentChildren; act: (e: MouseEvent) => void; hi?: boolean; off?: string }
 
+// The words of a message without its Markdown, for a line or two of it.
+const plain = (t: string) => t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/<[^>]*>/g, ' ').replace(/!?\[([^\]\n]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/gm, '').replace(/[*`|]+/g, '').replace(/\s+/g, ' ').trim()
+
 // followRobot keeps the ring around its robot, and all of it in the window. It gives how far off the robot that is.
 export function followRobot(el: HTMLElement, { body: b }: Spot, wide: number, high: number) {
   const half = Math.min(90, Math.hypot(b.r - b.l, b.b - b.t) / 2), r = Math.max(80, half + 38)
-  const card = el.dataset.saying === 'yes', side = card ? 180 : r + 44, below = card ? half + 180 : r + 128
+  const card = el.dataset.saying === 'yes', side = card ? 180 : r + 44, below = card ? half + 180 : r + 210
   const keep = (at: number, from: number, to: number) => Math.max(from, Math.min(Math.max(from, to), at))
   const mx = (b.l + b.r) / 2, my = (b.t + b.b) / 2, x = keep(mx, side, wide - side), y = keep(my, card ? half + 8 : r + 40, high - below)
   el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
@@ -60,6 +65,9 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
     return () => { on = false }
   }, [s.state])
   const now = s.waitsOn?.length ? doing : says?.status || doing
+  const talk = useConversation(pane, 1500)
+  const last = (role: string) => plain([...(talk?.messages ?? [])].reverse().find((m) => m.role === role)?.text ?? '').slice(0, 400)
+  const said = asks && talk?.ask ? plain(askLine(talk.ask)) : last('agent'), asked = last('you')
   const options: Option[] = [
     { key: 'talk', label: 'Talk', icon: <MicIcon />, act: () => setSaying('talk'), off: info.settings.voice.pushToTalk ? undefined : 'Click to talk is off in Settings › Voice' },
     { key: 'open', label: asks ? 'Answer' : 'Open', icon: <ChatIcon />, act: () => { onClose(); onOpen() }, hi: asks },
@@ -80,7 +88,13 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
                 style={{ '--x': Math.sin(a).toFixed(4), '--y': (-Math.cos(a)).toFixed(4) }}>{o.icon}<span>{o.label}</span></button>
             )
           })}
-          <div class="wheel-name"><b>{s.name}</b><span title={now}>{now}</span>
+          <div class="wheel-name"><b>{s.name}</b>
+            <div class="wheel-now" aria-live="polite">
+              <span class="wheel-doing"><span class={`dot dot-${shownState(s)}`} />{now}</span>
+              {!talk && <span class="muted">Reading the conversation…</span>}
+              {said && <p title={said}>{asks ? <b>Asks: </b> : <b>Last said: </b>}{said}</p>}
+              {asked && <p class="muted one" title={asked}><b>You: </b>{asked}</p>}
+            </div>
             {!says && <span class="wheel-wait">Thinking of replies…</span>}
             {!!says?.replies?.length && <div class="wheel-replies" role="group" aria-label="Suggested replies">{says.replies.map((r) => <button key={r} disabled={busy} title="Send this. Suggested by the model on this Mac" onClick={() => send(r)}>{r}</button>)}</div>}
             {error && <span class="err" role="alert">{error}</span>}

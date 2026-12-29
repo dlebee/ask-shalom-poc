@@ -298,7 +298,7 @@ export class Space {
     this.look.zoomToCursor = true
     this.look.minDistance = 5
     this.look.maxDistance = 90
-    this.look.addEventListener('start', () => { this.moved = true; this.goal = null })
+    this.look.addEventListener('start', () => { this.moved = true; this.goal = null; this.before = null })
     this.sizes = new ResizeObserver(() => this.resize())
     this.sizes.observe(host)
     this.resize()
@@ -536,8 +536,37 @@ export class Space {
     if (b) this.go(b.o.getWorldPosition(new THREE.Vector3()), Math.min(22, this.look.getDistance()))
   }
 
+  private before: { at: THREE.Vector3; far: number; moved: boolean } | null = null // where it looked from before lean
+
+  // lean goes up to a robot, with room around it and more below. leave goes back to where it was, unless the
+  // view was moved by hand in between.
+  lean(key: string) {
+    const b = this.bots.get(key)
+    if (!b) return
+    this.before ??= { at: this.goal?.at.clone() ?? this.look.target.clone(), far: this.goal?.far ?? this.look.getDistance(), moved: this.moved }
+    const far = Math.min(this.before.far, 14 * b.o.getWorldScale(new THREE.Vector3()).x)
+    const down = new THREE.Vector3(0, 0, far * 0.1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.look.getAzimuthalAngle())
+    this.go(b.o.getWorldPosition(new THREE.Vector3()).add(down), far)
+  }
+
+  leave() {
+    const b = this.before
+    this.before = null
+    if (!b) return
+    this.go(b.at, b.far)
+    this.moved = b.moved
+  }
+
+  // still says that it isn't on its way anywhere.
+  get still() { return !this.goal }
+
   // nearer than 1 comes closer; x and z go sideways and ahead, in parts of what is in sight; turn is an angle.
-  step({ nearer = 1, x = 0, z = 0, turn = 0 }) {
+  step(by: { nearer?: number; x?: number; z?: number; turn?: number }) {
+    this.before = null
+    this.move(by)
+  }
+
+  private move({ nearer = 1, x = 0, z = 0, turn = 0 }) {
     const from = this.goal ?? { at: this.look.target, far: this.look.getDistance() }, a = this.look.getAzimuthalAngle()
     const by = new THREE.Vector3(x, 0, z).multiplyScalar(from.far).applyAxisAngle(new THREE.Vector3(0, 1, 0), a)
     if (turn) {
@@ -550,7 +579,7 @@ export class Space {
   // shift moves what is in sight by so many pixels.
   shift(x: number, y: number) {
     const k = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / this.renderer.domElement.clientHeight
-    this.step({ x: -x * k, z: (-y * k) / Math.max(0.3, Math.cos(this.look.getPolarAngle())) })
+    this.move({ x: -x * k, z: (-y * k) / Math.max(0.3, Math.cos(this.look.getPolarAngle())) })
   }
 
   // follow takes the camera a bit closer to its goal, and never lets the floor out of sight.
@@ -573,7 +602,7 @@ export class Space {
   // reset shows everything again.
   reset() {
     this.moved = false
-    this.goal = null
+    this.before = null
     this.frameAll()
   }
 
@@ -591,6 +620,7 @@ export class Space {
   private frameAll() {
     const b = new THREE.Box3().setFromObject(this.world)
     if (b.isEmpty()) return
+    this.goal = null
     const v = new THREE.Vector3(), mid = b.getCenter(new THREE.Vector3())
     this.look.target.set(mid.x, 0, mid.z)
     const fits = (far: number) => {

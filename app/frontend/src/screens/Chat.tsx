@@ -7,6 +7,7 @@ import type { Conversation, File, Message, PaneRef } from '../api'
 import { Markdown } from '../markdown'
 import { FileCard } from './Files'
 import { Stopped } from './Stopped'
+import { RunIn } from './Run'
 import { Clock, errText, took } from './common'
 
 export function useConversation(p: PaneRef, every = 1000): Conversation | null {
@@ -30,8 +31,8 @@ export function useConversation(p: PaneRef, every = 1000): Conversation | null {
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-export function SessionChat({ pane, talk, agent, sent, onSeen, onAnswer }: {
-  pane: PaneRef; talk: Conversation | null; agent: string; sent: string[]
+export function SessionChat({ pane, own, talk, agent, sent, onSeen, onAnswer }: {
+  pane: PaneRef; own: boolean; talk: Conversation | null; agent: string; sent: string[]
   onSeen: (update: (s: string[]) => string[]) => void; onAnswer: (approve: boolean) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -67,7 +68,7 @@ export function SessionChat({ pane, talk, agent, sent, onSeen, onAnswer }: {
       {!talk && <span class="muted">Reading the conversation…</span>}
       {talk && msgs.length === 0 && sent.length === 0 && !talk.error && talk.state !== 'needs-you' &&
         <span class="muted">Nothing said yet. Send {agent} its first message.</span>}
-      {rows(pane, msgs, talk?.files ?? [], talk?.state !== 'running')}
+      {rows(pane, own, msgs, talk?.files ?? [], talk?.state !== 'running')}
       {sent.map((t, i) => <div key={`s${i}`} class="bubble-me sending">{t}</div>)}
       {talk?.state === 'running' && <Working since={begun(last)} />}
       {talk?.state === 'needs-you' && !talk.ask?.startsWith('sign in:') && (
@@ -115,7 +116,7 @@ const isLast = (msgs: Message[], i: number, over: boolean) => {
 const yours = (text: string) => text.split(/<(?:side-sessions|ci-monitor)-event>[\s\S]*?<\/(?:side-sessions|ci-monitor)-event>/)
   .flatMap((t, i) => i ? [<span key={i} class="app-note inline">a note from the Claude app</span>, t] : [t])
 
-function rows(pane: PaneRef, msgs: Message[], files: File[], over: boolean): ComponentChildren[] {
+function rows(pane: PaneRef, own: boolean, msgs: Message[], files: File[], over: boolean): ComponentChildren[] {
   const show = cards(msgs, files)
   const out: ComponentChildren[] = []
   // The last one stopped is open until you've gone on to other things.
@@ -131,7 +132,7 @@ function rows(pane: PaneRef, msgs: Message[], files: File[], over: boolean): Com
     else if (m.role === 'note') out.push(<div key={m.id} class="app-note">{m.text}<Clock at={m.at} /></div>)
     else if (m.role === 'you') out.push(<div key={m.id} class="bubble-me">{yours(m.text)}<Clock at={m.at} /></div>)
     else {
-      out.push(<Markdown key={m.id} text={m.text} />)
+      out.push(<RunIn.Provider key={m.id} value={own ? { pane, id: m.id } : null}><Markdown text={m.text} /></RunIn.Provider>)
       for (const f of (show.get(m.id) ?? []).slice(0, 4)) out.push(<FileCard key={`${m.id}-${f.path}`} file={f} />)
     }
     if (isLast(msgs, i, over)) out.push(<span key={`${msgs[i].id}-t`} class="times"><Clock at={msgs[i].at} /> · Took {took(msgs[i].took!)}</span>)

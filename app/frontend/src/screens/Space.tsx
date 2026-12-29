@@ -98,8 +98,10 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         const mid = ring.current && spots.find((p) => p.key === ringed.current)
         if (mid) {
           const off = followRobot(ring.current!, mid, host.current!.clientWidth, host.current!.clientHeight), what = `${ringed.current} ${ring.current!.dataset.saying}`
-          if (nudged.current !== what && Math.hypot(off.x, off.y) > 6) space.current?.shift(off.x, off.y) // the robot comes to its ring
-          nudged.current = what
+          if (space.current?.still) { // it has come closer
+            if (nudged.current !== what && Math.hypot(off.x, off.y) > 6) space.current.shift(off.x, off.y) // the robot comes to its ring
+            nudged.current = what
+          }
         } else nudged.current = ''
         const says = new Map(now.current.map((o) => [o.key, o]))
         const ls: Label[] = spots.map((p) => {
@@ -125,6 +127,10 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   useEffect(() => {
     space.current?.show(scene(), areas.flatMap((x) => (x.a.sessions ?? []).flatMap((s) => (s.waitsOn ?? []).map((o): [string, string] => [`${x.key}/${s.name}`, `${x.key}/${o}`]))))
   })
+
+  // It comes closer while you choose, and goes back after.
+  const near = inRing?.key ?? ''
+  useEffect(() => { if (near) space.current?.lean(near); else space.current?.leave() }, [near])
 
   // Another grouping is another floor; the session picked in the menu is gone to.
   useEffect(() => { space.current?.reset() }, [byFolder])

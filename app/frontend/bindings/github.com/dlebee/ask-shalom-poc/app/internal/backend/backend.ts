@@ -10,6 +10,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as v1$0 from "../../../api/v1/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as runs$0 from "../runs/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as vault$0 from "../vault/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -269,6 +272,29 @@ export function RemoveTarget(name: string): $CancellablePromise<$models.Settings
  */
 export function ResizeAgent(p: $models.PaneRef, size: v1$0.Size): $CancellablePromise<void> {
     return $Call.ByID(1660808789, p, size);
+}
+
+/**
+ * Run runs a command a session shows, in the folder of the session, on this computer. It is for the user's own
+ * press: nothing Shalom can call leads here, and the session isn't told unless the user sends it the output.
+ */
+export function Run(p: $models.PaneRef, command: string): $CancellablePromise<string> {
+    return $Call.ByID(235132545, p, command);
+}
+
+export function RunState(id: string): $CancellablePromise<runs$0.State> {
+    return $Call.ByID(3856763602, id);
+}
+
+export function RunStop(id: string): $CancellablePromise<void> {
+    return $Call.ByID(980221601, id);
+}
+
+/**
+ * RunType answers what a command asks. It isn't kept or logged.
+ */
+export function RunType(id: string, text: string): $CancellablePromise<void> {
+    return $Call.ByID(1984503529, id, text);
 }
 
 /**

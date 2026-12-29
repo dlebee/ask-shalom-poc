@@ -468,7 +468,7 @@ function LiveSession({ pane, workspace, own, file, small, onFile, onOpen }: { pa
         : onPage ? <LivePage key={page!.path} pane={pane} page={page!} />
         : !own && talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
         : list ? <FileList files={made} />
-        : <SessionChat pane={pane} talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
+        : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
             onAnswer={(yes) => { Backend.AnswerSession(pane, yes).catch((e) => console.warn(errText(e))) }} />}
       </Files.Provider>
     </div>
@@ -553,7 +553,7 @@ function Direct({ setDone: finish, info, pane, workspace, agent, onAgent, onFull
       </div>}
           {view === 'term' ? <DirectTerm pane={pane} />
             : view === 'files' ? <FileList files={made} />
-            : <SessionChat pane={pane} talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />}
+            : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />}
           {error && <p class="form-error" role="alert">{error}</p>}
           <Composer info={info} to={pane} placeholder={`Message ${pane.agent} · ${pane.session}`} text={text} setText={setText} onSend={send} />
         </div>}

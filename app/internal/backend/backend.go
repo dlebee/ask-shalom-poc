@@ -16,6 +16,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/app/internal/runs"
 	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	"github.com/dlebee/ask-shalom-poc/program"
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -94,6 +95,8 @@ type Backend struct {
 	rt    *router.Router // Shalom over the current targets (assistant.go)
 	rtKey string
 	shown *PaneRef // set by show_pane during a turn
+
+	runs runs.All // what Run was pressed on
 }
 
 func New(w Wiring, settingsPath string) (*Backend, error) {
@@ -124,6 +127,7 @@ func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (b *Backend) ServiceShutdown() error {
+	b.runs.Close()
 	if b.cancel != nil {
 		b.cancel()
 	}
