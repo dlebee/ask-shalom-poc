@@ -169,7 +169,18 @@ type live struct {
 	Turns   []*turn
 	Dropped []string // said by somebody else, or by us
 	stop    context.CancelFunc
-	phone   *phone // of a call with GPT, once ready
+
+	// Of calls with GPT.
+	phone   *phone // once ready
+	Ring    int    // counts the calls: the page makes one when it grows
+	Calling bool
+	thread  string    // Codex's name for the call
+	active  time.Time // when anything was last said
+	loud    time.Time // when GPT was last heard: its text is ahead of its voice
+	spoke   time.Time // when the owner last was
+	bye     time.Time // when to hang up after a goodbye
+	since   time.Time // when the present call was connected
+	secs    float64   // of the earlier ones
 }
 
 type view struct {
@@ -183,7 +194,10 @@ type view struct {
 	Level   float64  `json:"level"`
 	Turns   []turn   `json:"turns"`
 	Dropped []string `json:"dropped"`
-	Ready   bool     `json:"ready"` // for the page to call GPT
+	Ring    int      `json:"ring"`
+	Calling bool     `json:"calling"`
+	OnCall  float64  `json:"onCall"` // seconds
+	Dollars float64  `json:"dollars"`
 }
 
 func (v *live) show() *view {
@@ -196,7 +210,7 @@ func (v *live) show() *view {
 }
 
 func (v *live) view() *view {
-	w := &view{v.ID, v.STT, v.AI, v.On, v.Phase, v.Partial, v.Problem, v.Level, []turn{}, append([]string{}, v.Dropped...), v.phone != nil}
+	w := &view{v.ID, v.STT, v.AI, v.On, v.Phase, v.Partial, v.Problem, v.Level, []turn{}, append([]string{}, v.Dropped...), v.Ring, v.Calling, v.onCall(), v.onCall() / 60 * perMinute}
 	for _, t := range v.Turns {
 		w.Turns = append(w.Turns, *t)
 	}
@@ -279,7 +293,7 @@ func (l *lab) ears() (dir string, knows bool, err error) {
 	return dir, true, os.WriteFile(filepath.Join(home, "my-voice.json"), b, 0o600)
 }
 
-func (l *lab) startLive(stt, ai string, speak, only bool) error {
+func (l *lab) startLive(stt, ai string, speak, only, wake bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.now != nil || l.busy || l.live != nil && l.live.On {
@@ -293,7 +307,7 @@ func (l *lab) startLive(stt, ai string, speak, only bool) error {
 	if stt == "codex" {
 		ctx, cancel := context.WithCancel(context.Background())
 		l.live = &live{ID: id, path: filepath.Join(dir, id), STT: stt, On: true, Phase: "opening", stop: cancel}
-		go l.live.talk(ctx, l)
+		go l.live.talk(ctx, l, only, wake)
 		return nil
 	}
 	var e *engine

@@ -234,7 +234,7 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer("ok", nil)
 	case "/live/start":
-		answer("ok", l.startLive(q.Get("stt"), q.Get("ai"), q.Get("speak") == "1", q.Get("only") == "1"))
+		answer("ok", l.startLive(q.Get("stt"), q.Get("ai"), q.Get("speak") == "1", q.Get("only") == "1", q.Get("wake") == "1"))
 	case "/live/connect":
 		offer, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		if err != nil || l.live == nil {
@@ -258,11 +258,10 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			answer(nil, errors.New("not ready yet"))
 			return
 		}
-		v.set(func() {
-			if v.Phase == "opening" { // the call is up, and hears from now on
-				v.Phase = "listening"
-			}
-		})
+		v.up() // the page asks once the call is connected
+		if q.Get("loud") == "1" {
+			v.set(func() { v.loud = time.Now() })
+		}
 		n, err := strconv.Atoi(q.Get("from"))
 		if err != nil {
 			n = -1
@@ -335,6 +334,7 @@ func main() {
 	files := flag.String("files", "", "WAV files (16 kHz mono), comma separated, instead of the microphone")
 	stt := flag.String("stt", "", "the speech model picked at first, for tests")
 	dir := flag.String("dir", "", "where recordings go")
+	owner := flag.String("owner", "", "the folder with the owner's voice, instead of Ask Shalom's, for tests")
 	flag.Parse()
 	conf, err := os.UserConfigDir()
 	if err != nil {
@@ -359,7 +359,9 @@ func main() {
 		l.open, l.player = player(strings.Split(*files, ",")), localvoice.FilePlayer{Dir: *dir}
 	}
 	l.load()
-	l.real = real
+	if l.real = real; *owner != "" {
+		l.real = *owner
+	}
 	_, err = cli.Find("codex")
 	l.codex = err == nil
 	l.brains.load(real)

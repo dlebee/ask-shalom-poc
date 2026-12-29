@@ -9,7 +9,7 @@ import (
 
 // The words come in as Codex sent them on 2026-12-28: its answer begins before the sentence is marked done.
 func TestWords(t *testing.T) {
-	v := &live{path: filepath.Join(t.TempDir(), "x")}
+	v := &live{Calling: true, spoke: time.Unix(0, 2e8), path: filepath.Join(t.TempDir(), "x")}
 	w, at := &script{v: v}, time.Unix(0, 0)
 	for _, s := range [][3]string{
 		{"delta", "user", " Close the"}, {"delta", "user", " left pane"}, {"delta", "assistant", " Got"}, {"done", "user", " Close the left pane"},

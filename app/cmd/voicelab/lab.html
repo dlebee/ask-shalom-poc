@@ -46,15 +46,17 @@ select { display:block; font:inherit; color:var(--fg); background:var(--bg); bor
       <label class="pick">Speech model <select id="stt"></select></label>
       <label class="pick" id="aipick">AI <select id="ai"></select></label>
       <label class="check"><input type="checkbox" id="speak" checked> Say the answers aloud</label>
+      <label class="check" id="wakepick"><input type="checkbox" id="wake" checked> Wait for “Shalom”</label>
       <label class="check" id="onlypick"><input type="checkbox" id="only" checked> Only my voice</label>
     </div>
-    <p class="muted small" id="gpt" hidden>GPT hears you and answers by itself, so there is no separate AI. Your voice goes to OpenAI through your ChatGPT sign-in, and a call counts towards your plan.</p>
+    <p class="muted small" id="gpt" hidden>GPT hears you and answers by itself, so there is no separate AI. Say “Shalom” and what you want: only then is GPT called, and it hangs up after 20 seconds of silence or when you say goodbye. Until then nothing leaves this Mac. During a call your voice goes to OpenAI through your ChatGPT sign-in, and uses about $0.05 a minute of what your plan includes.</p>
     <p id="phase" aria-live="polite"></p>
     <p class="muted" id="partial"></p>
     <div class="row">
       <button class="main" id="talk">Start talking</button>
       <div class="meter" role="img" aria-label="Loudness"><i id="livelevel"></i></div>
     </div>
+    <p class="muted small" id="cost"></p>
     <p class="err" id="liveproblem" role="alert"></p>
   </section>
   <p id="tally"></p>
@@ -205,15 +207,32 @@ async function poll() {
 }
 const show = (live) => { $('live').hidden = !live; $('read').hidden = live; $('tab-live').setAttribute('aria-pressed', live); $('tab-read').setAttribute('aria-pressed', !live) }
 $('tab-live').onclick = () => show(true); $('tab-read').onclick = () => show(false)
-const phases = { opening: "Getting the microphone ready. Don't talk yet…", listening: 'Talk now', hearing: 'Listening…', thinking: 'Working out what you said…', speaking: 'Answering. Talk to interrupt.', ended: 'Ended' }
+const phases = { waiting: 'Say “Shalom” when you want something', calling: 'Calling GPT. Go on talking, it will hear all of it', opening: "Getting the microphone ready. Don't talk yet…", listening: 'Talk now', hearing: 'Listening…', thinking: 'Working out what you said…', speaking: 'Answering. Talk to interrupt.', ended: 'Ended' }
 let liveKey = '', fixing = {}
 // phone is the call with GPT: the lab's microphone goes out over WebRTC, the answer is played.
-let phone = null
-async function ring(ac) {
+let phone = null, sound = null, rung = 0 // the call, the page's sound, the last call made
+function shorter(x) { // the same speech about 1.4 times as fast, as high as before: leaves out waves that repeat
+  for (const p of [0, 640]) {
+    const w = 320
+    if (x.length < p + 2 * w) break
+    let best = -Infinity, skip = 0
+    for (let l = 160; l <= 320; l += 2) {
+      let ab = 0, bb = 1e-6
+      for (let i = p; i < p + w; i += 2) { ab += x[i] * x[i + l]; bb += x[i + l] * x[i + l] }
+      if (ab / Math.sqrt(bb) > best) { best = ab / Math.sqrt(bb); skip = l }
+    }
+    const y = new Float32Array(x.length - skip)
+    y.set(x.subarray(0, p)); y.set(x.subarray(p + w + skip), p + w)
+    for (let i = 0; i < w; i++) y[p + i] = x[p + i] * (1 - i / w) + x[p + i + skip] * (i / w)
+    x = y
+  }
+  return x
+}
+async function ring(ac, nr) {
   if (ac.state !== 'running') throw new Error('the sound is off')
   const pc = new RTCPeerConnection(), out = ac.createMediaStreamDestination(), voice = ac.createAnalyser(), wave = new Float32Array(voice.fftSize)
-  phone = { ac, pc, voice }
-  let from = -1, at = 0, spoke = -1, usual = 0, open = 0 // when GPT was last heard, how loud you are, until when you break in
+  phone = { ac, pc, voice, nr }
+  let from = -1, at = 0, still = 0, spoke = -1, usual = 0, open = 0 // when GPT was last heard, how loud you are, until when you break in
   const db = (x) => 10 * Math.log10(x.reduce((n, s) => n + s * s, 0) / x.length + 1e-9)
   pc.addTrack(out.stream.getAudioTracks()[0], out.stream)
   pc.createDataChannel('oai-events')
@@ -238,7 +257,7 @@ async function ring(ac) {
     await new Promise((ok) => setTimeout(ok, 50))
   }
   while (phone?.pc === pc) {
-    const b = await call('/live/sound', { from }).catch(() => null)
+    const b = await call('/live/sound', { from, loud: spoke >= 0 && ac.currentTime - spoke < 0.3 ? 1 : 0 }).catch(() => null)
     if (!b) break
     from = b.next
     if (!b.pcm) continue
@@ -250,8 +269,12 @@ async function ring(ac) {
     const l = db(x)
     if (spoke >= 0 && $('speak').checked && now - spoke < 0.5) { if (l > (usual || -26) - 10) open = now + 0.5; if (now > open) x.fill(0) }
     else if (l > -40) usual = usual ? usual + (l - usual) * 0.05 : l
-    const buf = ac.createBuffer(1, x.length, 16000), node = ac.createBufferSource()
-    buf.copyToChannel(x, 0); node.buffer = buf; node.connect(out)
+    const y = at - now > 0.2 ? shorter(x) : x
+    const buf = ac.createBuffer(1, y.length, 16000), node = ac.createBufferSource()
+    buf.copyToChannel(y, 0); node.buffer = buf; node.connect(out)
+    // What it heard late is caught up with in the pauses: these are cut to a tenth of a second.
+    still = l < -50 ? still + 1 : 0
+    if (at - now > 0.2 && still > 1) continue
     if (at < now) at = now + 0.06
     node.start(at); at += buf.duration
   }
@@ -260,19 +283,16 @@ for (const x of ['stt', 'ai']) $(x).onchange = () => { localStorage[x] = $(x).va
 function hangUp() {
   if (!phone) return
   const p = phone; phone = null
-  p.pc.close(); p.ac.close(); if (p.audio) p.audio.srcObject = null
+  p.pc.close(); if (p.audio) p.audio.srcObject = null
 }
 $('talk').onclick = async () => {
   if (state?.live?.on) { hangUp(); return act('/live/stop') }
   $('talk').disabled = true
-  const ac = $('stt').value === 'codex' ? new AudioContext() : null // only a click may turn sound on, so not any later
-  ac?.resume()
-  act('/live/start', { stt: $('stt').value, ai: $('ai').value, speak: $('speak').checked ? 1 : 0, only: $('only').checked ? 1 : 0 })
-    .then(async () => {
-      if (!ac) return
-      while (state.live?.on && state.live.phase === 'opening' && !state.live.ready) await new Promise((ok) => setTimeout(ok, 100)).then(poll)
-      if (state.live?.on) await ring(ac)
-    }).catch((e) => { $('liveproblem').textContent = 'The call did not work: ' + e.message; hangUp(); act('/live/stop') })
+  sound?.close(); rung = 0
+  sound = $('stt').value === 'codex' ? new AudioContext() : null // only a click may turn sound on, so not any later
+  sound?.resume()
+  act('/live/start', { stt: $('stt').value, ai: $('ai').value, speak: $('speak').checked ? 1 : 0, only: $('only').checked ? 1 : 0, wake: $('wake').checked ? 1 : 0 })
+    .catch(() => {})
 }
 function fill(sel, list, first) {
   if (sel.options.length === list.length || !list.length) return
@@ -347,10 +367,15 @@ function live() {
   fill($('stt'), [...state.engines.map((e) => [e.id, e.name]), ...(state.codex ? [['codex', 'GPT Live (through Codex)']] : [])], location.hash.slice(1) || localStorage.stt || 'parakeet')
   const gpt = $('stt').value === 'codex'
   if (!on) hangUp.idle = (hangUp.idle || 0) + 1; else hangUp.idle = 0
-  if (hangUp.idle > 3 && phone && !$('talk').disabled) hangUp()
-  $('gpt').hidden = !gpt; $('aipick').hidden = $('onlypick').hidden = gpt
+  if (phone && (hangUp.idle > 3 && !$('talk').disabled || v?.ring !== phone.nr || on && !v.calling)) hangUp()
+  if (on && v.calling && v.ring > rung && sound) {
+    rung = v.ring
+    ring(sound, v.ring).catch((e) => { $('liveproblem').textContent = 'The call did not work: ' + e.message; hangUp(); act('/live/stop') })
+  }
+  $('gpt').hidden = !gpt; $('aipick').hidden = gpt; $('wakepick').hidden = !gpt
+  put($('cost'), v?.onCall ? `${v.calling ? 'On the call' : 'Calls so far'}: ${Math.floor(v.onCall / 60)}:${String(Math.floor(v.onCall % 60)).padStart(2, '0')}, about $${v.dollars.toFixed(2)} of what your ChatGPT plan includes` : '')
   fill($('ai'), (state.brains.all || []).map((m) => [m.id, m.name || m.id]), localStorage.ai || state.brains.first)
-  for (const x of ['stt', 'ai', 'speak', 'only']) $(x).disabled = on || gpt && (x === 'ai' || x === 'only')
+  for (const x of ['stt', 'ai', 'speak', 'only', 'wake']) $(x).disabled = on
   put($('talk'), on ? 'End' : 'Start talking')
   $('talk').className = 'main' + (on ? ' stop' : '')
   $('talk').disabled = !on && (state.recording || state.busy || !gpt && !$('ai').value)

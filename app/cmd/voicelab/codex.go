@@ -11,6 +11,8 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -143,7 +145,7 @@ func (c *codex) ask(method string, params any) (json.RawMessage, error) {
 }
 
 // call starts the voice session for the page's WebRTC offer. The answer comes as thread/realtime/sdp.
-func (c *codex) call(offer string) error {
+func (c *codex) call(offer string, before []map[string]string) error {
 	r, err := c.ask("thread/start", map[string]any{"ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never", "cwd": c.dir,
 		"baseInstructions": "You only carry a voice call.", "developerInstructions": "Do nothing."})
 	if err != nil {
@@ -157,15 +159,17 @@ func (c *codex) call(offer string) error {
 	c.thread = t.Thread.ID
 	c.mu.Unlock()
 	_, err = c.ask("thread/realtime/start", map[string]any{"threadId": t.Thread.ID, "version": "v3", "outputModality": "audio", "includeStartupContext": false,
-		"clientManagedHandoffs": true, "prompt": codexPrompt, "transport": map[string]any{"type": "webrtc", "sdp": offer}})
+		"clientManagedHandoffs": true, "prompt": codexPrompt, "initialItems": before, "transport": map[string]any{"type": "webrtc", "sdp": offer}})
 	return err
 }
 
-func (c *codex) close() {
+// hangUp ends the call, so that it doesn't go on without us.
+func (c *codex) hangUp() {
 	c.mu.Lock()
 	t := c.thread
+	c.thread = ""
 	c.mu.Unlock()
-	if t != "" { // hang up, so the call doesn't go on without us
+	if t != "" {
 		done := make(chan struct{})
 		go func() { defer close(done); c.ask("thread/realtime/stop", map[string]any{"threadId": t}) }()
 		select {
@@ -173,6 +177,10 @@ func (c *codex) close() {
 		case <-time.After(3 * time.Second):
 		}
 	}
+}
+
+func (c *codex) close() {
+	c.hangUp()
 	_ = c.in.Close()
 	_ = c.cmd.Process.Kill()
 	_ = c.cmd.Wait()
@@ -182,32 +190,38 @@ func (c *codex) close() {
 // phone is a call as the page needs it.
 type phone struct {
 	c      *codex
-	answer chan string // the WebRTC answer, or closed when there will be none
+	answer chan string // the WebRTC answer
 
 	mu    sync.Mutex
-	sound []float32
+	sound []float32     // what GPT may hear, the last of it
+	base  int           // samples dropped before that
+	start int           // where the next call begins in it
 	more  chan struct{} // closed when there is more sound
 }
 
 func (p *phone) add(f []float32) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.sound) < keepAudio {
-		p.sound = append(p.sound, f...)
+	p.sound = append(p.sound, f...)
+	if k := len(p.sound) - 120*localvoice.Rate; k > 0 { // two minutes are plenty for a call to catch up
+		k += 60 * localvoice.Rate
+		p.sound = append(make([]float32, 0, 130*localvoice.Rate), p.sound[k:]...)
+		p.base += k
 	}
 	close(p.more)
 	p.more = make(chan struct{})
 }
 
-// from gives the sound after n samples, as 16-bit base64, waiting a moment for some. n < 0 starts now.
+// from gives the sound after n samples, as 16-bit base64, waiting a moment for some. n < 0 is where the call begins.
 func (p *phone) from(ctx context.Context, n int) map[string]any {
 	limit := time.After(time.Second)
 	for {
 		p.mu.Lock()
-		if n < 0 || n > len(p.sound) {
-			n = len(p.sound)
+		if n < 0 {
+			n = p.start
 		}
-		x, more := p.sound[n:], p.more
+		n = min(max(n, p.base), p.base+len(p.sound))
+		x, more := slices.Clone(p.sound[n-p.base:min(len(p.sound), n-p.base+localvoice.Rate/10)]), p.more
 		p.mu.Unlock()
 		if len(x) >= localvoice.Rate/25 {
 			b := make([]byte, 2*len(x))
@@ -227,9 +241,22 @@ func (p *phone) from(ctx context.Context, n int) map[string]any {
 	}
 }
 
-// talk is a live conversation in which GPT both hears and answers.
-func (v *live) talk(ctx context.Context, l *lab) {
-	defer v.set(func() { v.On, v.Phase, v.Partial = false, "ended", ""; v.stop(); v.save() })
+// wakeWord finds "Shalom" where one would call somebody: among a sentence's first words. The other
+// spellings are what speech models make of it.
+var wakeWord = regexp.MustCompile(`(?i)^\W*(\w+\W+){0,3}(sh?[aou]ll?[aou]m|chalom|shalome)\b`)
+
+// farewell ends a call.
+var farewell = regexp.MustCompile(`(?i)\b(good ?bye|bye|good night|hang up|that's all),?( (for now|now|thanks|thank you|sh?[aou]ll?[aou]m))*\W*$`)
+
+const (
+	hangUpAfter = 20 * time.Second // of nobody saying anything
+	perMinute   = 0.05             // dollars of the ChatGPT plan's Codex allowance (OpenAI's price list, 2026-12-28)
+)
+
+// talk is a live conversation in which GPT both hears and answers. With wake, it is only called once the
+// owner says "Shalom", and hung up when nobody talks any more.
+func (v *live) talk(ctx context.Context, l *lab, only, wake bool) {
+	defer v.set(func() { v.hungUp(); v.On, v.Phase, v.Partial = false, "ended", ""; v.stop(); v.save() })
 	fail := func(err error) {
 		v.set(func() { v.Problem = strings.ReplaceAll(err.Error(), "for Ask Shalom", "for Shalom Voice Lab") })
 	}
@@ -259,7 +286,17 @@ func (v *live) talk(ctx context.Context, l *lab) {
 			log.Printf("the coding agent used %d tokens", s.TokenUsage.Total.TotalTokens)
 		case "turn/started":
 			log.Print("a sentence was handed to the coding agent; stopping it")
-		case "thread/realtime/closed", "gone":
+		case "thread/realtime/closed":
+			var s struct{ ThreadID string }
+			_ = json.Unmarshal(params, &s)
+			v.set(func() {
+				if s.ThreadID == v.thread { // not one we hung up ourselves
+					if v.hungUp(); !wake {
+						v.stop()
+					}
+				}
+			})
+		case "gone":
 			v.end()
 		default:
 			w.take(method, params, time.Now())
@@ -271,9 +308,89 @@ func (v *live) talk(ctx context.Context, l *lab) {
 	}
 	defer c.close()
 	p.c = c
+
+	var gate *localvoice.Gate
+	if only {
+		dir, knows, err := l.ears()
+		if err != nil {
+			fail(err)
+			return
+		}
+		if knows {
+			gate = localvoice.NewGate(dir)
+		}
+		if gate == nil {
+			fail(errors.New("Ask Shalom doesn't know your voice yet. Teach it in its settings, or switch off \"Only my voice\""))
+			return
+		}
+	}
+	var spot *localvoice.Spot
+	if wake {
+		i := slices.IndexFunc(l.engines, func(e engine) bool { return e.ID == "parakeet" })
+		if i < 0 {
+			fail(errors.New("waiting for \"Shalom\" needs Parakeet"))
+			return
+		}
+		e := l.engines[i]
+		e.warm()
+		spot = localvoice.NewSpot(func(a []float32) string {
+			t, err := e.text("", a, false)
+			if err != nil {
+				log.Print(err)
+			}
+			return t
+		}, wakeWord.MatchString, func(from int) {
+			p.mu.Lock()
+			p.start = from
+			p.mu.Unlock()
+			v.set(func() { v.Ring++; v.Calling, v.Phase, v.active = true, "calling", time.Now() })
+		})
+	}
+	var raw []float32
+	was := false // on a call at the last frame
 	src := tap{l.open(false), func(f []float32) {
+		mic, calling := f, false
+		v.set(func() {
+			v.Level = max(v.Level*0.8, rms(f))
+			if v.Phase == "opening" {
+				if wake {
+					v.Phase = "waiting"
+				} else {
+					v.Ring, v.Calling, v.Phase, v.active = 1, true, "calling", time.Now()
+				}
+			}
+			talks := time.Since(v.loud) < 700*time.Millisecond
+			if v.Calling && wake && !talks && (time.Since(v.active) > hangUpAfter && time.Since(v.loud) > hangUpAfter || !v.bye.IsZero() && time.Since(v.bye) > 0) {
+				v.hungUp()
+				go c.hangUp()
+			}
+			calling = v.Calling
+		})
+		if calling && len(raw) < keepAudio { // nothing is kept of what is said while it waits
+			raw = append(raw, mic...)
+		}
+		mine := rms(f) > 0.01
+		if gate != nil {
+			f = gate.Push(f)
+			mine = gate.Talking()
+		}
+		if mine {
+			v.set(func() { v.spoke = time.Now() })
+		}
 		p.add(f)
-		v.set(func() { v.Level = max(v.Level*0.8, rms(f)) })
+		if spot == nil {
+			return
+		}
+		if was && !calling {
+			spot.Reset()
+		}
+		if was = calling; !calling {
+			for x := range slices.Chunk(f, localvoice.Rate/50) {
+				spot.Push(x)
+			}
+		} else {
+			spot.Skip(len(f))
+		}
 	}}
 	in, err := src.Open(ctx)
 	if err != nil {
@@ -284,14 +401,49 @@ func (v *live) talk(ctx context.Context, l *lab) {
 	for range in {
 	}
 	<-ctx.Done()
-	p.mu.Lock()
-	audio := p.sound
-	p.mu.Unlock()
-	if len(audio) > 0 {
-		if err := os.WriteFile(v.path+".wav", localvoice.WAV(audio), 0o600); err != nil {
+	if len(raw) > 0 {
+		if err := os.WriteFile(v.path+".wav", localvoice.WAV(raw), 0o600); err != nil {
 			log.Print(err)
 		}
 	}
+}
+
+// hungUp notes the end of a call. Call it with v.mu held.
+func (v *live) hungUp() {
+	if !v.since.IsZero() {
+		v.secs += time.Since(v.since).Seconds()
+	}
+	v.Calling, v.Phase, v.Partial, v.since, v.bye, v.thread = false, "waiting", "", time.Time{}, time.Time{}, ""
+}
+
+// up notes that the call is connected.
+func (v *live) up() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.Phase == "calling" {
+		v.Phase, v.since, v.active = "listening", time.Now(), time.Now()
+	}
+}
+
+func (v *live) onCall() float64 { // with v.mu held
+	if v.since.IsZero() {
+		return v.secs
+	}
+	return v.secs + time.Since(v.since).Seconds()
+}
+
+// before is what was said in earlier calls, for GPT to go on from.
+func (v *live) before() []map[string]string { // with v.mu held
+	out := []map[string]string{}
+	for _, t := range v.Turns[max(0, len(v.Turns)-12):] {
+		if t.Heard != "" {
+			out = append(out, map[string]string{"role": "user", "text": t.Heard})
+		}
+		if t.Answer != "" {
+			out = append(out, map[string]string{"role": "assistant", "text": t.Answer})
+		}
+	}
+	return out
 }
 
 func rms(f []float32) float64 {
@@ -305,17 +457,25 @@ func rms(f []float32) float64 {
 // connect passes the page's offer on, and gives GPT's answer.
 func (v *live) connect(offer string) (string, error) {
 	v.mu.Lock()
-	p := v.phone
+	p, before := v.phone, v.before()
 	v.mu.Unlock()
 	if p == nil {
 		return "", errors.New("not ready yet")
 	}
-	if err := p.c.call(offer); err != nil {
+	select { // of an earlier call
+	case <-p.answer:
+	default:
+	}
+	if err := p.c.call(offer, before); err != nil {
 		v.set(func() { v.Problem = err.Error(); v.stop() })
 		return "", err
 	}
 	select {
 	case s := <-p.answer:
+		p.c.mu.Lock()
+		t := p.c.thread
+		p.c.mu.Unlock()
+		v.set(func() { v.thread = t })
 		return s, nil
 	case <-time.After(30 * time.Second):
 		return "", errors.New("Codex didn't answer")
@@ -327,7 +487,6 @@ type script struct {
 	v        *live
 	his, our *turn // still being said
 	last     *turn // what the owner said last
-	heard    time.Time
 }
 
 func (w *script) take(method string, params json.RawMessage, now time.Time) {
@@ -341,6 +500,11 @@ func (w *script) take(method string, params json.RawMessage, now time.Time) {
 	done := strings.HasSuffix(method, "done")
 	v := w.v
 	v.set(func() {
+		if !v.Calling { // the last words of a call that is over
+			w.his, w.our = nil, nil
+			return
+		}
+		v.active = now
 		add := func() *turn {
 			t := &turn{ID: len(v.Turns), Sure: true, Steps: []word{}}
 			v.Turns = append(v.Turns, t)
@@ -357,13 +521,18 @@ func (w *script) take(method string, params json.RawMessage, now time.Time) {
 				t.Meant, t.Done = t.Heard, true
 				t.score()
 				v.save()
+				if farewell.MatchString(t.Heard) {
+					v.bye = now.Add(6 * time.Second) // time for a goodbye back
+				} else {
+					v.bye = time.Time{}
+				}
 				if v.Phase == "hearing" {
 					v.Phase = "thinking"
 				}
 				return
 			}
 			t.Heard = strings.TrimLeft(t.Heard+s.Delta, " ")
-			t.Meant, w.heard = t.Heard, now
+			t.Meant = t.Heard
 			v.Partial, v.Phase = t.Heard, "hearing"
 			return
 		}
@@ -371,8 +540,8 @@ func (w *script) take(method string, params json.RawMessage, now time.Time) {
 			if w.our = w.last; w.our == nil || w.our.Answer != "" {
 				w.our = add()
 			}
-			if !w.heard.IsZero() {
-				w.our.Ms = now.Sub(w.heard).Milliseconds()
+			if !v.spoke.IsZero() {
+				w.our.Ms = now.Sub(v.spoke).Milliseconds()
 			}
 		}
 		if done {
@@ -381,6 +550,9 @@ func (w *script) take(method string, params json.RawMessage, now time.Time) {
 				v.Phase = "hearing"
 			}
 			v.save()
+			if !v.bye.IsZero() {
+				v.bye = now.Add(time.Second)
+			}
 			return
 		}
 		w.our.Answer = strings.TrimLeft(w.our.Answer+s.Delta, " ")
