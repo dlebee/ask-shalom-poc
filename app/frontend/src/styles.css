@@ -550,3 +550,5 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .space-foot > .muted, .space-who { background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: 8px; padding: 3px 8px; }
 .space-foot > .muted { flex: 0 1 auto; margin-right: auto; }
 .space-foot .btn-outline { background: var(--panel); }
+.space { container-type: inline-size; }
+@container (max-width: 640px) { .space-foot > .muted { display: none; } .space-tools { margin-left: auto; } }

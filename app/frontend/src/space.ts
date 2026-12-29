@@ -207,6 +207,56 @@ function pack(sizes: Size[], gap: number, ratio: number): Size & { at: { x: numb
   return { w, d: Math.max(0, d), at }
 }
 
+// cluster puts circles close together, the first or the biggest in the middle, and says how big a circle around all is.
+function cluster(rs: number[], gap: number, ratio = 1, hub = false): { r: number; at: { x: number; z: number }[] } {
+  const order = rs.map((_, i) => i).sort((a, b) => (hub ? Number(b === 0) - Number(a === 0) : 0) || rs[b] - rs[a] || a - b)
+  const put: { x: number; z: number; r: number; i: number }[] = []
+  for (const i of order) {
+    const r = rs[i]
+    if (!put.length) { put.push({ x: 0, z: 0, r, i }); continue }
+    const spots: { x: number; z: number }[] = []
+    put.forEach((a, n) => {
+      const ra = a.r + r + gap
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) spots.push({ x: a.x + x * ra, z: a.z + z * ra })
+      for (const b of put.slice(n + 1)) { // where it touches both
+        const rb = b.r + r + gap, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz)
+        if (d > ra + rb || !d) continue
+        const along = (ra * ra - rb * rb + d * d) / (2 * d), side = Math.sqrt(Math.max(0, ra * ra - along * along))
+        for (const s of [side, -side]) spots.push({ x: a.x + (dx * along - dz * s) / d, z: a.z + (dz * along + dx * s) / d })
+      }
+    })
+    let best = spots[0], least = Infinity
+    for (const s of spots) {
+      if (put.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < p.r + r + gap - 1e-6)) continue
+      const far = Math.hypot(s.x / Math.sqrt(ratio), s.z * Math.sqrt(ratio)) + r - s.z * (hub ? 0.3 : 0.002) - s.x * 0.001 // forks rather in front
+      if (far < least) { least = far; best = s }
+    }
+    put.push({ ...best, r, i })
+  }
+  // The smallest circle around them, near enough: go towards what sticks out most, less and less.
+  const c = { x: 0, z: 0 }
+  const out = () => put.reduce((m, p) => { const d = Math.hypot(p.x - c.x, p.z - c.z) + p.r; return d > m.d ? { d, p } : m }, { d: 0, p: put[0] })
+  for (let k = 0.5; k > 0.0005; k *= 0.97) { const { p } = out(); c.x += (p.x - c.x) * k * 0.3; c.z += (p.z - c.z) * k * 0.3 }
+  const at: { x: number; z: number }[] = []
+  for (const p of put) at[p.i] = { x: p.x - c.x, z: p.z - c.z }
+  return { r: put.length ? out().d : 0, at }
+}
+
+// bend lays writing along the front edge of a circle.
+function bend(o: THREE.Mesh, r: number) {
+  const { width, height } = (o.geometry as THREE.PlaneGeometry).parameters
+  o.geometry.dispose()
+  o.geometry = new THREE.PlaneGeometry(width, height, 32, 1)
+  const p = o.geometry.getAttribute('position')
+  for (let i = 0; i < p.count; i++) {
+    const a = p.getX(i) / r, far = r - p.getY(i)
+    p.setXYZ(i, Math.sin(a) * far, -Math.cos(a) * far, 0)
+  }
+}
+
+type Disc = { o: THREE.Object3D; r: number }
+const ROOM = 1.6 // a robot's circle
+
 export class Space {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
@@ -269,9 +319,30 @@ export class Space {
     this.had = now
     this.clear()
     this.laid = this.shape()
-    const shown = areas.map((a) => this.area(a))
-    const p = pack(shown.map((x) => x.size), 1.2, this.shape())
-    shown.forEach((x, i) => { x.o.position.set(p.at[i].x, 0, p.at[i].z); this.world.add(x.o) })
+    this.edge = []
+    if (this.round) {
+      const discs = areas.map((a) => this.roundArea(a)), rs = discs.map((d) => d.r), shape = this.shape()
+      // Of a few ways to lie, the one that fills the window best.
+      const need = (c: ReturnType<typeof cluster>) => {
+        const side = (of: (p: { x: number; z: number }, r: number) => number) => Math.max(...c.at.map((p, i) => of(p, rs[i])))
+        return Math.max((side((p, r) => p.x + r) + side((p, r) => r - p.x)) / shape, side((p, r) => p.z + r) + side((p, r) => r - p.z))
+      }
+      const c = [0.4, 0.7, 1, 1.5, 2.2, 3.2, 5].map((k) => cluster(rs, 0.3, k)).reduce((a, b) => (need(b) < need(a) - 0.01 ? b : a))
+      discs.forEach((d, i) => { d.o.position.set(c.at[i].x, 0, c.at[i].z)
+        this.world.add(d.o)
+        for (let k = 0; k < 12; k++) this.edge.push(new THREE.Vector3(c.at[i].x + Math.sin(k * Math.PI / 6) * d.r, 0, c.at[i].z + Math.cos(k * Math.PI / 6) * d.r))
+      })
+    } else {
+      const shown = areas.map((a) => this.area(a)), p = pack(shown.map((x) => x.size), 1.2, this.shape())
+      shown.forEach((x, i) => {
+        const { x: mx, z: mz } = p.at[i], { w, d } = x.size
+        x.o.position.set(mx, 0, mz)
+        this.world.add(x.o)
+        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.edge.push(new THREE.Vector3(mx + sx * w / 2, 0, mz + sz * d / 2))
+      })
+    }
+    this.world.updateMatrixWorld(true)
+    for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.5, 0)))
     this.bounds.setFromObject(this.world)
     if (!this.moved || !same && !this.inSight()) this.frameAll() // where you went stays
     this.draw(performance.now() / 1000)
@@ -280,6 +351,49 @@ export class Space {
   // shape is how much wider than deep things should lie to fill the window, seen from above at an angle.
   private shape() { return Math.min(3.2, Math.max(0.6, this.camera.aspect * 1.7)) }
   private laid = 0 // for this shape
+
+  private disc(text: string, tall: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material): Disc {
+    const c = cluster(on.map((x) => x.r), gap), o = new THREE.Group(), name = text ? tall + 0.1 : 0
+    const r = Math.max(c.r, 1.2) + edge + name / 2
+    o.add(mesh(new THREE.CylinderGeometry(r, r, high, 72), m, 0, high / 2))
+    on.forEach((x, i) => { x.o.position.set(c.at[i].x, high, c.at[i].z - name / 2); o.add(x.o) })
+    const at = r - tall / 2 - 0.12, w = writing(text, tall, at * 2, ink)
+    if (w) { bend(w, at); w.position.y = high + 0.012; o.add(w) }
+    return { o, r }
+  }
+
+  private roundArea(a: Area): Disc {
+    const base = new THREE.Color(a.color)
+    const folders = a.folders.map((f) => this.disc(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.group(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62))))
+    return a.flat ? folders[0] : this.disc(a.name, 0.8, '#FFFFFF', folders, 0.15, 0.2, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)))
+  }
+
+  // A robot in the middle of its forks.
+  private group(b: Bot, color: string, deep = 0): Disc {
+    const scale = [1, SMALL][deep] ?? 0.52, own = ROOM * ([1, 0.76][deep] ?? 0.66)
+    const o = new THREE.Group(), kids = b.forks.map((f) => this.group(f, color, deep + 1))
+    const c = cluster([kids.length ? own * 1.15 : own, ...kids.map((k) => k.r)], 0.02, 1, true), back = own * 0.3 // its label is before it
+    const at = kids.length ? c.at[0] : { x: 0, z: 0 }
+    if (kids.length) {
+      const high = 0.08 + deep * 0.05, line = paint(color, 0.35)
+      o.add(mesh(new THREE.CylinderGeometry(c.r, c.r, high, 64), paint(new THREE.Color(color).lerp(new THREE.Color(PAPER), 0.42 - deep * 0.14)), 0, high / 2 + 0.01))
+      kids.forEach((k, i) => {
+        const to = c.at[i + 1]
+        k.o.position.set(to.x, 0.02, to.z)
+        o.add(k.o)
+        const dx = to.x - at.x, dz = to.z - at.z, l = box(0.06, 0.03, Math.max(0.1, Math.hypot(dx, dz) - 0.9), line, (at.x + to.x) / 2, high + 0.03, (at.z + to.z) / 2 - back)
+        l.rotation.y = Math.atan2(dx, dz)
+        o.add(l)
+      })
+    }
+    const r = robot(b.kind, color, this.bots.size)
+    r.o.scale.setScalar(scale)
+    r.o.position.set(at.x, 0.04, at.z - back)
+    r.o.userData.key = b.key
+    o.add(r.o)
+    this.bots.set(b.key, { ...r, room: own * 1.9 })
+    return { o, r: kids.length ? c.r : own }
+  }
 
   // A plate with things on it, and its name at the front.
   private plate(text: string, tall: number, ink: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
@@ -340,7 +454,21 @@ export class Space {
     return ''
   }
 
+  private edge: THREE.Vector3[] = [] // what has to be in sight to see everything
   private bounds = new THREE.Box3()
+  private round = localStorage.getItem('space.round') !== 'no'
+
+  // shapes makes the sections round, or square.
+  shapes(round: boolean) {
+    if (round === this.round) return
+    this.round = round
+    localStorage.setItem('space.round', round ? 'yes' : 'no')
+    const areas = JSON.parse(this.had || '[]') as Area[]
+    this.had = ''
+    this.moved = false
+    this.show(areas)
+  }
+
   private goal: { at: THREE.Vector3; far: number } | null = null // it is on its way there
 
   private inSight() {
@@ -408,17 +536,16 @@ export class Space {
   private frameAll() {
     const b = new THREE.Box3().setFromObject(this.world)
     if (b.isEmpty()) return
-    b.min.x -= 0.3; b.max.x += 0.3; b.max.z += 0.4
-    const { min, max } = b, v = new THREE.Vector3(), mid = b.getCenter(new THREE.Vector3())
+    const v = new THREE.Vector3(), mid = b.getCenter(new THREE.Vector3())
     this.look.target.set(mid.x, 0, mid.z)
     const fits = (far: number) => {
       this.camera.position.set(mid.x, far * 0.72, mid.z + far * 0.7)
       this.camera.lookAt(this.look.target)
       this.camera.updateMatrixWorld()
-      return [min.x, max.x].every((x) => [min.z, max.z].every((z) => [0, max.y].every((y) => {
-        v.set(x, y, z).project(this.camera)
-        return v.z < 1 && Math.abs(v.x) < 0.96 && Math.abs(v.y) < 0.88
-      })))
+      return this.edge.every((p) => {
+        v.copy(p).project(this.camera)
+        return v.z < 1 && Math.abs(v.x) < 0.95 && v.y < 0.93 && v.y > -0.84 // the buttons are below
+      })
     }
     let near = 6, far = 88
     for (let i = 0; i < 12; i++) { const at = (near + far) / 2; if (fits(at)) far = at; else near = at }

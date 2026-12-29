@@ -121,6 +121,7 @@ export default function SpaceView({ agents, byFolder, filter, picked, onOpen, on
     clicked.current = ''
   }, [at])
   const choose = (x: One) => { clicked.current = x.key; onOpen(x.pane) }
+  const [round, setRound] = useState(() => localStorage.getItem('space.round') !== 'no')
   const keys: Record<string, Parameters<Space['step']>[0]> = {
     ArrowLeft: { x: -0.15 }, ArrowRight: { x: 0.15 }, ArrowUp: { z: -0.15 }, ArrowDown: { z: 0.15 }, '+': { nearer: 0.75 }, '=': { nearer: 0.75 }, '-': { nearer: 1.33 }, q: { turn: 0.26 }, e: { turn: -0.26 },
   }
@@ -157,6 +158,7 @@ export default function SpaceView({ agents, byFolder, filter, picked, onOpen, on
       {!all.length && <p class="note space-empty">{filter ? `Nothing was used in ${filter}. Turn off “Active only” in the menu to see all.` : 'No sessions yet.'}</p>}
       <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot to talk to it{filter && ` · Only ${filter}`}</span><div class="space-tools" role="group" aria-label="Move the view">
         {([['Closer', '+', { nearer: 0.7 }], ['Further away', '−', { nearer: 1.43 }], ['Turn left', '↺', { turn: 0.4 }], ['Turn right', '↻', { turn: -0.4 }]] as const).map(([what, sign, by]) => <button key={what} class="icon-btn" aria-label={what} title={what} onClick={() => space.current?.step(by)}>{sign}</button>)}
+        <button class="icon-btn" aria-label={round ? 'Square sections' : 'Round sections'} title={round ? 'Square sections' : 'Round sections'} onClick={() => { space.current?.shapes(!round); setRound(!round) }}>{round ? '▢' : '◯'}</button>
         <button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button>
       </div></div>
     </section>
