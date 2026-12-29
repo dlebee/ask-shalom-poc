@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dlebee/ask-shalom-poc/session"
 )
 
 func TestFamily(t *testing.T) {
@@ -104,5 +106,35 @@ func TestFamily(t *testing.T) {
 	check(want)
 	if a := from("Fork of a fork"); a != "" { // its head is now the closest
 		t.Errorf("from %q", a)
+	}
+}
+
+func TestWaitsOn(t *testing.T) {
+	const idle, running, needs = "idle", "running", "needs-you"
+	r := func(id, state, waiting string) row {
+		return row{id: id, host: "local_" + id, Session: session.Session{Name: id, State: state, Waiting: waiting}}
+	}
+	rec := func(from string, more string) (out record) {
+		if err := json.Unmarshal([]byte(`{"sessionId":"x","spawnedFrom":{"sessionId":"local_`+from+`"`+more+`}}`), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	rows := []row{
+		r("lead", idle, ""), r("a", running, ""), r("b", needs, ""), r("done", idle, ""), r("mine", running, ""), r("side", running, ""), r("quiet", running, ""),
+		r("busy", running, ""), r("c", running, ""), r("stuck", idle, "Pick one"), r("d", running, ""), r("lone", running, ""),
+	}
+	waitsOn(rows, map[string]record{
+		"a": rec("lead", ""), "b": rec("lead", `,"wakeParent":true`), "done": rec("lead", ""), "mine": rec("lead", `,"userFork":true`), "side": rec("lead", `,"btw":true`), "quiet": rec("lead", `,"wakeParent":false`),
+		"c": rec("busy", ""), "d": rec("stuck", ""), "lone": rec("gone", ""),
+	})
+	for _, x := range rows {
+		want := ""
+		if x.Name == "lead" {
+			want = "a b"
+		}
+		if got := strings.Join(x.WaitsOn, " "); got != want {
+			t.Errorf("%s waits on %q, want %q", x.Name, got, want)
+		}
 	}
 }

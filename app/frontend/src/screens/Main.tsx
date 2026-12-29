@@ -36,7 +36,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   const time = useLately(), lately = time.words, busyOnly = !!lately
   // What the slider leaves, in the menu and in 3D: at work or used in the last hours, the one you have open, and the
   // parents of those. What you are done with for now goes. What waits for you since longer is in its own list.
-  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || !s.done && (Date.now() - s.active < time.hours * 3600_000 || same(space ? beside : selected, inAgent(a, s))) || forksOf(a, s).some((f) => stays(a, f))
+  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || !s.done && (!!s.waitsOn?.length || Date.now() - s.active < time.hours * 3600_000 || same(space ? beside : selected, inAgent(a, s))) || forksOf(a, s).some((f) => stays(a, f))
   const { openMenu, setDone, bringBack, ui } = useArchive(agents, (p) => (space ? setBeside(p) : setSelected(p)), (p) => { if (same(p, selected)) select(null); if (same(p, beside)) setBeside(null) })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)

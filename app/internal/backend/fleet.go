@@ -88,17 +88,18 @@ type SessionView struct {
 	// Workspace is the folder it works in, by its name there.
 	Workspace string `json:"workspace,omitempty"`
 	// Parent is the session it was forked or started from.
-	Parent   string `json:"parent,omitempty"`
-	From     string `json:"from,omitempty"` // when that is a fork itself: the closest one; Parent is the first
-	State    string `json:"state"`
-	Title    string `json:"title,omitempty"`
-	Waiting  string `json:"waiting,omitempty"` // what it needs since it stopped; any message goes on with it
-	Active   int64  `json:"active"`            // when it was last used, ms since 1970; now while it works or needs you
-	Ask      string `json:"ask,omitempty"`
-	AskThere bool   `json:"askThere,omitempty"`
-	Archived bool   `json:"archived,omitempty"` // put away here; the menu keeps it apart
-	Done     bool   `json:"done,omitempty"`     // the user is done with it for now; nothing happened in it since
-	Worktree bool   `json:"worktree,omitempty"` // it works in a git worktree, which may go when it is archived
+	Parent   string   `json:"parent,omitempty"`
+	From     string   `json:"from,omitempty"`    // when that is a fork itself: the closest one; Parent is the first
+	WaitsOn  []string `json:"waitsOn,omitempty"` // the ones it started and stopped for
+	State    string   `json:"state"`
+	Title    string   `json:"title,omitempty"`
+	Waiting  string   `json:"waiting,omitempty"` // what it needs since it stopped; any message goes on with it
+	Active   int64    `json:"active"`            // when it was last used, ms since 1970; now while it works or needs you
+	Ask      string   `json:"ask,omitempty"`
+	AskThere bool     `json:"askThere,omitempty"`
+	Archived bool     `json:"archived,omitempty"` // put away here; the menu keeps it apart
+	Done     bool     `json:"done,omitempty"`     // the user is done with it for now; nothing happened in it since
+	Worktree bool     `json:"worktree,omitempty"` // it works in a git worktree, which may go when it is archived
 }
 
 func (f *fleet) agents(ctx context.Context, refs []target.Ref) []AgentView {
@@ -194,7 +195,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()

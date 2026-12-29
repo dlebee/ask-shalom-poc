@@ -13,8 +13,10 @@ export const Voice = createContext<VoiceState>({ mode: '', phase: '', to: null, 
 
 const join = (a: string, b: string) => (a && b ? `${a.trimEnd()} ${b}` : a || b)
 
+const quiet = 1200 // ms without a word after a finished sentence: you are done
+
 export function Composer({ info, to, placeholder, text, setText, onSend, listen, noCall }: {
-  listen?: boolean; noCall?: boolean // listen starts right away
+  listen?: boolean; noCall?: boolean // listen starts right away, and stops once you do
   info: AppInfo; to: PaneRef | null; placeholder: string; text: string; setText: (t: string) => void; onSend: (t: string) => void
 }) {
   const voice = useContext(Voice)
@@ -67,6 +69,19 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
     if (b) requestAnimationFrame(() => { b.focus(); b.setSelectionRange(b.value.length, b.value.length) })
   }
 
+  const end = useRef(finish)
+  end.current = finish
+  useEffect(() => {
+    if (!listen || !dictating) return
+    let t = 0
+    const off = on<Transcript>(EV.Transcript, (x) => {
+      if (x.dropped) return // somebody else
+      clearTimeout(t)
+      if (x.final && x.text.trim()) t = window.setTimeout(() => end.current(), quiet)
+    })
+    return () => { clearTimeout(t); off() }
+  }, [listen, dictating])
+
   // Click to start, click again to stop.
   const toggle = () => (dictating ? finish() : begin('dictate'))
 
@@ -83,7 +98,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
       {error && <p class="voice-error" role="alert">{error} <button type="button" class="icon-btn" aria-label="Dismiss" onClick={() => setError('')}>×</button></p>}
       <form class="composer" onSubmit={(e) => { e.preventDefault(); submit() }}>
         <textarea ref={box} rows={1} class={`input${dictating ? ' hearing' : ''}`} aria-label={`Message ${who}`} value={shown} readOnly={dictating}
-          placeholder={dictating ? 'Listening…' : placeholder} autoComplete="off"
+          placeholder={dictating ? listen ? 'Listening… just stop talking when you are done' : 'Listening…' : placeholder} autoComplete="off"
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }} />
         {to && !noCall && !onCall && liveCall && !dictating && (

@@ -59,6 +59,7 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
     Backend.Suggest(pane).then((x) => { if (on) setSays(x) }, () => { if (on) setSays({}) })
     return () => { on = false }
   }, [s.state])
+  const now = s.waitsOn?.length ? doing : says?.status || doing
   const options: Option[] = [
     { key: 'talk', label: 'Talk', icon: <MicIcon />, act: () => setSaying('talk'), off: info.settings.voice.pushToTalk ? undefined : 'Click to talk is off in Settings › Voice' },
     { key: 'open', label: asks ? 'Answer' : 'Open', icon: <ChatIcon />, act: () => { onClose(); onOpen() }, hi: asks },
@@ -79,7 +80,7 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
                 style={{ '--x': Math.sin(a).toFixed(4), '--y': (-Math.cos(a)).toFixed(4) }}>{o.icon}<span>{o.label}</span></button>
             )
           })}
-          <div class="wheel-name"><b>{s.name}</b><span title={says?.status || doing}>{says?.status || doing}</span>
+          <div class="wheel-name"><b>{s.name}</b><span title={now}>{now}</span>
             {!says && <span class="wheel-wait">Thinking of replies…</span>}
             {!!says?.replies?.length && <div class="wheel-replies" role="group" aria-label="Suggested replies">{says.replies.map((r) => <button key={r} disabled={busy} title="Send this. Suggested by the model on this Mac" onClick={() => send(r)}>{r}</button>)}</div>}
             {error && <span class="err" role="alert">{error}</span>}

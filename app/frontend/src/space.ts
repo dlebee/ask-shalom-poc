@@ -311,9 +311,11 @@ export class Space {
     })
   }
 
-  show(areas: Area[]) {
-    const now = JSON.stringify(areas)
-    if (now === this.had) return
+  // waits are pairs of robots: the first goes on once the second is done.
+  show(areas: Area[], waits = this.waits) {
+    const now = JSON.stringify(areas), others = JSON.stringify(waits) !== JSON.stringify(this.waits)
+    this.waits = waits
+    if (now === this.had) { if (others) this.arch(); return }
     const plan = (all: Area[]) => JSON.stringify(all, (k, v) => (k === 'kind' ? undefined : v))
     const same = this.had && plan(JSON.parse(this.had) as Area[]) === plan(areas)
     this.had = now
@@ -342,10 +344,55 @@ export class Space {
       })
     }
     this.world.updateMatrixWorld(true)
+    this.arch()
     for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.5, 0)))
     this.bounds.setFromObject(this.world)
     if (!this.moved || !same && !this.inSight()) this.frameAll() // where you went stays
     this.draw(performance.now() / 1000)
+  }
+
+  private waits: [string, string][] = []
+  private arcs = new THREE.Group() // apart from the world: they are not clicked, and take no room
+  private flow: Move[] = []
+
+  // arch draws a dotted line over everything from who waits to whom it waits for; the dots go that way.
+  private arch() {
+    this.dropArcs()
+    for (const [a, b] of this.waits) {
+      const from = this.bots.get(a)?.o, to = this.bots.get(b)?.o
+      if (!from || !to) continue
+      const p = from.getWorldPosition(new THREE.Vector3()), q = to.getWorldPosition(new THREE.Vector3())
+      p.y += 1.5 * from.scale.y
+      q.y += 1.75 * to.scale.y
+      const flat = Math.hypot(q.x - p.x, q.z - p.z), mid = p.clone().lerp(q, 0.5)
+      mid.y = Math.max(p.y, q.y) + 0.9 + flat * 0.55
+      mid.x += (Math.abs(q.z - p.z) / (flat || 1)) * (1.1 + flat * 0.5) // one behind the other: around them, not over their faces
+      const way = new THREE.QuadraticBezierCurve3(p, mid, q), long = way.getLength(), n = Math.max(5, Math.round(long / 0.3))
+      const m = new THREE.MeshBasicMaterial({ color: SKY, depthTest: false, transparent: true })
+      const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 12, 8), m, n), tip = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.34, 16), m)
+      const end = way.getTangent(1)
+      tip.position.copy(q)
+      tip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end)
+      dots.frustumCulled = false
+      dots.renderOrder = tip.renderOrder = 5
+      this.arcs.add(dots, tip)
+      const at = new THREE.Matrix4(), v = new THREE.Vector3(), last = 1 - 0.3 / long
+      this.flow.push((t) => {
+        for (let i = 0; i < n; i++) {
+          way.getPointAt((((i + t * 0.9) % n) / n) * last, v)
+          dots.setMatrixAt(i, at.setPosition(v))
+        }
+        dots.instanceMatrix.needsUpdate = true
+      })
+    }
+    this.scene.add(this.arcs)
+  }
+
+  private dropArcs() {
+    for (const o of this.arcs.children as THREE.Mesh[]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() }
+    this.scene.remove(this.arcs)
+    this.arcs = new THREE.Group()
+    this.flow = []
   }
 
   // shape is how much wider than deep things should lie to fill the window, seen from above at an angle.
@@ -588,6 +635,7 @@ export class Space {
 
   private draw(t: number) {
     for (const b of this.bots.values()) b.move(moving ? t : 1.3)
+    for (const f of this.flow) f(moving ? t : 0)
     this.renderer.render(this.scene, this.camera)
     const w = this.host.clientWidth, h = this.host.clientHeight, v = new THREE.Vector3()
     const tall = h / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) // pixels of one unit, one unit away
@@ -615,5 +663,6 @@ export class Space {
     this.world = new THREE.Group()
     this.scene.add(this.world)
     this.bots.clear()
+    this.dropArcs()
   }
 }

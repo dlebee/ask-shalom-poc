@@ -36,10 +36,10 @@ const calm = (s: SessionView): Doing => {
   switch (shownState(s)) {
     case 'needs-you': return { kind: 'wait', text: s.waiting || askLine(s.ask ?? '') || 'Needs you' }
     case 'failed': return { kind: 'failed', text: 'Failed' }
-    case 'asleep': return { kind: 'asleep', text: 'Asleep' }
+    case 'asleep': return { kind: 'asleep', text: s.waitsOn?.length ? `Waits for ${s.waitsOn.join(', ')}` : 'Asleep' }
     case 'running': return { kind: 'think', text: 'Working' }
   }
-  return { kind: 'idle', text: 'Ready' }
+  return { kind: 'idle', text: s.waitsOn?.length ? `Waits for ${s.waitsOn.join(', ')}` : 'Ready' }
 }
 
 // agents have only the sessions that the menu shows too.
@@ -123,7 +123,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
     return () => { space.current?.end(); space.current = null }
   }, [])
   useEffect(() => {
-    space.current?.show(scene())
+    space.current?.show(scene(), areas.flatMap((x) => (x.a.sessions ?? []).flatMap((s) => (s.waitsOn ?? []).map((o): [string, string] => [`${x.key}/${s.name}`, `${x.key}/${o}`]))))
   })
 
   // Another grouping is another floor; the session picked in the menu is gone to.

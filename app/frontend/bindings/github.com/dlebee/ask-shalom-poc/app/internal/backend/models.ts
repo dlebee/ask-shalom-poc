@@ -339,6 +339,11 @@ export interface SessionView {
      * when that is a fork itself: the closest one; Parent is the first
      */
     "from"?: string;
+
+    /**
+     * the ones it started and stopped for
+     */
+    "waitsOn"?: string[] | null;
     "state": string;
     "title"?: string;
 

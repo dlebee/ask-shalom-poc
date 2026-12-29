@@ -85,6 +85,9 @@ func NewWorld(seed bool) *World {
 			if w := map[string]string{"Old checkout": "Say which payment form to keep.", "Try another payment form": "Approve the new form's colours."}[s[0]]; w != "" {
 				fs.Waiting = w
 			}
+			if s[0] == "Checkout bug" {
+				fs.WaitsOn = []string{"Checkout fix, take two"}
+			}
 			if s[2] == "needs-you" {
 				fs.Ask, fs.AskThere = "It is asking you something. Answer it in Claude.", true
 			}

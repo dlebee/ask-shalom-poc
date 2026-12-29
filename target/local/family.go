@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
@@ -37,7 +38,9 @@ type record struct {
 	} `json:"postTurnSummary"` // how its last turn ended
 	Spawned struct {
 		From string `json:"sessionId"`
-		Side bool   `json:"btw"` // a side chat
+		Side bool   `json:"btw"`        // a side chat
+		User any    `json:"userFork"`   // true: the user made it, not that session
+		Wake any    `json:"wakeParent"` // false: that session isn't told when this one is done
 	} `json:"spawnedFrom"`
 }
 
@@ -46,6 +49,35 @@ func (r record) from() string {
 		return r.Fork
 	}
 	return r.Spawned.From
+}
+
+// awaited is the session that is told when this one is done, by Claude Desktop's id; empty: none.
+func (r record) awaited() string {
+	if s := r.Spawned; !s.Side && s.User != true && s.Wake != false {
+		return s.From
+	}
+	return ""
+}
+
+// waitsOn sets which sessions stopped for others that they started: Claude Desktop has them go on once those are
+// done. One that needs the user waits for the user, not for them.
+func waitsOn(rows []row, recs map[string]record) {
+	at := map[string]*row{}
+	for i := range rows {
+		if h := rows[i].host; h != "" {
+			at[h] = &rows[i]
+		}
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.State != string(v1.SessionRunning) && r.State != string(v1.SessionNeedsYou) {
+			continue
+		}
+		up := at[recs[r.id].awaited()]
+		if up != nil && up != r && up.Waiting == "" && (up.State == string(v1.SessionIdle) || up.State == session.Asleep) {
+			up.WaitsOn = append(up.WaitsOn, r.Name)
+		}
+	}
 }
 
 // folders are the ones it may work in besides its own.
