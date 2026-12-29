@@ -51,6 +51,12 @@ export interface AgentView {
      * Workspaces are the folders its sessions work in, session.DefaultWorkspace first.
      */
     "workspaces"?: session$0.Workspace[] | null;
+
+    /**
+     * Computer: this is a computer of the owner's, and its sessions are their own. Nothing reads what is said
+     * in one unless the owner opens it or asks, and nothing can be created or changed on it.
+     */
+    "computer"?: boolean;
 }
 
 export interface AppInfo {

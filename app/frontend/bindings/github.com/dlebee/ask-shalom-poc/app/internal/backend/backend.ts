@@ -25,6 +25,13 @@ import * as target$0 from "../../../target/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * AddComputer adds this computer, whose sessions are the owner's own.
+ */
+export function AddComputer(): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3162960830);
+}
+
 export function AddTarget(file: $models.ConfigFile, context: string): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2304115554, file, context);
 }
@@ -172,7 +179,8 @@ export function Output(p: $models.PaneRef, lines: number): $CancellablePromise<$
 }
 
 /**
- * Overview reads every session of one agent live, over one connection. p.Session is ignored.
+ * Overview reads every session of one agent live, over one connection. p.Session is ignored. Of a computer it
+ * shows only the list: what is said there is read one session at a time, when it is opened.
  */
 export function Overview(p: $models.PaneRef): $CancellablePromise<$models.AgentOverview> {
     return $Call.ByID(1584595367, p);

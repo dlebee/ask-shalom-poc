@@ -70,14 +70,14 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
       <div class="agent-head">
         <div class="middle-head">
           <h1>{agent.name}</h1>
-          <span>{agent.programLabel} · {sizeText(agent.size)}{cards.length > 0 && ` · ${summary(cards)}`}</span>
+          <span>{agent.computer ? 'Your own Claude sessions' : `${agent.programLabel} · ${sizeText(agent.size)}`}{cards.length > 0 && ` · ${summary(cards)}`}</span>
         </div>
-        <div class="agent-actions">
+        {!agent.computer && <div class="agent-actions">
           {!sizing && <button class="btn btn-outline" title={`${sizeText(agent.size)}. Change its size`} onClick={() => { setSizing(true); setAdding(false) }}>Resize</button>}
           {ready && !adding && <button class="btn btn-outline" onClick={() => { setAdding(true); setSizing(false) }}>New session</button>}
-        </div>
+        </div>}
       </div>
-      {ready && <SignInCard agent={agent} />}
+      {ready && !agent.computer && <SignInCard agent={agent} />}
       {sizing && <ResizeForm agent={agent} agentRef={ref} working={cards.filter((c) => c.state === 'running').map((c) => c.name)} onClose={() => setSizing(false)} />}
       {adding && canStart(agent) && <NewSession key={startIn?.workspace ?? ''} agentRef={ref} workspaces={agent.workspaces ?? []} startIn={startIn?.workspace ?? HOME} onCancel={() => setAdding(false)} onStarted={onOpen} />}
       {error && <p class="form-error" role="alert">{error}</p>}
@@ -85,7 +85,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
       <div class="overview">
         {!ready && <p class="note">{agent.phase === 'Failed' ? `This agent failed to start. ${agent.message ?? ''}` : `This agent is starting. ${agent.message ?? ''}`}</p>}
         {ready && !view && <p class="note">Reading its sessions…</p>}
-        {ready && view && !view.error && cards.length === 0 && <p class="note">No sessions yet. Start one here, or ask Shalom to give {agent.name} something to do.</p>}
+        {ready && view && !view.error && cards.length === 0 && <p class="note">{agent.computer ? 'No Claude session is open on this computer. Open one in Claude and it shows up here.' : `No sessions yet. Start one here, or ask Shalom to give ${agent.name} something to do.`}</p>}
         {cards.map((c) => (
           <article key={c.name} class={`session-card${c.state === 'needs-you' ? ' needs' : ''}`}>
             <button class="session-open" onClick={() => onOpen({ ...ref, session: c.name })} aria-label={`Open ${c.name}`}>
@@ -100,11 +100,11 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
                 {(c.model || c.context) && <span class="use" title={[c.model, useText(c.context)].filter(Boolean).join('\n')}><ModelUse model={c.model} context={c.context} /></span>}
               </span>
               <PaneNote note={c.note} progress={c.progress} />
-              {c.said ? <div class="session-said"><Markdown text={c.said} /></div> : <span class="session-preview">
+              {agent.computer ? null : c.said ? <div class="session-said"><Markdown text={c.said} /></div> : <span class="session-preview">
                 {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}
               </span>}
             </button>
-            {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (
+            {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (agent.computer ? <div class="session-ask"><span>{c.ask}</span></div> : (
               <div class="session-ask">
                 <span>{c.ask || 'It is waiting for your answer.'}</span>
                 <div class="ask-actions">
@@ -112,11 +112,11 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
                   <button class="btn btn-outline" onClick={() => answer(c.name, false)}>Not yet</button>
                 </div>
               </div>
-            )}
+            ))}
           </article>
         ))}
       </div>
-      {ready && <Composer info={info} to={ref} placeholder={`Message ${agent.name}`} text={text} setText={setText} onSend={send} />}
+      {ready && !agent.computer && <Composer info={info} to={ref} placeholder={`Message ${agent.name}`} text={text} setText={setText} onSend={send} />}
     </section>
   )
 }

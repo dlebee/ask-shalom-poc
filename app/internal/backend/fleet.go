@@ -12,6 +12,7 @@ import (
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
+	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
 // fleet holds the open targets for the refs in the settings. Agents and sessions are read live from
@@ -72,7 +73,12 @@ type AgentView struct {
 	Error        string        `json:"error,omitempty"`
 	// Workspaces are the folders its sessions work in, session.DefaultWorkspace first.
 	Workspaces []session.Workspace `json:"workspaces,omitempty"`
+	// Computer: this is a computer of the owner's, and its sessions are their own. Nothing reads what is said
+	// in one unless the owner opens it or asks, and nothing can be created or changed on it.
+	Computer bool `json:"computer,omitempty"`
 }
+
+func isComputer(ref target.Ref) bool { return ref.Platform == local.Platform }
 
 type SessionView struct {
 	Context *session.Context `json:"context,omitempty"`
@@ -164,7 +170,8 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			Target: ref.Name, Namespace: a.Metadata.Namespace, Name: a.Metadata.Name,
 			Program: a.Spec.Program.Kind, ProgramLabel: ProgramLabel(a.Spec.Program.Kind),
 			Phase: string(a.Status.Phase), Host: a.Status.Host, Message: a.Status.Message,
-			Size: a.Spec.Size().Or(t.DefaultSize()),
+			Computer: isComputer(ref),
+			Size:     a.Spec.Size().Or(t.DefaultSize()),
 		}
 		if a.Status.Login != nil {
 			v.Login = a.Status.Login.State

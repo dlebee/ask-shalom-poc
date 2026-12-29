@@ -299,6 +299,7 @@ function Live({ agents, focus, file, onFile, onOpen }: {
   const now = (focus && all.find((x) => same(x.p, focus))) || at('needs-you') || at('running') || open[open.length - 1]
   const [many, setMany] = useState(localStorage.getItem('side-by-side') === 'on')
   const [flipped, setFlipped] = useState<string[]>([]) // left out of it, or for a private one, put in
+  const tabs = many ? all : all.filter((x) => !x.own || x === now) // the menu has the others
   const shown = many ? all.filter((x) => flipped.includes(refKey(x.p)) === x.own) : []
   const turn = () => { localStorage.setItem('side-by-side', many ? 'off' : 'on'); setMany(!many) }
   const pick = (p: PaneRef) => {
@@ -311,7 +312,7 @@ function Live({ agents, focus, file, onFile, onOpen }: {
       {all.length > 1 && (
         <div class="live-bar">
           <div class="pane-tabs" role="group" aria-label={many ? 'Sessions to show' : 'Session to show'}>
-            {all.map((x) => (
+            {tabs.map((x) => (
               <button key={refKey(x.p)} aria-pressed={many ? shown.includes(x) : x === now} class={x.s.state === 'needs-you' ? 'needs' : ''} onClick={() => pick(x.p)}>
                 <span class={`dot dot-${x.s.state}`} />{x.p.agent} · {x.p.session}
               </button>

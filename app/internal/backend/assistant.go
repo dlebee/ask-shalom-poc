@@ -171,7 +171,7 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 		}
 		res.focus = &PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}
 		for _, s := range a.Sessions {
-			if s.Name == name && s.State == "needs-you" && st.Tool != "answer" && !sent {
+			if s.Name == name && s.State == "needs-you" && !a.Computer && st.Tool != "answer" && !sent {
 				r := *route
 				r.Dir = "from"
 				res.ask = &AskView{Route: r, Question: s.Ask}
