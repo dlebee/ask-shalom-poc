@@ -9,9 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/dlebee/ask-shalom-poc/session"
-	"github.com/dlebee/ask-shalom-poc/shalom/models"
 )
 
 // TestMeant has AIs work out what was said in the lab's own recordings (VOICELAB_TAKES, their folder),
@@ -34,12 +31,11 @@ func TestMeant(t *testing.T) {
 		for _, stt := range []string{"small", "turbo", "parakeet", "apple"} {
 			t.Run(ai+"/"+stt, func(t *testing.T) {
 				t.Parallel()
-				m, stop, err := models.Pick(session.ModelPick{Model: ai})
+				b, stop, err := newBrain(ai)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer stop()
-				b := newBrain(m)
 				var before, after, broke, all int
 				var took []time.Duration
 				for _, x := range takes {

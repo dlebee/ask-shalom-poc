@@ -59,10 +59,12 @@ For each USER message, work out what they most likely really said, from the sent
 - A word you put in must sound close to the word it replaces: "pain" can be "pane", but not "menu". If nothing that sounds close fits, leave the word.
 - Leave abbreviations as they were heard, also ones you don't know.
 - They talk about: coding agents and their sessions, a window with a left menu, a chat, and panes they open, close and resize, agents running in silos on Kevaso or in Kubernetes pods, kubeconfig, git commits and pull requests, tests, files and logs. Names: Shalom, Kevaso, Claude, Grok, Composer.
+- Words software people say, and what speech-to-text often makes of them: pane (pain), cache (cash), commit (comment, come it), node (note), route (root), root (route), Claude (cloud, clod), test (text), pod (pot, part), port (part), repo (report, reaper), branch (brunch), merge (march, merch), main (mean, Maine), deploy (the ploy), token (talking), log (lock, lug), push (bush), pull (pool), queue (cue), sync (sink), async (a sink), shell (shall), bash (batch, bash), byte (bite), kernel (colonel), Git (get), GitHub (get hub), JSON (Jason), YAML (yammer), SQL (sequel), kubectl (cube control, cube cuddle), kubeconfig (cube config, Cuba config), Docker (doctor), Helm (home, helm), Postgres (post grass), Redis (ready's), nginx (engine X), cron (crown), daemon (demon), regex (rejects), schema (scheme a), endpoint (end point), localhost (local host), silo (solo), Kevaso (Cavaso, Cavazo), Grok (rock, Grock). They also use the everyday words, so let the sentence decide.
+- Abbreviations: PR, CI, API, CLI, SSH, DNS, TLS, URL, UI, UX, LLM, MCP, VM, PDB, PVC, PV, CRD, RBAC, npm.
+- A message that begins with the words of the one before replaces it: they went on talking.
 - When two readings are about as likely, set sure to false and ask which one they meant.
 - This conversation is only for talking: you can't open, run or change anything, so never say you did. Don't bring that up unless they ask why nothing happened.
-- In the answer, don't repeat what they said or how you understood it: they see that on the screen.
-Always answer with the tool "understood", never with a plain reply.`
+- In the answer, don't repeat what they said or how you understood it: they see that on the screen.`
 
 var understood = shalom.Tool{Name: "understood", Description: "What they really said, and your answer.", Parameters: map[string]any{
 	"type": "object", "required": []string{"meant", "sure", "answer"}, "properties": map[string]any{
@@ -73,6 +75,7 @@ var understood = shalom.Tool{Name: "understood", Description: "What they really 
 
 // brain is one conversation with one model.
 type brain struct {
+	k    *kept // Claude, kept open; else m
 	m    shalom.Model
 	msgs []shalom.Message
 }
@@ -82,12 +85,31 @@ type meaning struct {
 	Sure          bool
 }
 
-func newBrain(m shalom.Model) *brain {
-	return &brain{m: m, msgs: []shalom.Message{{Role: "system", Content: system}}}
+func newBrain(ai string) (*brain, func(), error) {
+	if model, ok := strings.CutPrefix(ai, "claude:"); ok {
+		k, err := keepClaude(model, system+asJSON)
+		if err != nil {
+			return nil, nil, err
+		}
+		go k.ask(context.Background(), "(The microphone is on. They haven't said anything yet.)") // its first answer is a slow one
+		return &brain{k: k}, k.close, nil
+	}
+	m, stop, err := models.Pick(session.ModelPick{Model: ai})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &brain{m: m, msgs: []shalom.Message{{Role: "system", Content: system + "\nAlways answer with the tool \"understood\", never with a plain reply."}}}, stop, nil
 }
 
 // understand adds a turn to the conversation, unless ctx ends first.
 func (b *brain) understand(ctx context.Context, heard string) (meaning, error) {
+	if b.k != nil {
+		s, err := b.k.ask(ctx, heard)
+		if err != nil {
+			return meaning{}, err
+		}
+		return readMeaning(s, heard), nil
+	}
 	msgs := append(b.msgs[:len(b.msgs):len(b.msgs)], shalom.Message{Role: "user", Content: heard})
 	a, err := b.m.Chat(ctx, msgs, []shalom.Tool{understood})
 	if err != nil {
@@ -248,7 +270,7 @@ func (l *lab) startLive(stt, ai string, speak bool) error {
 	if e == nil {
 		return errors.New("pick a speech model")
 	}
-	m, closeModel, err := models.Pick(session.ModelPick{Model: ai})
+	b, closeModel, err := newBrain(ai)
 	if err != nil {
 		return err
 	}
@@ -263,7 +285,7 @@ func (l *lab) startLive(stt, ai string, speak bool) error {
 	l.live = v
 	go func() {
 		defer closeModel()
-		v.run(ctx, l, e, newBrain(m), speak)
+		v.run(ctx, l, e, b, speak)
 	}()
 	return nil
 }
