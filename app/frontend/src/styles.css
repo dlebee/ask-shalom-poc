@@ -609,7 +609,26 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 
 /* What's going on, under the ring around a robot */
 .wheel-now { width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; margin-top: 2px; padding: 7px 11px 8px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, .14); font-size: 12px; line-height: 1.4; }
-.wheel-now .wheel-doing { display: flex; align-items: center; gap: 6px; color: var(--fg); font-size: 12.5px; font-weight: 600; }
+.wheel-now .wheel-doing { color: var(--fg); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.wheel-now .wheel-is { display: flex; align-items: center; gap: 7px; margin: -7px -11px 2px; padding: 6px 11px; border-radius: 12px 12px 0 0; font-size: 13px; font-weight: 700; color: var(--fg); background: var(--chip); }
+.wheel-now .wheel-is::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--olive); }
+.wheel-now.is-you { box-shadow: 0 0 0 2px var(--dawn), 0 6px 20px rgba(0, 0, 0, .18); }
+.wheel-now.is-you .wheel-is { background: var(--dawn); color: #1B2A41; }
+.wheel-now.is-you .wheel-is::before { content: '!'; width: 15px; height: 15px; background: #1B2A41; color: #fff; font-size: 11px; line-height: 15px; text-align: center; }
+.wheel-now.is-busy .wheel-is { background: color-mix(in srgb, var(--sky) 20%, var(--panel)); }
+.wheel-now.is-busy .wheel-is::before { background: var(--sky); animation: pulse 1.2s ease-in-out infinite alternate; }
+.wheel-now.is-bad .wheel-is::before { background: var(--ember); }
 .wheel-now p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .wheel-now p.one { -webkit-line-clamp: 1; }
 .wheel-now p b { font-weight: 600; }
+
+/* Pictures in a message */
+.chosen { display: flex; flex-wrap: wrap; gap: 8px; }
+.chosen > span { position: relative; }
+.chosen img { display: block; height: 64px; max-width: 140px; object-fit: cover; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); }
+.chosen button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: var(--fg); color: var(--panel); font-size: 13px; line-height: 20px; }
+.said-pictures { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.said-picture { padding: 0; border: 0; background: none; cursor: zoom-in; }
+.said-picture img { display: block; max-height: 150px; max-width: 100%; border-radius: 8px; }
+.said-picture.big { cursor: zoom-out; }
+.said-picture.big img { max-height: none; }

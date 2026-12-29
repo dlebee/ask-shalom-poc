@@ -341,7 +341,7 @@ export interface SessionView {
     "from"?: string;
 
     /**
-     * the ones it started and stopped for
+     * the ones it stopped to wait for
      */
     "waitsOn"?: string[] | null;
     "state": string;

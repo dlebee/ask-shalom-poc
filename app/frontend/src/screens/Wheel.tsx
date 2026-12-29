@@ -15,7 +15,19 @@ import { errText } from './common'
 type Option = { key: string; label: string; icon: ComponentChildren; act: (e: MouseEvent) => void; hi?: boolean; off?: string }
 
 // The words of a message without its Markdown, for a line or two of it.
-const plain = (t: string) => t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/<[^>]*>/g, ' ').replace(/!?\[([^\]\n]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/gm, '').replace(/[*`|]+/g, '').replace(/\s+/g, ' ').trim()
+const plain = (t: string) => t.replace(/\[picture, open it to see it: [^\]]*\]/g, '(a picture)').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/<[^>]*>/g, ' ').replace(/!?\[([^\]\n]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/gm, '').replace(/[*`|]+/g, '').replace(/\s+/g, ' ').trim()
+
+// What it means for you, before anything else: does it need you or not.
+function verdict(s: SessionView, last: string): { how: 'you' | 'busy' | 'calm' | 'bad'; text: string } {
+  if (s.state === 'needs-you') return { how: 'you', text: 'Needs your answer' }
+  if (s.waiting) return { how: 'you', text: 'Waiting for you' }
+  if (s.state === 'running') return { how: 'busy', text: 'Working, nothing needed from you' }
+  if (s.state === 'failed') return { how: 'bad', text: 'Failed' }
+  if (s.waitsOn?.length) return { how: 'busy', text: 'Waiting for another session, not for you' }
+  const end = last.trim().split(/\n\s*\n/).pop() ?? ''
+  if (/\?[\s*_"”)]*$/.test(end)) return { how: 'you', text: 'Stopped with a question for you' }
+  return { how: 'calm', text: 'Stopped, nothing needed from you' }
+}
 
 // followRobot keeps the ring around its robot, and all of it in the window. It gives how far off the robot that is.
 export function followRobot(el: HTMLElement, { body: b }: Spot, wide: number, high: number) {
@@ -66,7 +78,9 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
   }, [s.state])
   const now = s.waitsOn?.length ? doing : says?.status || doing
   const talk = useConversation(pane, 1500)
-  const last = (role: string) => plain([...(talk?.messages ?? [])].reverse().find((m) => m.role === role)?.text ?? '').slice(0, 400)
+  const raw = (role: string) => [...(talk?.messages ?? [])].reverse().find((m) => m.role === role)?.text ?? ''
+  const last = (role: string) => plain(raw(role)).slice(0, 400)
+  const is = verdict(s, raw('agent'))
   const said = asks && talk?.ask ? plain(askLine(talk.ask)) : last('agent'), asked = last('you')
   const options: Option[] = [
     { key: 'talk', label: 'Talk', icon: <MicIcon />, act: () => setSaying('talk'), off: info.settings.voice.pushToTalk ? undefined : 'Click to talk is off in Settings › Voice' },
@@ -89,8 +103,9 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
             )
           })}
           <div class="wheel-name"><b>{s.name}</b>
-            <div class="wheel-now" aria-live="polite">
-              <span class="wheel-doing"><span class={`dot dot-${shownState(s)}`} />{now}</span>
+            <div class={`wheel-now is-${is.how}`} aria-live="polite">
+              <span class="wheel-is">{is.text}</span>
+              {!['Ready', 'Asleep', 'Failed', s.waiting ? '' : null].includes(now) && !(asks && talk?.ask) && <span class="wheel-doing">{s.state === 'running' ? `Now: ${now}` : now}</span>}
               {!talk && <span class="muted">Reading the conversation…</span>}
               {said && <p title={said}>{asks ? <b>Asks: </b> : <b>Last said: </b>}{said}</p>}
               {asked && <p class="muted one" title={asked}><b>You: </b>{asked}</p>}

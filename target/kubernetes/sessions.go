@@ -73,33 +73,53 @@ func (t *Target) Sessions(ctx context.Context, ref target.AgentRef) (target.Sess
 
 // ReadFile runs a small read command in the agent's container.
 func (t *Target) ReadFile(ctx context.Context, ref target.AgentRef, path string, limit int) ([]byte, error) {
-	cs, err := clientset.NewForConfig(t.config)
+	code, out, err := t.exec(ctx, ref, target.ReadCommand(path, limit), nil)
+	if err == nil {
+		err = target.ReadError(code)
+	}
 	if err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// WritePicture implements target.Writer.
+func (t *Target) WritePicture(ctx context.Context, ref target.AgentRef, name string, data []byte) (string, error) {
+	code, out, err := t.exec(ctx, ref, target.WriteCommand(name, len(data)), bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	return target.Written(code, string(out))
+}
+
+func (t *Target) exec(ctx context.Context, ref target.AgentRef, command []string, in io.Reader) (int, []byte, error) {
+	cs, err := clientset.NewForConfig(t.config)
+	if err != nil {
+		return -1, nil, err
+	}
 	u := cs.CoreV1().RESTClient().Post().Resource("pods").Namespace(ref.Namespace).Name(ref.Name+"-0").SubResource("exec").
-		VersionedParams(&corev1.PodExecOptions{Container: "agent", Command: target.ReadCommand(path, limit), Stdout: true, Stderr: true}, scheme.ParameterCodec).URL()
+		VersionedParams(&corev1.PodExecOptions{Container: "agent", Command: command, Stdin: in != nil, Stdout: true, Stderr: true}, scheme.ParameterCodec).URL()
 	ws, err := remotecommand.NewWebSocketExecutor(t.config, http.MethodGet, u.String())
 	if err != nil {
-		return nil, err
+		return -1, nil, err
 	}
 	sp, err := remotecommand.NewSPDYExecutor(t.config, http.MethodPost, u)
 	if err != nil {
-		return nil, err
+		return -1, nil, err
 	}
 	ex, err := remotecommand.NewFallbackExecutor(ws, sp, func(err error) bool {
 		return httpstream.IsUpgradeFailure(err) || httpstream.IsHTTPSProxyError(err)
 	})
 	if err != nil {
-		return nil, err
+		return -1, nil, err
 	}
 	var out bytes.Buffer
 	err = ex.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: &out, Stderr: io.Discard})
 	var code exec.CodeExitError
 	if errors.As(err, &code) {
-		return nil, target.ReadError(code.Code)
+		return code.Code, nil, nil
 	}
-	return out.Bytes(), err
+	return 0, out.Bytes(), err
 }
 
 // podDialer dials the pod's portforward subresource over WebSocket, falling back to SPDY for API

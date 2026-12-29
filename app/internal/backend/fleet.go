@@ -90,7 +90,7 @@ type SessionView struct {
 	// Parent is the session it was forked or started from.
 	Parent   string   `json:"parent,omitempty"`
 	From     string   `json:"from,omitempty"`    // when that is a fork itself: the closest one; Parent is the first
-	WaitsOn  []string `json:"waitsOn,omitempty"` // the ones it started and stopped for
+	WaitsOn  []string `json:"waitsOn,omitempty"` // the ones it stopped to wait for
 	State    string   `json:"state"`
 	Title    string   `json:"title,omitempty"`
 	Waiting  string   `json:"waiting,omitempty"` // what it needs since it stopped; any message goes on with it

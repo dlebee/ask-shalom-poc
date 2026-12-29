@@ -8,6 +8,7 @@ import { Markdown } from '../markdown'
 import { FileCard } from './Files'
 import { Stopped } from './Stopped'
 import { RunIn } from './Run'
+import { said } from './Pictures'
 import { Clock, errText, took } from './common'
 
 export function useConversation(p: PaneRef, every = 1000): Conversation | null {
@@ -69,7 +70,7 @@ export function SessionChat({ pane, own, talk, agent, sent, onSeen, onAnswer }: 
       {talk && msgs.length === 0 && sent.length === 0 && !talk.error && talk.state !== 'needs-you' &&
         <span class="muted">Nothing said yet. Send {agent} its first message.</span>}
       {rows(pane, own, msgs, talk?.files ?? [], talk?.state !== 'running')}
-      {sent.map((t, i) => <div key={`s${i}`} class="bubble-me sending">{t}</div>)}
+      {sent.map((t, i) => <div key={`s${i}`} class="bubble-me sending">{said(pane, t, (x) => x)}</div>)}
       {talk?.state === 'running' && <Working since={begun(last)} />}
       {talk?.state === 'needs-you' && !talk.ask?.startsWith('sign in:') && (
         <div class="ask-card">
@@ -130,7 +131,7 @@ function rows(pane: PaneRef, own: boolean, msgs: Message[], files: File[], over:
       out.push(<Tools key={msgs[from].id} used={msgs.slice(from, i + 1)} />)
     } else if (m.blocked) out.push(<Stopped key={m.id} pane={pane} id={m.id} what={m.blocked} open={i === stopped} />)
     else if (m.role === 'note') out.push(<div key={m.id} class="app-note">{m.text}<Clock at={m.at} /></div>)
-    else if (m.role === 'you') out.push(<div key={m.id} class="bubble-me">{yours(m.text)}<Clock at={m.at} /></div>)
+    else if (m.role === 'you') out.push(<div key={m.id} class="bubble-me">{said(pane, m.text, yours)}<Clock at={m.at} /></div>)
     else {
       out.push(<RunIn.Provider key={m.id} value={own ? { pane, id: m.id } : null}><Markdown text={m.text} /></RunIn.Provider>)
       for (const f of (show.get(m.id) ?? []).slice(0, 4)) out.push(<FileCard key={`${m.id}-${f.path}`} file={f} />)

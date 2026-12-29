@@ -56,6 +56,20 @@ func (t *Target) ReadFile(ctx context.Context, ref target.AgentRef, path string,
 	return out.Bytes(), nil
 }
 
+// WritePicture implements target.Writer.
+func (t *Target) WritePicture(ctx context.Context, ref target.AgentRef, name string, data []byte) (string, error) {
+	silo, err := t.agentSilo(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	var out bytes.Buffer
+	code, err := t.c.Exec(ctx, silo.Namespace, silo.Name, append([]string{"env", "HOME=" + kevasoctl.Home(silo)}, target.WriteCommand(name, len(data))...), bytes.NewReader(data), &out, io.Discard)
+	if err != nil {
+		return "", err
+	}
+	return target.Written(code, out.String())
+}
+
 type sessions struct{ hc *http.Client }
 
 func p(route, name string) string { return strings.Replace(route, "{name}", url.PathEscape(name), 1) }

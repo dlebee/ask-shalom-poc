@@ -7,6 +7,8 @@ import type { AppInfo, PaneRef, Transcript, VoiceSetup, VoiceState } from '../ap
 import { MicIcon, PhoneIcon, StopIcon } from '../icons'
 import { openSound } from '../livecall'
 import { errText, took } from './common'
+import { Chosen, picturesIn, readPicture, withPictures } from './Pictures'
+import type { Picture } from './Pictures'
 import { VoiceSetupDialog, whoName } from './VoiceButtons'
 
 export const Voice = createContext<VoiceState>({ mode: '', phase: '', to: null, ring: 0, on: false })
@@ -85,10 +87,26 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
   // Click to start, click again to stop.
   const toggle = () => (dictating ? finish() : begin('dictate'))
 
-  const submit = () => {
-    if (dictating || !text.trim()) return
+  const [pics, setPics] = useState<Picture[]>([])
+  const [saving, setSaving] = useState(false)
+  const add = async (files: File[]) => {
     setError('')
-    onSend(text.trim())
+    if (!to) return setError('Shalom can’t look at pictures yet. Open a session and paste it there.')
+    if (noCall) return setError('Open the session to send it a picture.')
+    try { for (const f of files) { const p = await readPicture(f); setPics((l) => [...l, p].slice(-6)) } } catch (e) { setError(errText(e)) }
+  }
+
+  const submit = async () => {
+    if (dictating || saving || !text.trim() && !pics.length) return
+    setError('')
+    if (!pics.length || !to) return onSend(text.trim())
+    setSaving(true)
+    try {
+      const all = await withPictures(to, text.trim(), pics)
+      setPics([])
+      onSend(all)
+    } catch (e) { setError(errText(e)) }
+    setSaving(false)
   }
 
   return (
@@ -96,11 +114,16 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
       {dictating && <NotYou dropped={dropped} />}
       {!voice.mode && voice.note && <p class="voice-error" role="alert">{voice.note}</p>}
       {error && <p class="voice-error" role="alert">{error} <button type="button" class="icon-btn" aria-label="Dismiss" onClick={() => setError('')}>×</button></p>}
-      <form class="composer" onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <textarea ref={box} rows={1} class={`input${dictating ? ' hearing' : ''}`} aria-label={`Message ${who}`} value={shown} readOnly={dictating}
+      {saving && <span class="muted small">Sending the picture…</span>}
+      <Chosen all={pics} onRemove={(id) => setPics((l) => l.filter((p) => p.id !== id))} />
+      <form class="composer" onSubmit={(e) => { e.preventDefault(); void submit() }}
+        onDragOver={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }}
+        onDrop={(e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); const l = picturesIn(e.dataTransfer); if (l.length) void add(l); else setError('Only pictures can be dropped here.') }}>
+        <textarea ref={box} rows={1} class={`input${dictating ? ' hearing' : ''}`} aria-label={`Message ${who}`} value={shown} readOnly={dictating || saving}
+          onPaste={(e) => { const l = picturesIn(e.clipboardData); if (l.length && !e.clipboardData?.getData('text/plain')) { e.preventDefault(); void add(l) } }}
           placeholder={dictating ? listen ? 'Listening… just stop talking when you are done' : 'Listening…' : placeholder} autoComplete="off"
           onInput={(e) => setText(e.currentTarget.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit() } }} />
         {to && !noCall && !onCall && liveCall && !dictating && (
           <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={engine === 'gpt-live' ? `Call ${who} with GPT Live` : `Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
         )}

@@ -48,6 +48,9 @@ var (
 	named = regexp.MustCompile("(?:^|[\\s`\"'(\\[<*])((?:~/|/|\\.{1,2}/)?[\\w@+-][\\w.@+-]*(?:/[\\w.@+-]+)*\\.[A-Za-z][A-Za-z0-9]{0,5})(?:$|[\\s`\"')\\]>*:,;.!?])")
 )
 
+// A picture the user sent with a message, in the words the app puts it in (Pictures.tsx).
+var sentAlong = regexp.MustCompile(`\[picture, open it to see it: ([^\]\n]+)\]`)
+
 // secret folders hold logins and keys: never offered, whatever an agent says.
 var secret = regexp.MustCompile(`(^|/)\.(ssh|grok|claude|cursor|config|aws|kube|gnupg|docker|netrc|env)(/|$|\.)`)
 
@@ -86,6 +89,12 @@ func Find(msgs []session.Message) []File {
 	}
 	for _, m := range msgs {
 		switch m.Role {
+		case session.RoleYou:
+			for _, x := range sentAlong.FindAllStringSubmatch(m.Text, -1) {
+				if Kind(x[1]) == "image" {
+					add(x[1], false)
+				}
+			}
 		case session.RoleTool:
 			if x := wrote.FindStringSubmatch(m.Text); x != nil {
 				add(x[1], true)

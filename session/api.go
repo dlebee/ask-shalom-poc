@@ -52,7 +52,7 @@ type Session struct {
 	Parent string `json:"parent,omitempty"`
 	// From is the one it was directly forked from, when that is itself a fork: Parent is then the first of them all.
 	From string `json:"from,omitempty"`
-	// WaitsOn are the sessions it started and stopped for: it goes on once they are done.
+	// WaitsOn are the sessions, of any workspace, that it stopped to wait for.
 	WaitsOn []string  `json:"waitsOn,omitempty"`
 	State   string    `json:"state"` // api/v1 SessionState values
 	Title   string    `json:"title,omitempty"`

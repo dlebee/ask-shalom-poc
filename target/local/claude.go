@@ -63,8 +63,9 @@ type claude struct {
 
 	paths   map[string]string // conversations, by session (active.go)
 	pathsAt time.Time
-	last    map[string]lastSaid // by path
-	done    string              // the file of handled
+	last    map[string]lastSaid    // by path
+	wrote   map[string]askedOthers // the same
+	done    string                 // the file of handled
 }
 
 func newClaude() *claude {
@@ -205,7 +206,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 		rows[i].Parent, rows[i].From = names[parents[rows[i].id]], names[from[rows[i].id]]
 		c.waiting(&rows[i])
 	}
-	waitsOn(rows, recs)
+	c.waitsOn(rows, recs)
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Started.Before(rows[j].Started) })
 	return rows, nil
 }

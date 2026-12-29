@@ -35,6 +35,14 @@ export function AddComputer(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(3162960830);
 }
 
+/**
+ * AddPicture saves a picture the user pasted (base64) where the sessions of an agent can open it, and says where
+ * that is. The message sent after it names it.
+ */
+export function AddPicture(p: $models.PaneRef, data: string): $CancellablePromise<string> {
+    return $Call.ByID(1912247383, p, data);
+}
+
 export function AddTarget(file: $models.ConfigFile, context: string): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2304115554, file, context);
 }

@@ -80,8 +80,12 @@ func (c *claude) wake(r row, text string) error {
 			rec = x
 		}
 	}
+	folders := rec.folders()
+	if strings.Contains(text, c.pictures()+"/") {
+		folders = append(folders, c.pictures()) // to look at what was sent along
+	}
 	t := &turn{}
-	run, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, mode: rec.Mode, folders: rec.folders(), asks: func(open []ask) {
+	run, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, mode: rec.Mode, folders: folders, asks: func(open []ask) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		t.asks, c.at = open, time.Time{}
