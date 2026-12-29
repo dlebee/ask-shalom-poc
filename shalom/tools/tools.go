@@ -54,12 +54,18 @@ type Set struct {
 	clients map[string]target.SessionClient // "target/ns/name"
 	index   []entry
 	indexAt time.Time
-	// titles: session titles per agent key, for prompts; refreshed with the index.
-	titles   map[string]map[string]string
-	logins   map[string]string // agents nobody is signed in to, and why that matters; as old as titles
-	titlesAt time.Time
+	// details: what the session services say, per agent key; refreshed with the index.
+	details   map[string]details
+	detailsAt time.Time
 	// IndexTTL is how long the agent list is reused before asking the targets again.
 	IndexTTL time.Duration
+}
+
+type details struct {
+	titles map[string]string // by session
+	in     map[string]string // by session: its workspace, where that isn't session.DefaultWorkspace
+	work   []session.Workspace
+	login  string // nobody is signed in, and why that matters
 }
 
 type entry struct {
@@ -167,7 +173,7 @@ func (s *Set) agents(ctx context.Context, fresh bool) ([]entry, []string) {
 
 func (s *Set) invalidate() {
 	s.mu.Lock()
-	s.index, s.titles = nil, nil
+	s.index, s.details = nil, nil
 	s.mu.Unlock()
 }
 
@@ -302,7 +308,7 @@ func (s *Set) withSession(ctx context.Context, args map[string]any, f func(e ent
 
 func isUserError(err error) bool {
 	m := err.Error()
-	return strings.Contains(m, "no session") || strings.Contains(m, "not waiting") || strings.Contains(m, "already exists")
+	return strings.Contains(m, "no session") || strings.Contains(m, "not waiting") || strings.Contains(m, "already exists") || strings.Contains(m, "workspace")
 }
 
 // Tools returns the tool list, in a stable order.
@@ -343,9 +349,12 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "send_to_session", Description: "Send the user's words to one session of one agent, as typed input. Pass the user's request through as they said it; do not do the work yourself.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "text": prop("string", "The words to send, as the user said them."), "target": targetP}, "agent", "session", "text")},
 			Terminal: true, Call: s.sendToSession},
-		{Tool: shalom.Tool{Name: "start_session", Description: "Start a new session in an agent, optionally with a first prompt.",
-			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "Name for the new session; optional."), "prompt": prop("string", "Optional first words for the session."), "target": targetP}, "agent")},
+		{Tool: shalom.Tool{Name: "start_session", Description: "Start a new session, in an agent or in one of its workspaces, optionally with a first prompt.",
+			Parameters: obj(map[string]any{"agent": prop("string", "The agent. Leave it out when the user names only a workspace."), "workspace": prop("string", "Optional workspace, when the user names one."), "session": prop("string", "Name for the new session; optional."), "prompt": prop("string", "Optional first words for the session."), "target": targetP})},
 			Terminal: true, Call: s.startSession},
+		{Tool: shalom.Tool{Name: "add_workspace", Description: "Add a workspace (project) to an existing agent: a clone of a public git repo, or an empty folder. Only when the user asks for it.",
+			Parameters: obj(map[string]any{"agent": agentP, "repo": prop("string", "Its https git URL; empty for a folder."), "name": prop("string", "Its name; optional with a repo."), "target": targetP}, "agent")},
+			Terminal: true, Call: s.addWorkspace},
 		{Tool: shalom.Tool{Name: "answer", Description: "Answer a session that needs you (state needs-you): approve or decline what it asks. Only when the user clearly says yes or no.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "approve": prop("boolean", "true to approve, false to decline."), "target": targetP}, "agent", "session", "approve")},
 			Terminal: true, Call: s.answer},
@@ -479,6 +488,9 @@ type AgentRow struct {
 	Problem string `json:"problem,omitempty"`
 	// Titles of the sessions, by name, when the session service gave them (prompts only).
 	Titles map[string]string `json:"titles,omitempty"`
+	// Workspaces are its projects, session.DefaultWorkspace left out; In says which sessions are in one.
+	Workspaces []string          `json:"workspaces,omitempty"`
+	In         map[string]string `json:"sessionWorkspaces,omitempty"`
 }
 
 func rows(idx []entry) []AgentRow {
@@ -538,8 +550,9 @@ func waitsForLogin(ctx context.Context, e entry, c target.SessionClient, name st
 func (s *Set) listAgents(ctx context.Context, args map[string]any) (string, error) {
 	idx, problems := s.agents(ctx, true)
 	tgt, ns := str(args, "target"), str(args, "namespace")
-	list := []AgentRow{}
+	list, more := []AgentRow{}, s.detailsOf(ctx, idx)
 	for i, r := range rows(idx) {
+		r.Workspaces, r.In = more[key(idx[i])].names(), more[key(idx[i])].in
 		r.Size = s.size(ctx, idx[i]).String()
 		if (tgt == "" || r.Target == tgt) && (ns == "" || r.Namespace == ns) {
 			list = append(list, r)
@@ -552,56 +565,84 @@ func (s *Set) listAgents(ctx context.Context, args map[string]any) (string, erro
 	return js(out)
 }
 
-// AgentRows is the agent list for prompts and UIs, from the cached index, with session titles read
-// from each agent's session service in parallel (skipped for an agent that does not answer).
+// AgentRows is the agent list for prompts and UIs, from the cached index, with what each agent's session
+// service says of its sessions and workspaces.
 func (s *Set) AgentRows(ctx context.Context) []AgentRow {
 	idx, _ := s.agents(ctx, false)
 	out := rows(idx)
-	s.mu.Lock()
-	cached, asks, at := s.titles, s.logins, s.titlesAt
-	s.mu.Unlock()
-	if cached == nil || time.Since(at) > s.IndexTTL {
-		cached, asks = map[string]map[string]string{}, map[string]string{}
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		for _, e := range idx {
-			wg.Go(func() {
-				c, err := s.sessions(ctx, e)
-				if err != nil {
-					return
-				}
-				ss, err := c.List(ctx)
-				if err != nil {
-					s.dropClient(e)
-					return
-				}
-				t, login := map[string]string{}, ""
-				for _, x := range ss {
-					if x.State == string(v1.SessionNeedsYou) && strings.HasPrefix(x.Ask, loginAsk) {
-						login = signedOut(e)
-					}
-					if x.Title != "" {
-						t[x.Name] = x.Title
-					}
-				}
-				mu.Lock()
-				cached[key(e)], asks[key(e)] = t, login
-				mu.Unlock()
-			})
-		}
-		wg.Wait()
-		s.mu.Lock()
-		s.titles, s.logins, s.titlesAt = cached, asks, time.Now()
-		s.mu.Unlock()
-	}
+	more := s.detailsOf(ctx, idx)
 	for i := range out {
-		k := out[i].Target + "/" + out[i].Namespace + "/" + out[i].Name
-		out[i].Titles = cached[k]
+		d := more[key(idx[i])]
+		out[i].Titles, out[i].Workspaces, out[i].In = d.titles, d.names(), d.in
 		if out[i].Problem == "" {
-			out[i].Problem = asks[k]
+			out[i].Problem = d.login
 		}
 	}
 	return out
+}
+
+func (d details) names() []string {
+	var out []string
+	for _, w := range d.work {
+		if w.Name == session.DefaultWorkspace {
+			continue
+		}
+		if w.State != "" {
+			w.Name += " (" + w.State + ")"
+		}
+		out = append(out, w.Name)
+	}
+	return out
+}
+
+// detailsOf asks every session service, in parallel; one that does not answer is left out. Kept for
+// IndexTTL.
+func (s *Set) detailsOf(ctx context.Context, idx []entry) map[string]details {
+	s.mu.Lock()
+	cached, at := s.details, s.detailsAt
+	s.mu.Unlock()
+	if cached != nil && time.Since(at) <= s.IndexTTL {
+		return cached
+	}
+	cached = map[string]details{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, e := range idx {
+		wg.Go(func() {
+			c, err := s.sessions(ctx, e)
+			if err != nil {
+				return
+			}
+			d := details{titles: map[string]string{}, in: map[string]string{}}
+			var both sync.WaitGroup
+			both.Go(func() { d.work, _ = c.Workspaces(ctx) })
+			ss, err := c.List(ctx)
+			both.Wait()
+			if err != nil {
+				s.dropClient(e)
+				return
+			}
+			for _, x := range ss {
+				if x.State == string(v1.SessionNeedsYou) && strings.HasPrefix(x.Ask, loginAsk) {
+					d.login = signedOut(e)
+				}
+				if x.Title != "" {
+					d.titles[x.Name] = x.Title
+				}
+				if x.Workspace != "" && x.Workspace != session.DefaultWorkspace {
+					d.in[x.Name] = x.Workspace
+				}
+			}
+			mu.Lock()
+			cached[key(e)] = d
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	s.mu.Lock()
+	s.details, s.detailsAt = cached, time.Now()
+	s.mu.Unlock()
+	return cached
 }
 
 func key(e entry) string {
@@ -826,13 +867,95 @@ func (s *Set) sendToSession(ctx context.Context, args map[string]any) (string, e
 }
 
 func (s *Set) startSession(ctx context.Context, args map[string]any) (string, error) {
+	in := str(args, "workspace")
+	if str(args, "agent") == "" {
+		who, err := s.having(ctx, in, str(args, "target"))
+		if err != nil {
+			return "", err
+		}
+		args["agent"] = who // so whoever reads the call later knows where it went
+	}
 	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
-		x, err := c.Start(ctx, session.StartRequest{Name: str(args, "session"), Prompt: str(args, "prompt")})
+		if in != "" {
+			ws, err := c.Workspaces(ctx)
+			if err != nil {
+				return "", err
+			}
+			var names []string
+			found := ""
+			for _, w := range ws {
+				names = append(names, w.Name)
+				if sameWork(w.Name, in) {
+					found = w.Name
+				}
+			}
+			if found == "" {
+				return "", fmt.Errorf("nothing was started: agent %s has no workspace %q (it has %s). Tell the user, or add it with add_workspace if they asked for that", agentName(e), in, strings.Join(names, ", "))
+			}
+			in = found
+		}
+		x, err := c.Start(ctx, session.StartRequest{Name: str(args, "session"), Prompt: str(args, "prompt"), Workspace: in})
 		if err != nil {
 			return "", err
 		}
 		s.invalidate()
-		return fmt.Sprintf("Started session %s in %s (%s).", x.Name, agentName(e), x.State), nil
+		where := agentName(e)
+		if x.Workspace != "" {
+			where += ", workspace " + x.Workspace
+		}
+		return fmt.Sprintf("Started session %s in %s (%s).", x.Name, where, x.State), nil
+	})
+}
+
+// having is the one agent with a workspace.
+func (s *Set) having(ctx context.Context, name, tgt string) (string, error) {
+	if name == "" {
+		return "", errors.New("say the agent, or the workspace")
+	}
+	idx, _ := s.agents(ctx, false)
+	more := s.detailsOf(ctx, idx)
+	var hits, all []string
+	for i, r := range rows(idx) {
+		if tgt != "" && r.Target != tgt {
+			continue
+		}
+		for _, w := range more[key(idx[i])].work {
+			if sameWork(w.Name, name) && w.Name != session.DefaultWorkspace {
+				hits = append(hits, r.ID)
+			}
+		}
+		all = append(all, r.ID)
+	}
+	switch len(hits) {
+	case 1:
+		return hits[0], nil
+	case 0:
+		return "", fmt.Errorf("nothing was started: no agent has a workspace %q. Ask the user which agent (%s) should have it", name, strings.Join(all, ", "))
+	}
+	return "", fmt.Errorf("nothing was started: %s each have a workspace %q. Ask the user which one they mean", strings.Join(hits, " and "), name)
+}
+
+// sameWork: a name is heard, not read: "ask shalom poc" is ask-shalom-poc.
+func sameWork(a, b string) bool {
+	flat := strings.NewReplacer("-", "", "_", "", ".", "", " ", "")
+	return strings.EqualFold(flat.Replace(a), flat.Replace(b))
+}
+
+func (s *Set) addWorkspace(ctx context.Context, args map[string]any) (string, error) {
+	req := session.WorkspaceRequest{Name: strings.Join(strings.Fields(str(args, "name")), "-"), Repo: str(args, "repo")}
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		w, err := c.AddWorkspace(ctx, req)
+		if err != nil {
+			return "", err
+		}
+		s.invalidate()
+		switch w.State {
+		case session.WorkspaceFailed:
+			return "", fmt.Errorf("workspace %s on %s could not be cloned: %s", w.Name, agentName(e), w.Message)
+		case session.WorkspaceCloning:
+			return fmt.Sprintf("Cloning %s on %s; a session can start in it once that is done.", w.Name, agentName(e)), nil
+		}
+		return fmt.Sprintf("Added workspace %s on %s.", w.Name, agentName(e)), nil
 	})
 }
 

@@ -23,6 +23,7 @@ Rules:
 - Several things at once: split what the user said into its requests and call a tool for every one of them, all in the same answer; never do one and leave the rest. "Ask A to test it and have B write it up" is two calls, one for A and one for B. Each agent gets only its own part, in the user's words. Things for the same session go in one message. "Everyone" is one call for each agent. If only one part is unclear, do the others first.
 - Which session: the note names the current one, the last you and the user dealt with. "it", "that", "again", or a request that names no agent and no session is about the current session: use it, do not ask. Leave it only when the user names another agent or session, or clearly starts on something another agent does.
 - Named an agent but no session: the current session if it is that agent's; else "main" if the agent has it; else the agent's only session. If you still cannot tell, ask.
+- A workspace is a project folder on an agent. "Start a session in kevaso" names a workspace when an agent has one called that: give it as "workspace", and the agent only if the user named one. Never pick between two agents that have it; ask.
 - Status or "what is X doing": read_panes (agent empty for everyone), or read_output for one session's details.
 - Targets and their hosts (machines, nodes, workers), or which host an agent is on: list_hosts, then answer with the names. Never say you don't know them without looking.
 - A session never ends by itself. "ready" means it has given its last answer and waits for more; "running" means it is working; "failed" means its program broke, and a new message starts it again.
@@ -105,9 +106,15 @@ func (r *Router) agentsNote(ctx context.Context) string {
 			if t := a.Titles[s.Name]; t != "" {
 				x += ", \"" + t + "\""
 			}
+			if w := a.In[s.Name]; w != "" {
+				x += ", in " + w
+			}
 			ss = append(ss, x+")")
 		}
 		fmt.Fprintf(&b, "- agent id %q: %s Program %s. Sessions: %s\n", a.ID, a.Role, a.Program, strings.Join(ss, "; "))
+		if len(a.Workspaces) > 0 {
+			fmt.Fprintf(&b, "  Workspaces of %q: %s\n", a.ID, strings.Join(a.Workspaces, ", "))
+		}
 		if a.Problem != "" {
 			fmt.Fprintf(&b, "  PROBLEM with %q: %s\n", a.ID, a.Problem)
 		}

@@ -31,7 +31,10 @@ type oneClient struct {
 }
 
 func (c *oneClient) List(context.Context) ([]session.Session, error) { return c.t.list, nil }
-func (c *oneClient) Close() error                                    { return nil }
+func (c *oneClient) Workspaces(context.Context) ([]session.Workspace, error) {
+	return []session.Workspace{{Name: session.DefaultWorkspace}}, nil
+}
+func (c *oneClient) Close() error { return nil }
 func (c *oneClient) Send(_ context.Context, _, text string) error {
 	c.t.sent = append(c.t.sent, text)
 	return nil
