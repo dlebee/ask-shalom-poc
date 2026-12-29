@@ -45,6 +45,7 @@ select { display:block; font:inherit; color:var(--fg); background:var(--bg); bor
       <label class="pick">Speech model <select id="stt"></select></label>
       <label class="pick">AI <select id="ai"></select></label>
       <label class="check"><input type="checkbox" id="speak" checked> Say the answers aloud</label>
+      <label class="check"><input type="checkbox" id="only" checked> Only my voice</label>
     </div>
     <p id="phase" aria-live="polite"></p>
     <p class="muted" id="partial"></p>
@@ -55,6 +56,7 @@ select { display:block; font:inherit; color:var(--fg); background:var(--bg); bor
     <p class="err" id="liveproblem" role="alert"></p>
   </section>
   <p id="tally"></p>
+  <p class="muted small" id="leftout"></p>
   <div id="turns"></div>
   </div>
   <div id="read" hidden>
@@ -204,7 +206,7 @@ let liveKey = '', fixing = {}
 $('talk').onclick = () => {
   if (state?.live?.on) return act('/live/stop')
   $('talk').disabled = true
-  act('/live/start', { stt: $('stt').value, ai: $('ai').value, speak: $('speak').checked ? 1 : 0 }).catch(() => {})
+  act('/live/start', { stt: $('stt').value, ai: $('ai').value, speak: $('speak').checked ? 1 : 0, only: $('only').checked ? 1 : 0 }).catch(() => {})
 }
 function fill(sel, list, first) {
   if (sel.options.length === list.length || !list.length) return
@@ -234,7 +236,7 @@ function drawLive(v) {
     const set = (text) => () => { delete fixing[t.id]; liveKey = ''; document.activeElement?.blur(); act('/live/truth', { id: t.id, text }) }
     const dl = el('dl', {}, el('dt', { textContent: 'Voice heard' }), el('dd', {}, t.heard))
     if (t.done) {
-      dl.append(el('dt', { textContent: 'I think you said' }), el('dd', { className: 'meant' }, ...(changed(t) ? [t.meant] : ['The same'])))
+      dl.append(el('dt', { textContent: 'AI corrected it to' }), el('dd', { className: changed(t) ? 'meant' : 'muted' }, changed(t) ? t.meant : '(nothing to correct)'))
       if (changed(t)) dl.append(el('dt', { textContent: 'What it changed' }), el('dd', {}, ...edits(t)))
       if (!t.sure && !t.error) dl.append(el('dt', {}, ''), el('dd', { className: 'small', style: 'color:var(--warn)', textContent: 'Not sure about this one' }))
       if (t.answer) dl.append(el('dt', { textContent: 'Answer' }), el('dd', { textContent: t.answer }))
@@ -263,11 +265,12 @@ function live() {
   const v = state.live, on = v?.on
   fill($('stt'), state.engines.map((e) => [e.id, e.name]), 'parakeet')
   fill($('ai'), (state.brains.all || []).map((m) => [m.id, m.name || m.id]), state.brains.first)
-  for (const x of ['stt', 'ai', 'speak']) $(x).disabled = on
+  for (const x of ['stt', 'ai', 'speak', 'only']) $(x).disabled = on
   $('talk').textContent = on ? 'End' : 'Start talking'
   $('talk').className = 'main' + (on ? ' stop' : '')
   $('talk').disabled = !on && (state.recording || state.busy || !$('ai').value)
   $('phase').textContent = v ? phases[v.phase] || '' : ''
+  $('leftout').textContent = v?.dropped?.length ? 'Ignored, not your voice: ' + v.dropped.slice(-4).join(' · ') : ''
   $('partial').textContent = v?.partial || ''
   $('livelevel').style.width = on ? Math.min(100, Math.max(0, 120 + 34 * Math.log10(v.level + 1e-6))) + '%' : 0
   if (v?.problem) $('liveproblem').textContent = v.problem; else if (on) $('liveproblem').textContent = ''

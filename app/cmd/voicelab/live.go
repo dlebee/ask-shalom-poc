@@ -167,19 +167,21 @@ type live struct {
 	Problem string
 	Level   float64
 	Turns   []*turn
+	Dropped []string // said by somebody else, or by us
 	stop    context.CancelFunc
 }
 
 type view struct {
-	ID      string  `json:"id"`
-	STT     string  `json:"stt"`
-	AI      string  `json:"ai"`
-	On      bool    `json:"on"`
-	Phase   string  `json:"phase"`
-	Partial string  `json:"partial"`
-	Problem string  `json:"problem"`
-	Level   float64 `json:"level"`
-	Turns   []turn  `json:"turns"`
+	ID      string   `json:"id"`
+	STT     string   `json:"stt"`
+	AI      string   `json:"ai"`
+	On      bool     `json:"on"`
+	Phase   string   `json:"phase"`
+	Partial string   `json:"partial"`
+	Problem string   `json:"problem"`
+	Level   float64  `json:"level"`
+	Turns   []turn   `json:"turns"`
+	Dropped []string `json:"dropped"`
 }
 
 func (v *live) show() *view {
@@ -192,7 +194,7 @@ func (v *live) show() *view {
 }
 
 func (v *live) view() *view {
-	w := &view{v.ID, v.STT, v.AI, v.On, v.Phase, v.Partial, v.Problem, v.Level, []turn{}}
+	w := &view{v.ID, v.STT, v.AI, v.On, v.Phase, v.Partial, v.Problem, v.Level, []turn{}, append([]string{}, v.Dropped...)}
 	for _, t := range v.Turns {
 		w.Turns = append(w.Turns, *t)
 	}
@@ -255,7 +257,27 @@ func (t tap) Open(ctx context.Context) (<-chan []float32, error) {
 
 const keepAudio = 30 * 60 * localvoice.Rate // half an hour
 
-func (l *lab) startLive(stt, ai string, speak bool) error {
+// ears is a folder with the app's models and a copy of the owner's voice, which listening adds to.
+func (l *lab) ears() (dir string, knows bool, err error) {
+	home := filepath.Join(l.dir, "ears")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return "", false, err
+	}
+	dir = filepath.Join(home, "models")
+	if _, err := os.Lstat(dir); err != nil {
+		if err := os.Symlink(filepath.Join(l.real, "models"), dir); err != nil {
+			return "", false, err
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(l.real, "my-voice.json"))
+	if err != nil {
+		os.Remove(filepath.Join(home, "my-voice.json"))
+		return dir, false, nil
+	}
+	return dir, true, os.WriteFile(filepath.Join(home, "my-voice.json"), b, 0o600)
+}
+
+func (l *lab) startLive(stt, ai string, speak, only bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.now != nil || l.busy || l.live != nil && l.live.On {
@@ -285,7 +307,7 @@ func (l *lab) startLive(stt, ai string, speak bool) error {
 	l.live = v
 	go func() {
 		defer closeModel()
-		v.run(ctx, l, e, b, speak)
+		v.run(ctx, l, e, b, speak, only)
 	}()
 	return nil
 }
@@ -296,7 +318,7 @@ func (v *live) set(f func()) {
 	f()
 }
 
-func (v *live) run(ctx context.Context, l *lab, e *engine, b *brain, speak bool) {
+func (v *live) run(ctx context.Context, l *lab, e *engine, b *brain, speak, only bool) {
 	var audio []float32 // only read once listening is over
 	opened := false
 	src := tap{l.open(false), func(f []float32) {
@@ -314,14 +336,19 @@ func (v *live) run(ctx context.Context, l *lab, e *engine, b *brain, speak bool)
 			v.Level = max(v.Level*0.8, math.Sqrt(sum/float64(len(f))))
 		})
 	}}
-	voice := localvoice.New(filepath.Join(l.real, "models"), src, l.player)
+	dir, knows, err := l.ears()
+	if err != nil {
+		v.set(func() { v.On, v.Phase, v.Problem = false, "ended", err.Error(); v.stop() })
+		return
+	}
+	voice := localvoice.New(dir, src, l.player)
 	defer voice.Close()
 	voice.HearWith(func(_ context.Context, a []float32) (string, error) { return e.text("", a, false) })
 	var s struct{ Voice struct{ Speaker string } }
 	if f, err := os.ReadFile(filepath.Join(l.real, "settings.json")); err == nil {
 		_ = json.Unmarshal(f, &s)
 	}
-	voice.Tune(shalom.VoiceOptions{Speaker: s.Voice.Speaker})
+	voice.Tune(shalom.VoiceOptions{Speaker: s.Voice.Speaker, OnlyMe: only && knows})
 	defer v.set(func() { v.On, v.Phase, v.Partial = false, "ended", ""; v.save() })
 	in, err := voice.Listen(ctx)
 	if err != nil {
@@ -337,6 +364,14 @@ func (v *live) run(ctx context.Context, l *lab, e *engine, b *brain, speak bool)
 	var now *turn
 	var tctx context.Context // now's
 	for tr := range in {
+		if tr.Dropped != "" {
+			v.set(func() {
+				if v.Dropped = append(v.Dropped, tr.Dropped); v.Phase == "hearing" {
+					v.Phase = "listening"
+				}
+			})
+			continue
+		}
 		if !tr.Final {
 			v.set(func() {
 				if v.Partial = tr.Text; v.Phase == "listening" || tr.Text != "" {

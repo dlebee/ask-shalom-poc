@@ -29,8 +29,10 @@ type Voice struct {
 
 	mu      sync.Mutex
 	opt     shalom.VoiceOptions
-	percent int  // of a running download, else -1
-	slow    bool // speech goes through the say command
+	percent int       // of a running download, else -1
+	slow    bool      // speech goes through the say command
+	playing int       // clips being played now
+	quiet   time.Time // when the last one ended
 }
 
 // New keeps its models in dir. src and play default to this Mac's microphone and speakers.
@@ -144,6 +146,18 @@ func (v *Voice) write(ctx context.Context, audio []float32) (string, error) {
 	return v.w.transcribe(ctx, audio)
 }
 
+// aloud says whether we are talking, or were a moment ago: what is heard then may be ourselves. The
+// microphone's echo cancelling leaves a faint rest of it.
+func (v *Voice) aloud() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.playing > 0 || time.Since(v.quiet) < 400*time.Millisecond
+}
+
+// echoBelow is how much quieter than the owner usually is a sound may be, in dB, before it is taken for
+// what is left of our own voice. In a real call (2026-12-28) the owner stayed within 6, and the rest was 9 to 28 below.
+const echoBelow = 10
+
 // partialEvery is how much new speech is worth another look at the sentence so far.
 const partialEvery = Rate * 7 / 10
 
@@ -168,9 +182,12 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		running chan heard
 		asked   int
 		me      = v.only()
-		told    bool // that somebody has started talking
-		tried   int  // samples when last checked whose voice it is
+		told    bool    // that somebody has started talking
+		tried   int     // samples when last checked whose voice it is
+		over    bool    // it began while we were talking ourselves
+		usual   float64 // how loud the owner is, 0 until known
 	)
+	echo := func(x []float32) bool { return over && usual < 0 && loudness(x) < usual-echoBelow }
 	tell := func() {
 		if !told {
 			told = true
@@ -202,15 +219,30 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 			return best.text
 		}
 		defer func() { audio, best, asked, voiced, told, tried = nil, heard{}, 0, 0, false, 0 }()
+		from := min(max(0, len(audio)-1), preroll*frameLen/2)
+		said := audio[from:max(from, voiced)]
+		if echo(said) {
+			if told {
+				out <- shalom.Transcript{Final: true}
+			}
+			return
+		}
+		mine := func(text string) { // learn how loud the owner is
+			if l := loudness(said); text != "" && !over {
+				if usual == 0 {
+					usual = l
+				}
+				usual += (l - usual) * 0.3
+			}
+		}
 		if me == nil {
 			if text := words(); text != "" || told {
 				tell()
+				mine(text)
 				out <- shalom.Transcript{Text: text, Final: true}
 			}
 			return
 		}
-		from := min(max(0, len(audio)-1), preroll*frameLen/2)
-		said := audio[from:max(from, voiced)]
 		sound, doubt := v.me.his(me, said)
 		if m := v.me.learned(); m != nil { // it may know him better now
 			me = m
@@ -226,6 +258,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		if text != "" {
 			tell()
 		}
+		mine(text)
 		if told {
 			out <- shalom.Transcript{Text: text, Final: true, Doubt: doubt}
 		}
@@ -244,7 +277,10 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 			}
 			continue
 		}
-		if ev == begin && me == nil {
+		if ev == begin {
+			over = v.aloud()
+		}
+		if me == nil && !told && (!over || det.voiced >= minVoiced && !echo(audio[max(0, voiced-pieceLen):])) {
 			tell()
 		}
 		if det.quiet == 0 {
@@ -257,7 +293,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		}
 		if me != nil && !told && voiced >= Rate && voiced-tried >= tellEvery {
 			tried = voiced
-			if v.me.like(me, audio[:voiced]) >= likeHim {
+			if !echo(audio[:voiced]) && v.me.like(me, audio[:voiced]) >= likeHim {
 				tell()
 			}
 		}
@@ -388,7 +424,15 @@ func (v *Voice) Speak(ctx context.Context, text string) error {
 		if c.err != nil {
 			return errors.Join(ctx.Err(), c.err)
 		}
-		if err := v.play.Play(ctx, c.path); err != nil {
+		v.mu.Lock()
+		v.playing++
+		v.mu.Unlock()
+		err := v.play.Play(ctx, c.path)
+		v.mu.Lock()
+		v.playing--
+		v.quiet = time.Now()
+		v.mu.Unlock()
+		if err != nil {
 			return err
 		}
 	}

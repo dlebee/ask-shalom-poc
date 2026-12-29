@@ -230,7 +230,7 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer("ok", nil)
 	case "/live/start":
-		answer("ok", l.startLive(q.Get("stt"), q.Get("ai"), q.Get("speak") == "1"))
+		answer("ok", l.startLive(q.Get("stt"), q.Get("ai"), q.Get("speak") == "1", q.Get("only") == "1"))
 	case "/live/stop":
 		l.mu.Lock()
 		v := l.live
