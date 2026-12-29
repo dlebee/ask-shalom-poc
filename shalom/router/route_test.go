@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -9,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/shalom/models"
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
+	"github.com/dlebee/ask-shalom-poc/target"
 )
 
 const note = `
@@ -23,7 +26,7 @@ Agents now. Pass the agent id exactly as shown.
 Current session: agent id "home/agents/coder", session "panes". Unless the user names another agent or session, they mean this one.
 `
 
-// TestRouting asks a real model (ROUTE_MODEL=claude:haiku) where 18 spoken requests should go, one after
+// TestRouting asks a real model (ROUTE_MODEL=claude:haiku) where 20 spoken requests should go, one after
 // another, and counts the right ones. It only decides; nothing is sent anywhere.
 func TestRouting(t *testing.T) {
 	name := os.Getenv("ROUTE_MODEL")
@@ -59,6 +62,8 @@ func TestRouting(t *testing.T) {
 		{"Ask ops which cluster staging runs on.", "send_to_session", "ops", "main"},
 		{"Bring up the login pane.", "show_pane", "coder", "login"},
 		{"You should stick to the last session.", "reply"},
+		{"What hosts exist on the home target?", "list_hosts"},
+		{"Which machine is the reviewer on?", "list_hosts"},
 	}
 	for _, c := range cases {
 		msgs := []shalom.Message{{Role: "system", Content: systemPrompt},
@@ -152,5 +157,80 @@ func TestDigest(t *testing.T) {
 	t.Log(time.Since(at).Round(10*time.Millisecond), s, err)
 	if err != nil || !strings.Contains(s, "eviewer") || !strings.Contains(s, "uilder") || strings.Contains(s, "`") {
 		t.Fail()
+	}
+}
+
+type talk []shalom.Message
+
+func (m *talk) Recent(context.Context) ([]shalom.Message, error) { return slices.Clone(*m), nil }
+func (m *talk) Append(x shalom.Message) error                    { *m = append(*m, x); return nil }
+
+// home is a target with two hosts and no agents, that only writes down what it should make.
+type home struct {
+	target.Target
+	made []v1.Agent
+}
+
+func (h *home) DefaultSize() v1.Size { return v1.Size{CPU: "2", Memory: "4Gi", Disk: "20Gi"} }
+func (h *home) Hosts(context.Context) ([]target.Host, error) {
+	return []target.Host{{Name: "home-w1", CPUs: 7, MemoryGiB: 30}, {Name: "home-w2", CPUs: 7, MemoryGiB: 30}}, nil
+}
+func (h *home) ListAgents(context.Context, string) ([]v1.Agent, error) { return nil, nil }
+func (h *home) CreateAgent(_ context.Context, a v1.Agent) (v1.Agent, error) {
+	h.made = append(h.made, a)
+	return a, nil
+}
+
+// TestCreating asks a real model for a new agent. It has to offer the defaults before it makes one.
+func TestCreating(t *testing.T) {
+	name := os.Getenv("ROUTE_MODEL")
+	if name == "" {
+		t.Skip("ROUTE_MODEL is not set")
+	}
+	for i, c := range []struct {
+		said       []string
+		size, host string
+	}{
+		{[]string{"Create a new Claude agent called ada.", "The defaults are fine."}, "", ""},
+		{[]string{"I need another agent, call it ada, with Claude.", "Give it four CPUs and put it on w2."}, "4 CPU", "home-w2"},
+		{[]string{"Make a Grok agent named ada to review pull requests.", "Eight gigs of memory and a fifty gig disk."}, "8Gi memory, 50Gi disk", ""},
+		{[]string{"Create a Claude agent called ada with 4 CPUs, 8 gigabytes of memory and a 50 gigabyte disk on w1."}, "4 CPU, 8Gi memory, 50Gi disk", "home-w1"},
+		{[]string{"What hosts are there on the home target?"}, "none", ""},
+	} {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			m, done, err := models.New(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer done()
+			h := &home{}
+			set := tools.New([]target.Ref{{Name: "home"}})
+			set.Open = func(context.Context, target.Ref) (target.Target, error) { return h, nil }
+			r := New(m, set, &talk{})
+			for j, s := range c.said {
+				rep, err := r.Ask(t.Context(), s)
+				t.Logf("%q: %s %v", s, rep.Text, err)
+				if j < len(c.said)-1 && (len(h.made) > 0 || !strings.Contains(strings.ToLower(rep.Text), "default")) {
+					t.Error("didn't offer the defaults first")
+				}
+				if c.size == "none" && (!strings.Contains(rep.Text, "w1") || !strings.Contains(rep.Text, "w2")) {
+					t.Error("didn't name the hosts")
+				}
+			}
+			if c.size == "none" {
+				return
+			}
+			if len(h.made) != 1 {
+				t.Fatalf("made %d", len(h.made))
+			}
+			host := ""
+			if p := h.made[0].Spec.Placement; p != nil {
+				host = p.Host
+			}
+			if got := h.made[0].Spec.Size().String(); got != c.size || host != c.host {
+				t.Errorf("%q on %q", got, host)
+			}
+		})
 	}
 }

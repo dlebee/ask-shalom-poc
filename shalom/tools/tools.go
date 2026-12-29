@@ -316,6 +316,9 @@ func (s *Set) Tools() []Tool {
 	return []Tool{
 		{Tool: shalom.Tool{Name: "list_targets", Description: "List the targets (platforms) this client knows and whether each answers.", Parameters: obj(nil)},
 			Call: s.listTargets},
+		{Tool: shalom.Tool{Name: "list_hosts", Description: "List the hosts (machines, nodes, workers) of one target, or of every target when target is empty: each one's name, CPUs and memory, and the agents on it. Use it for any question about hosts, machines or where an agent runs.",
+			Parameters: obj(map[string]any{"target": targetP})},
+			Call: s.listHosts},
 		{Tool: shalom.Tool{Name: "list_agents", Description: "List the agents on every target: name, what each is for, its program, its size and its sessions with their states. Use it to find which agent fits a request.",
 			Parameters: obj(map[string]any{"target": targetP, "namespace": prop("string", "Optional namespace.")})},
 			Call: s.listAgents},
@@ -349,14 +352,16 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "stop_session", Description: "Stop (end) one session of an agent. Only when the user asks to stop or close it.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Terminal: true, Call: s.stopSession},
-		{Tool: shalom.Tool{Name: "create_agent", Description: "Create a new agent on a target. Only when the user asks for a new agent.",
+		{Tool: shalom.Tool{Name: "create_agent", Description: "Create a new agent on a target. Only when the user asks for a new agent. The user decides its size: leave out what they did not say, and it tells you what to ask them.",
 			Parameters: obj(map[string]any{
 				"name": prop("string", "Agent name."), "namespace": prop("string", "Namespace. Leave it out unless the user names one: agents go in "+v1.AgentsNamespace+"."),
 				"program": map[string]any{"type": "string", "description": "The agent program.", "enum": []any{"claude", "grok"}},
 				"model":   prop("string", "Optional model for the program."), "role": prop("string", "Optional: what the agent is for."),
 				"target": prop("string", "Target name; required when there is more than one target."),
 				"repo":   prop("string", "Optional public https git URL cloned into the agent's workspace."),
-				"cpu":    cpuP, "memory": memP, "disk": diskP,
+				"cpu":    cpuP, "memory": memP, "disk": prop("string", "Optional size the disk starts with, such as 50Gi; it can only grow later."),
+				"host":        prop("string", "Optional host to put it on, when the user names one (list_hosts knows them)."),
+				"useDefaults": prop("boolean", "True only once the user has said that the default size is fine."),
 				"autoApprove": prop("boolean", "Optional: run the agent's commands without asking (only when the user asks for it)."),
 			}, "name", "program")},
 			Terminal: true, Call: s.createAgent},
@@ -401,6 +406,55 @@ func (s *Set) listTargets(ctx context.Context, _ map[string]any) (string, error)
 			}
 			if err != nil {
 				rows[i].Error = err.Error()
+			}
+		})
+	}
+	wg.Wait()
+	return js(rows)
+}
+
+func (s *Set) listHosts(ctx context.Context, args map[string]any) (string, error) {
+	type host struct {
+		Name      string   `json:"name"`
+		CPUs      int      `json:"cpus,omitempty"`
+		MemoryGiB int      `json:"memoryGiB,omitempty"`
+		Agents    []string `json:"agents"`
+	}
+	type row struct {
+		Target string `json:"target"`
+		Hosts  []host `json:"hosts"`
+		Error  string `json:"error,omitempty"`
+	}
+	refs := s.refs
+	if want := str(args, "target"); want != "" {
+		refs = slices.DeleteFunc(slices.Clone(refs), func(r target.Ref) bool { return !strings.EqualFold(r.Name, want) })
+		if len(refs) == 0 {
+			return "", fmt.Errorf("no target named %q (known: %s)", want, strings.Join(s.targetNames(), ", "))
+		}
+	}
+	idx, _ := s.agents(ctx, false)
+	rows := make([]row, len(refs))
+	var wg sync.WaitGroup
+	for i, r := range refs {
+		rows[i] = row{Target: r.Name, Hosts: []host{}}
+		wg.Go(func() {
+			t, err := s.target(ctx, r.Name)
+			var hs []target.Host
+			if err == nil {
+				hs, err = t.Hosts(ctx)
+			}
+			if err != nil {
+				rows[i].Error = err.Error()
+				return
+			}
+			for _, h := range hs {
+				x := host{Name: h.Name, CPUs: h.CPUs, MemoryGiB: h.MemoryGiB, Agents: []string{}}
+				for _, e := range idx {
+					if e.Target == r.Name && e.Agent.Status.Host == h.Name {
+						x.Agents = append(x.Agents, agentName(e))
+					}
+				}
+				rows[i].Hosts = append(rows[i].Hosts, x)
 			}
 		})
 	}
@@ -813,16 +867,21 @@ func (s *Set) stopSession(ctx context.Context, args map[string]any) (string, err
 }
 
 func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, error) {
-	tgt := str(args, "target")
-	if tgt == "" {
-		if len(s.refs) != 1 {
-			return "", fmt.Errorf("which target? known: %s", strings.Join(s.targetNames(), ", "))
-		}
+	tgt, size, host := str(args, "target"), sizeArg(args), str(args, "host")
+	if tgt == "" && len(s.refs) == 1 {
 		tgt = s.refs[0].Name
+	}
+	if tgt == "" || size == (v1.Size{}) && args["useDefaults"] != true {
+		return "", s.askSize(ctx, tgt, size, args["useDefaults"] == true)
 	}
 	t, err := s.target(ctx, tgt)
 	if err != nil {
 		return "", err
+	}
+	if host != "" {
+		if host, err = pickHost(ctx, t, host); err != nil {
+			return "", err
+		}
 	}
 	a := v1.Agent{APIVersion: v1.APIVersion, Kind: v1.Kind,
 		Metadata: v1.ObjectMeta{Name: str(args, "name"), Namespace: str(args, "namespace")},
@@ -851,8 +910,11 @@ func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, err
 		}
 		a.Spec.Workspace = &v1.Workspace{Repos: []v1.Repo{r}}
 	}
-	if err := a.Spec.SetSize(sizeArg(args)); err != nil {
+	if err := a.Spec.SetSize(size); err != nil {
 		return "", err
+	}
+	if host != "" {
+		a.Spec.Placement = &v1.Placement{Host: host}
 	}
 	got, err := t.CreateAgent(ctx, a)
 	if err != nil {
@@ -863,7 +925,75 @@ func (s *Set) createAgent(ctx context.Context, args map[string]any) (string, err
 	if phase == "" {
 		phase = "starting" // the controller hasn't seen it yet
 	}
-	return fmt.Sprintf("Created agent %s/%s on %s (%s).", got.Metadata.Namespace, got.Metadata.Name, tgt, phase), nil
+	where := tgt
+	if host != "" {
+		where += ", host " + host
+	}
+	with := ""
+	if z := size.Or(t.DefaultSize()).String(); z != "" {
+		with = " with " + z
+	}
+	return fmt.Sprintf("Created agent %s/%s on %s%s (%s).", got.Metadata.Namespace, got.Metadata.Name, where, with, phase), nil
+}
+
+// askSize is what to ask the user before an agent is made, with what there is to choose from.
+func (s *Set) askSize(ctx context.Context, tgt string, size v1.Size, defaults bool) error {
+	var ask, facts []string
+	if tgt == "" {
+		ask = append(ask, "which target")
+	}
+	if size == (v1.Size{}) && !defaults {
+		ask = append(ask, "whether to go with the defaults (say them: CPUs, memory, the disk's starting size, and that the platform picks the host) or change anything")
+	}
+	for _, r := range s.refs {
+		if tgt != "" && r.Name != tgt {
+			continue
+		}
+		t, err := s.target(ctx, r.Name)
+		if err != nil {
+			facts = append(facts, "target "+r.Name+" doesn't answer")
+			continue
+		}
+		f, z := "target "+r.Name+": default ", t.DefaultSize()
+		f += z.String()
+		if z.CPU == "" && z.Memory == "" {
+			f += " and no CPU or memory limit"
+		}
+		if hs, err := t.Hosts(ctx); err == nil {
+			var names []string
+			for _, h := range hs {
+				names = append(names, fmt.Sprintf("%s (%d CPUs, %d GiB)", h.Name, h.CPUs, h.MemoryGiB))
+			}
+			f += "; hosts " + strings.Join(names, ", ")
+		}
+		facts = append(facts, f)
+	}
+	if len(facts) == 0 {
+		return fmt.Errorf("no target named %q (known: %s)", tgt, strings.Join(s.targetNames(), ", "))
+	}
+	return fmt.Errorf("nothing was created yet. Ask the user, in one or two short sentences: %s. Facts: %s. Then call create_agent again with all they said", strings.Join(ask, ", and "), strings.Join(facts, ". "))
+}
+
+// pickHost finds the host the user means: "w2" is personal-w2.
+func pickHost(ctx context.Context, t target.Target, want string) (string, error) {
+	hs, err := t.Hosts(ctx)
+	if err != nil {
+		return "", err
+	}
+	var names, like []string
+	for _, h := range hs {
+		if strings.EqualFold(h.Name, want) {
+			return h.Name, nil
+		}
+		names = append(names, h.Name)
+		if strings.HasSuffix(strings.ToLower(h.Name), "-"+strings.ToLower(want)) {
+			like = append(like, h.Name)
+		}
+	}
+	if len(like) == 1 {
+		return like[0], nil
+	}
+	return "", fmt.Errorf("no host %q (there are: %s)", want, strings.Join(names, ", "))
 }
 
 // size is what an agent has, its target's defaults included.
