@@ -175,13 +175,14 @@ func put(box string, at time.Time, text string) (string, error) {
 // waiting sets what the list can't say: whether a session can receive, and that it is running while words
 // given to it wait for their turn, so its answer to something earlier isn't taken for the answer to them.
 func (c *claude) waiting(r *row) {
-	if t := c.turns[r.id]; t.atWork() {
+	t := c.turns[r.id]
+	if t.atWork() && !t.left {
 		if r.ours, r.State = true, string(v1.SessionRunning); len(t.asks) > 0 {
 			r.State, r.Ask = string(v1.SessionNeedsYou), t.asks[0].text
 		}
 		return
 	} else if r.State == session.Asleep {
-		if t == nil {
+		if t == nil || t.left {
 			return
 		}
 		r.ours, r.State = true, string(v1.SessionIdle) // it has just answered
@@ -190,7 +191,9 @@ func (c *claude) waiting(r *row) {
 		}
 		return
 	}
-	delete(c.turns, r.id) // opened in Claude since
+	if !t.atWork() {
+		delete(c.turns, r.id) // opened in Claude since
+	}
 	if c.box(*r) == "" {
 		r.Note = CantReceive
 	}

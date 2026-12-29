@@ -928,7 +928,7 @@ func (b *Backend) refresh(ctx context.Context) {
 				e := b.entry("shalom", a.Name+" needs you: "+s.Ask, r, ask)
 				b.emit(EventChat, e)
 				if !b.isSaid(key) {
-					b.tell(e.ID, a.Name+" needs you. "+strings.ReplaceAll(strings.TrimPrefix(s.Ask, signIn), " · ", ". "))
+					b.tell(e.ID, a.Name+" needs you. "+session.Aloud(strings.TrimPrefix(s.Ask, signIn)))
 				}
 			case "failed":
 				e := b.entry("shalom", s.Name+" on "+a.Name+" failed.", r, nil)

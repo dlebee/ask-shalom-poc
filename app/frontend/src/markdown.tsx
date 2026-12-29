@@ -2,6 +2,7 @@
 // elements, never HTML from the text: that text is untrusted, and this page can call the Go backend.
 import type { ComponentChildren } from 'preact'
 import { Browser } from '@wailsio/runtime'
+import { Shell } from './shell'
 import { useFile } from './screens/Files'
 
 function Link({ href, children }: { href: string; children: ComponentChildren }) {
@@ -80,12 +81,12 @@ function blocks(src: string[]): ComponentChildren[] {
   while (i < src.length) {
     const l = src[i]
     if (!l.trim()) { i++; continue }
-    const fence = /^\s*(`{3,}|~{3,})/.exec(l)
+    const fence = /^\s*(`{3,}|~{3,})\s*(\w*)/.exec(l)
     if (fence) {
       const body: string[] = [], off = indent(l)
       for (i++; i < src.length && !src[i].trim().startsWith(fence[1]); i++) body.push(src[i].slice(Math.min(off, indent(src[i]))))
       i++
-      out.push(<pre><code>{body.join('\n')}</code></pre>)
+      out.push(<pre><code>{/^(sh|bash|zsh|shell)$/.test(fence[2]) ? <Shell text={body.join('\n')} /> : body.join('\n')}</code></pre>)
       continue
     }
     const h = /^(#{1,6})\s+(.*?)(\s+#+)?\s*$/.exec(l)

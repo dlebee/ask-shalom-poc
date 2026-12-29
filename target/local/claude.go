@@ -52,8 +52,8 @@ type claude struct {
 
 	alive func(pid int) bool
 
-	start func(job) (wait func() error, err error) // wake.go
-	turns map[string]*turn                         // by session
+	start func(job) (run, error) // wake.go
+	turns map[string]*turn       // by session
 
 	desktop string          // where Claude Desktop keeps its records (family.go)
 	read    map[string]kept // by file
@@ -163,9 +163,10 @@ func (c *claude) parse(out []byte) ([]row, error) {
 	if err := json.Unmarshal(out, &list); err != nil {
 		return nil, errors.New("claude agents --json gave something else than its list of sessions; is Claude Code up to date?")
 	}
+	list = c.once(list)
 	asleep, parents, from, recs := c.family(list)
 	for i, s := range list {
-		if c.turns[s.ID].atWork() && recs[s.ID].Title != "" { // Claude names it otherwise while it runs for us
+		if t := c.turns[s.ID]; t.atWork() && !t.left && recs[s.ID].Title != "" { // Claude names it otherwise while it runs for us
 			list[i].Name = recs[s.ID].Title
 		}
 	}
@@ -206,6 +207,29 @@ func (c *claude) parse(out []byte) ([]row, error) {
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Started.Before(rows[j].Started) })
 	return rows, nil
+}
+
+// once leaves one of each session. It is there twice when the user opens one that Ask Shalom is going on with: then
+// theirs counts, and ours steps aside. Of others the one opened last counts.
+func (c *claude) once(list []listing) (out []listing) {
+	at := map[string]int{}
+	for _, s := range list {
+		t := c.turns[s.ID]
+		mine := t.atWork() && s.PID == t.run.pid
+		if t.atWork() && !mine {
+			t.leave()
+		}
+		i, twice := at[s.ID]
+		if !twice || s.ID == "" {
+			at[s.ID] = len(out)
+			out = append(out, s)
+			continue
+		}
+		if first := out[i]; !mine && (t.atWork() && first.PID == t.run.pid || s.StartedAt > first.StartedAt) {
+			out[i] = s
+		}
+	}
+	return out
 }
 
 func short(id string) string { return id[:min(4, len(id))] }

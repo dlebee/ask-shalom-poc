@@ -552,7 +552,7 @@ func (b *Backend) question(run *voiceRun, p PaneRef, s SessionView) string {
 	b.mu.Lock()
 	run.asked[p] = s.Ask
 	b.mu.Unlock()
-	return p.Agent + " needs you. " + strings.ReplaceAll(s.Ask, " · ", ". ") + ". Yes or no?"
+	return p.Agent + " needs you. " + session.Aloud(s.Ask) + ". Yes or no?"
 }
 
 // delivery is where your words went.
@@ -603,7 +603,7 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 		return delivery{unanswered: "I'm not sure that was you. Say it again a little longer, like: yes, go ahead. Or click Approve."}, nil
 	}
 	if !clear {
-		return delivery{unanswered: "I didn't send that: " + p.Agent + " is waiting for a yes or a no. " + strings.ReplaceAll(s.Ask, " · ", ". ")}, nil
+		return delivery{unanswered: "I didn't send that: " + p.Agent + " is waiting for a yes or a no. " + session.Aloud(s.Ask)}, nil
 	}
 	return delivery{pane: &p}, b.AnswerSession(p, yes)
 }

@@ -1,9 +1,11 @@
 // The 3D view: who is doing what right now. It reads the last step of the sessions at work, while it is open.
+import { layLabels, type Label } from '../labels'
+import { askLine } from '../ask'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { AgentView, PaneRef, SessionView } from '../api'
 import { agentColor } from '../agentColor'
 import { type Doing, doing } from '../doing'
-import { type Bot, Space } from '../space'
+import { type Bot, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
 import { Avatar } from './common'
@@ -29,7 +31,7 @@ function Watch({ pane, onStep }: { pane: PaneRef; onStep: (d: Doing) => void }) 
 
 const calm = (s: SessionView): Doing => {
   switch (shownState(s)) {
-    case 'needs-you': return { kind: 'wait', text: s.waiting || s.ask || 'Needs you' }
+    case 'needs-you': return { kind: 'wait', text: s.waiting || askLine(s.ask ?? '') || 'Needs you' }
     case 'failed': return { kind: 'failed', text: 'Failed' }
     case 'asleep': return { kind: 'asleep', text: 'Asleep' }
     case 'running': return { kind: 'think', text: 'Working' }
@@ -38,8 +40,8 @@ const calm = (s: SessionView): Doing => {
 }
 
 // agents have only the sessions that the menu shows too.
-export default function SpaceView({ agents, filter, picked, onOpen, onMenu }: {
-  agents: AgentView[]; filter: string; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
+export default function SpaceView({ agents, byFolder, filter, picked, onOpen, onMenu }: {
+  byFolder: boolean; agents: AgentView[]; filter: string; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const space = useRef<Space | null>(null)
@@ -64,26 +66,50 @@ export default function SpaceView({ agents, filter, picked, onOpen, onMenu }: {
   }).filter((x) => x.folders.length > 0)
   const flat = (o: One): One[] => [o, ...o.forks.flatMap(flat)]
   const all = areas.flatMap((x) => x.folders.flatMap((f) => f.ones.flatMap(flat)))
+  const now = useRef(all)
+  now.current = all
+  const over = useRef('') // the robot the mouse is on
+  const drawn = useRef('')
+  const pick = useRef(picked)
+  pick.current = picked
+  const same = (p: PaneRef) => { const q = pick.current; return !!q && q.session === p.session && q.agent === p.agent && q.namespace === p.namespace && q.target === p.target }
   const small = new Set(all.flatMap((o) => o.forks.map((f) => f.key)))
   const running = all.filter((x) => shownState(x.s) === 'running').slice(0, WATCHED)
-  const bot = (o: One): Bot => ({ key: o.key, kind: o.doing.kind, forks: o.forks.map(bot) })
+  const bot = (o: One, color: string): Bot => ({ key: o.key, color, kind: o.doing.kind, forks: o.forks.map((f) => bot(f, color)) })
+  // By agent, each with its folders; or the folders of all agents side by side, in their agent's color.
+  const scene = (): Area[] => {
+    const as = areas.map((x) => { const color = agentColor(x.a); return { key: x.key, name: x.a.name, color, folders: x.folders.map((f) => ({ key: f.key, name: f.name, bots: f.ones.map((o) => bot(o, color)) })) } })
+    if (!byFolder) return as
+    const fs = as.flatMap((a) => a.folders.map((f) => ({ a, f, name: f.name || HOME })))
+    return fs.map(({ a, f, name }) => ({ key: f.key, name, color: a.color, flat: true, folders: [f] }))
+      .sort((x, y) => x.name.localeCompare(y.name))
+  }
 
   useEffect(() => {
     try {
-      space.current = new Space(host.current!, (key, x, y, far, room) => {
-        const l = labels.current.get(key)
-        if (!l) return
-        l.style.display = far === Infinity ? 'none' : ''
-        l.style.transform = `translate(-50%, 0) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
-        l.classList.toggle('tight', room < 74)
-        l.style.setProperty('--room', `${Math.max(48, Math.min(260, room)).toFixed(0)}px`)
-        l.style.zIndex = String(Math.max(1, 1000 - Math.round(far * 8)))
+      space.current = new Space(host.current!, (spots) => {
+        const says = new Map(now.current.map((o) => [o.key, o]))
+        const ls: Label[] = spots.map((p) => {
+          const o = says.get(p.key)
+          return { ...p, name: o?.s.name ?? '', text: o && !['idle', 'asleep'].includes(o.doing.kind) ? o.doing.text : '', fork: p.body.b - p.body.t < 40, more: !!o?.more, first: !o ? 0 : o.key === over.current ? 4 : same(o.pane) ? 3 : o.doing.kind === 'wait' ? 2 : shownState(o.s) === 'running' ? 1 : 0 }
+        })
+        const mark = JSON.stringify(ls)
+        if (mark === drawn.current) return
+        drawn.current = mark
+        for (const [key, at] of layLabels(ls, host.current!.clientWidth)) {
+          const l = labels.current.get(key)
+          if (!l) continue
+          l.className = `bot-label how-${at.how}${key === over.current ? ' over' : ''}`
+          l.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`
+          l.style.setProperty('--room', `${at.w.toFixed(0)}px`)
+          l.style.zIndex = key === over.current ? '2000' : String(at.z)
+        }
       })
     } catch { setError('This computer can’t show 3D here.') }
     return () => { space.current?.end(); space.current = null }
   }, [])
   useEffect(() => {
-    space.current?.show(areas.map((x) => ({ key: x.key, color: agentColor(x.a), folders: x.folders.map((f) => ({ key: f.key, bots: f.ones.map(bot) })) })))
+    space.current?.show(scene())
   })
 
   const label = useCallback((key: string) => (el: HTMLElement | null) => { if (el) labels.current.set(key, el); else labels.current.delete(key) }, [])
@@ -100,15 +126,12 @@ export default function SpaceView({ agents, filter, picked, onOpen, onMenu }: {
           if (s?.more) turn(s.key)
           else if (s) onOpen(s.pane)
         }}
+        onPointerMove={(e) => { if (e.target instanceof HTMLCanvasElement) over.current = e.buttons ? '' : space.current?.at(e.clientX, e.clientY) ?? '' }}
         onContextMenu={(e) => { if (!(e.target instanceof HTMLCanvasElement)) return; e.preventDefault(); const s = under(e); if (s) onMenu(e, s.pane, s.s) }}>
         <div class="space-labels">
-          {areas.flatMap((x) => [
-            <div key={x.key} class="area-name" ref={label(x.key)}><Avatar of={x.a} small /> {x.a.name}</div>,
-            ...x.folders.map((f) => <div key={f.key} class="folder-name" ref={label(f.key)}>{f.name}</div>),
-          ])}
           {all.map((x) => (
-            <div key={x.key} class="bot-label" ref={label(x.key)}>
-            <button aria-current={!!picked && picked.session === x.pane.session && picked.agent === x.pane.agent && picked.namespace === x.pane.namespace && picked.target === x.pane.target} class={`bot-name kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={`${x.s.name}\n${x.doing.text}`} onClick={() => onOpen(x.pane)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
+            <div key={x.key} ref={label(x.key)} onPointerEnter={() => { over.current = x.key }} onPointerLeave={() => { over.current = '' }}>
+            <button aria-current={same(x.pane)} class={`bot-name kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={`${x.s.name}\n${x.pane.agent}\n${x.doing.text}`} onClick={() => onOpen(x.pane)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
               <b>{x.s.name}</b><span>{x.doing.text}</span>
             </button>
             {x.more > 0 && <button class="bot-more" aria-expanded={!!open[x.key]} title={open[x.key] ? 'Hide what was forked from it' : 'Show what was forked from it'} onClick={() => turn(x.key)}>{open[x.key] ? '−' : `+${x.more}`}</button>}
@@ -118,7 +141,7 @@ export default function SpaceView({ agents, filter, picked, onOpen, onMenu }: {
       </div>
       {error && <p class="form-error" role="alert">{error}</p>}
       {!all.length && <p class="note space-empty">{filter ? `Nothing was used in ${filter}. Turn off “Active only” in the menu to see all.` : 'No sessions yet.'}</p>}
-      <div class="space-foot"><span class="muted small">Drag to turn, scroll to zoom, click a robot to talk to it{filter && ` · Only ${filter}`}</span><button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button></div>
+      <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}<span class="muted small">Drag to turn, scroll to zoom, click a robot to talk to it{filter && ` · Only ${filter}`}</span><button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button></div>
     </section>
   )
 }

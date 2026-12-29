@@ -1,4 +1,5 @@
 // The agent overview: every session of one agent at a glance.
+import { Ask } from '../ask'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard, Model, ModelPick, Workspace } from '../api'
@@ -110,7 +111,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
             </button>
             {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (c.askThere ? <div class="session-ask"><span>{c.ask}</span></div> : (
               <div class="session-ask">
-                <span>{c.ask || 'It is waiting for your answer.'}</span>
+                <Ask text={c.ask || 'It is waiting for your answer.'} />
                 <div class="ask-actions">
                   <button class="btn btn-dawn" onClick={() => answer(c.name, true)}>Approve</button>
                   <button class="btn btn-outline" onClick={() => answer(c.name, false)}>Not yet</button>

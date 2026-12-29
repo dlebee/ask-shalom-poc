@@ -27,10 +27,10 @@ func TestWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	var jobs []job
-	ends := make(chan error)
-	c.c.start = func(j job) (func() error, error) {
+	ends, stopped := make(chan error), 0
+	c.c.start = func(j job) (run, error) {
 		jobs = append(jobs, j)
-		return func() error { return <-ends }, nil
+		return run{pid: 7, wait: func() error { return <-ends }, stop: func() { stopped++; go func() { ends <- errors.New("terminated") }() }}, nil
 	}
 	is := func(state, note string) {
 		t.Helper()
@@ -103,6 +103,24 @@ func TestWake(t *testing.T) {
 	}
 	*list = nil
 	is("asleep", "")
+
+	// Opened in Claude while ours is at work: one row, theirs, and ours ends rather than ask.
+	if err := c.Send(t.Context(), "Docs", "more"); err != nil {
+		t.Fatal(err)
+	}
+	*list = []listed{{home, "Docs", "abcd-1", 5, "idle", 9}, {home, "Docs", "abcd-1", 4, "busy", 7}}
+	is("idle", CantReceive)
+	if stopped != 0 {
+		t.Fatal("stopped at work")
+	}
+	jobs[2].asks([]ask{one("d", false)})
+	*list = (*list)[:1]
+	is("idle", CantReceive)
+	if stopped != 1 || len(got) != 3 {
+		t.Fatal(stopped, got)
+	}
+	*list = nil
+	is("asleep", "")
 }
 
 type wire struct{ bytes.Buffer }
@@ -132,7 +150,7 @@ func TestHost(t *testing.T) {
 	for _, a := range open {
 		texts = append(texts, a.text)
 	}
-	if got := strings.Join(texts, "|"); got != `Run this command? touch x|Which? (Red / Blue) Write your answer to it.|Write /x?|Use mcp__a__b? {"to":"you"}` {
+	if got := strings.Join(texts, "|"); got != "Run this command?\n\n```sh\ntouch x\n```|Which? (Red / Blue) Write your answer to it.|Write /x?|Use mcp__a__b?\n\n```json\n{\n  \"to\": \"you\"\n}\n```" {
 		t.Fatal(got)
 	}
 	all := open

@@ -1,4 +1,5 @@
 // A session as a chat: messages, the tools used, and the question it is waiting on.
+import { Ask } from '../ask'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { Backend } from '../api'
@@ -70,7 +71,7 @@ export function SessionChat({ talk, agent, sent, onSeen, onAnswer }: {
       {talk?.state === 'running' && <Working since={begun(last)} />}
       {talk?.state === 'needs-you' && !talk.ask?.startsWith('sign in:') && (
         <div class="ask-card">
-          <span>{talk.ask || `${agent} is waiting for your answer.`}</span>
+          <Ask text={talk.ask || `${agent} is waiting for your answer.`} />
           <div class="ask-actions">
             <button class="btn btn-dawn" onClick={() => onAnswer(true)}>Approve</button>
             <button class="btn btn-outline" onClick={() => onAnswer(false)}>Not yet</button>

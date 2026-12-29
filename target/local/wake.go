@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 )
 
@@ -26,6 +27,25 @@ type turn struct {
 	over time.Time // zero while it is at work
 	why  string    // what went wrong
 	asks []ask     // what it waits for the user to say, the oldest first
+	run  run
+	left bool // the user opened the session in Claude meanwhile, and goes on there
+}
+
+// run is a Claude Code that Ask Shalom started.
+type run struct {
+	pid  int
+	wait func() error
+	stop func()
+}
+
+// leave is for when the session has been opened in Claude as well: two of them don't see what the other does. Ours
+// finishes what it is doing, but it doesn't wait for the user anymore, who is over there.
+func (t *turn) leave() {
+	t.left = true
+	if len(t.asks) > 0 {
+		t.asks = nil
+		t.run.stop()
+	}
 }
 
 func (t *turn) atWork() bool { return t != nil && t.over.IsZero() }
@@ -61,21 +81,25 @@ func (c *claude) wake(r row, text string) error {
 		}
 	}
 	t := &turn{}
-	wait, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, mode: rec.Mode, folders: rec.folders(), asks: func(open []ask) {
+	run, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, mode: rec.Mode, folders: rec.folders(), asks: func(open []ask) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		t.asks, c.at = open, time.Time{}
+		if t.left {
+			t.leave()
+		}
 	}})
 	if err != nil {
 		return fmt.Errorf("not sent to %s: %w", r.Name, err)
 	}
+	t.run = run
 	c.turns[r.id], c.at = t, time.Time{}
 	go func() {
-		err := wait()
+		err := run.wait()
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		t.over, t.asks, c.at = c.now(), nil, time.Time{}
-		if err != nil {
+		if err != nil && !t.left {
 			t.why = err.Error()
 		}
 	}()
@@ -134,10 +158,10 @@ func (j job) args() []string {
 // startClaude runs it in a session of its own, writing to a file, so it finishes its work also when the app is
 // closed. It does what the session's mode and the owner's settings allow, and asks the user for anything else; with the app gone
 // nobody can answer, and Claude Code takes that for a no.
-func startClaude(j job) (wait func() error, err error) {
+func startClaude(j job) (r run, err error) {
 	bin, err := cli.Find("claude")
 	if err != nil {
-		return nil, errors.New("Claude Code isn't installed on this computer")
+		return r, errors.New("Claude Code isn't installed on this computer")
 	}
 	cmd := exec.Command(bin, j.args()...)
 	cmd.Dir, cmd.SysProcAttr = j.dir, &syscall.SysProcAttr{Setsid: true}
@@ -149,7 +173,7 @@ func startClaude(j job) (wait func() error, err error) {
 	cmd.Env = append(cmd.Env, "ASK_SHALOM_INSIDE=1") // the link stays out of it
 	out, err := os.CreateTemp("", "ask-shalom-*")    // private to the owner
 	if err != nil {
-		return nil, err
+		return r, err
 	}
 	_ = os.Remove(out.Name()) // the two of us have it open; nothing stays behind
 	cmd.Stdout, cmd.Stderr = out, out
@@ -159,7 +183,7 @@ func startClaude(j job) (wait func() error, err error) {
 	}
 	if err != nil {
 		_ = out.Close()
-		return nil, err
+		return r, err
 	}
 	h := &host{in: in, asks: j.asks}
 	if err := h.say(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": j.text}}); err != nil {
@@ -167,7 +191,8 @@ func startClaude(j job) (wait func() error, err error) {
 	}
 	gone := make(chan error, 1)
 	go func() { gone <- cmd.Wait() }()
-	return func() error {
+	r.pid, r.stop = cmd.Process.Pid, func() { _ = cmd.Process.Signal(syscall.SIGTERM) }
+	r.wait = func() error {
 		defer out.Close()
 		var at int64
 		var line []byte
@@ -200,7 +225,8 @@ func startClaude(j job) (wait func() error, err error) {
 				read()
 			}
 		}
-	}, nil
+	}
+	return r, nil
 }
 
 // host is Ask Shalom's side of a running Claude Code: it hears its events, a line of JSON each, and answers
@@ -324,6 +350,7 @@ func (h *host) outcome(err error) error {
 func asking(tool string, input json.RawMessage) (text string, questions []string) {
 	var in struct {
 		Command   string `json:"command"`
+		Why       string `json:"description"`
 		File      string `json:"file_path"`
 		URL       string `json:"url"`
 		Plan      string `json:"plan"`
@@ -349,10 +376,14 @@ func asking(tool string, input json.RawMessage) (text string, questions []string
 		}
 		return strings.Join(all, " · ") + " Write your answer to it.", questions
 	case tool == "Bash" && in.Command != "":
-		text = "Run this command? " + in.Command
+		text = "Run this command?"
 		if in.Unboxed {
-			text = "Run this command outside the sandbox? " + in.Command
+			text = "Run this command outside the sandbox?"
 		}
+		if why := strings.Join(strings.Fields(in.Why), " "); why != "" { // Claude's words, so they are marked as that
+			text += " It says: “" + why + "”"
+		}
+		text += session.Fence("sh", in.Command)
 	case tool == "Edit" || tool == "MultiEdit" || tool == "NotebookEdit":
 		text = "Change " + in.File + "?"
 	case tool == "Write":
@@ -362,9 +393,14 @@ func asking(tool string, input json.RawMessage) (text string, questions []string
 	case tool == "WebFetch":
 		text = "Open " + in.URL + "?"
 	case tool == "ExitPlanMode":
-		text = "Go ahead with this plan? " + in.Plan
+		text = "Go ahead with this plan?" + session.Fence("md", in.Plan)
 	default:
-		text = "Use " + tool + "? " + string(input)
+		var b bytes.Buffer
+		if json.Indent(&b, input, "", "  ") != nil {
+			b.Reset()
+			b.Write(input)
+		}
+		text = "Use " + tool + "?" + session.Fence("json", b.String())
 	}
 	return text, nil
 }

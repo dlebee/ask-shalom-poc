@@ -485,16 +485,11 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .bot-name b { color: var(--fg); font-weight: 600; }
 .bot-name b, .bot-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bot-label { display: flex; align-items: center; gap: 3px; }
-.bot-label:hover { z-index: 2000 !important; }
-.bot-label:hover .bot-name { max-width: 340px; }
 .bot-more { pointer-events: auto; flex: none; border: 0; border-radius: 999px; min-width: 22px; padding: 2px 6px; font-size: 10.5px; font-weight: 600; background: var(--dawn); color: #1B2A41; }
 .bot-name.kind-wait { box-shadow: inset 0 0 0 1.5px var(--dawn); }
 .bot-name.kind-idle span, .bot-name.kind-asleep span { display: none; }
 .bot-name.kind-asleep { opacity: .75; }
 .bot-name.fork { font-size: 10.5px; padding: 2px 6px 3px; }
-.area-name, .folder-name { max-width: var(--room, 200px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.area-name { font: 600 14px var(--font-display); color: #FFFFFF; }
-.folder-name { font: 500 12px var(--font-display); color: #1B2A41; }
 .space-foot { position: absolute; left: 14px; right: 14px; bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
 .space-foot button { pointer-events: auto; }
 .space-empty { position: absolute; inset: 40% 0 auto; text-align: center; }
@@ -506,8 +501,6 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .beside { flex: none; width: var(--w); min-width: 0; display: flex; background: var(--bg); animation: beside .18s ease-out; }
 .beside .agent-head { flex-wrap: wrap; position: relative; padding-right: 34px; }
 .beside .agent-head .icon-btn[aria-label^="Close"] { position: absolute; top: 0; right: 0; }
-.bot-label.tight .bot-name { font-size: 10px; padding: 1px 6px 2px; }
-.bot-label.tight:not(:hover) .bot-name:not(.kind-wait) span { display: none; }
 @keyframes beside { from { transform: translateX(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .beside { animation: none; } }
 .bot-name[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--sky); color: var(--fg); }
@@ -528,3 +521,23 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .doc-page .md table { font-size: 14px; }
 .doc-page .md code { font-size: 13px; }
 .doc-about { margin: 0 0 18px; padding: 10px 12px; border-radius: 8px; background: var(--chip); color: var(--muted); font: 400 12px/1.5 var(--font-mono); white-space: pre-wrap; }
+
+/* ---- what a session asks to do ---- */
+.ask-what { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ask-what > span { color: var(--muted); }
+.ask-code { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--term); color: var(--term-fg); box-shadow: inset 0 0 0 1px var(--line); font: 400 12px/1.6 var(--font-mono); font-variant-ligatures: none; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow-y: auto; }
+.ask-code code { font: inherit; background: none; padding: 0; }
+.ask-code.folded { max-height: 204px; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
+.ask-all { align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--sky-text); font-size: 13px; font-weight: 500; }
+.sh-cmd { color: var(--sky-text); font-weight: 600; }
+.sh-str { color: var(--ok); }
+.sh-var { color: var(--warn); }
+.sh-opt { color: var(--sky-text); }
+.sh-op { color: var(--err); }
+.sh-note { color: var(--muted); font-style: italic; }
+.bot-label.how-name .bot-name span { display: none; }
+.bot-label.how-none { visibility: hidden; }
+.bot-label.over .bot-name { max-width: 340px; background: var(--panel); opacity: 1; }
+.space-who { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; font-weight: 500; }
+.space-who > span { display: inline-flex; align-items: center; gap: 5px; }
+.space-foot > .muted { flex: 1; }

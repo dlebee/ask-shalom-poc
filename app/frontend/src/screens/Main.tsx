@@ -1,3 +1,4 @@
+import { Ask, askLine } from '../ask'
 import type { ComponentChildren } from 'preact'
 import { lazy, Suspense } from 'preact/compat'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
@@ -61,6 +62,9 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
     return () => offs.forEach((f) => f())
   }, [])
 
+  // How the menu is grouped, and the 3D view with it.
+  const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
+  const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
   const [startIn, setStartIn] = useState<{ workspace: string } | null>(null) // asked for in the menu, for the overview's form
   const side = useSize('menu', 184, 120, 420) // px
   const [roomy, setRoomy] = useState(false) // a file is open in it
@@ -79,11 +83,11 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar lately={lately} busyOnly={busyOnly} turnBusy={turnBusy} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
+        <Sidebar view={view} show={show} lately={lately} busyOnly={busyOnly} turnBusy={turnBusy} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
           onSelect={(p) => { setStartIn(null); if (space && p?.session) setBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
         {space ? (
-          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} filter={busyOnly ? lately : ''} picked={beside} onOpen={setBeside} onMenu={openMenu} />
+          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} filter={busyOnly ? lately : ''} picked={beside} onOpen={setBeside} onMenu={openMenu} />
             {beside && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
               <aside class={`beside${roomy ? ' roomy' : ''}`} style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
@@ -114,13 +118,11 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
 type Away = { a: AgentView; s: SessionView }
 
 // selected is null for Shalom, and undefined while the 3D view is there.
-function Sidebar({ lately, busyOnly, turnBusy, stays, agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent }: {
-  lately: string; busyOnly: boolean; turnBusy: () => void; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
+function Sidebar({ view, show, lately, busyOnly, turnBusy, stays, agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent }: {
+  view: string; show: (v: string) => void; lately: string; busyOnly: boolean; turnBusy: () => void; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
   agents: AgentView[]; selected: PaneRef | null | undefined; onSelect: (p: PaneRef | null) => void
   onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void
 }) {
-  const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
-  const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
   const [showAway, setShowAway] = useState(false)
   const [waiting, setWaiting] = useState(false) // only those that need you
   const folders = (a: AgentView) => byWorkspace(a).map((g) => ({ ...g, sessions: g.sessions.filter((s) => stays(a, s)) })).filter((g) => !busyOnly || g.sessions.length > 0 || g.state)
@@ -157,7 +159,7 @@ function Sidebar({ lately, busyOnly, turnBusy, stays, agents, away, selected, in
       {only ? need.map(({ a, s }) => (
         <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))} onContextMenu={(e) => onMenu(e, inAgent(a, s), s)}>
           <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span class="of-agent" title={`On ${a.target}`}><Avatar of={a} small /><span>{a.name}</span></span></span>
-          {(s.waiting || s.ask) && <span class="waits-for">{s.waiting || s.ask}</span>}
+          {(s.waiting || s.ask) && <span class="waits-for">{s.waiting || askLine(s.ask ?? '')}</span>}
         </button>
       )) : view === 'recent' ? mixed.map(({ agent: a, group: g }) => (
         <div key={`${a.target}/${a.namespace}/${a.name}/${g.name}`} class="sessions in-workspace recent" role="group" aria-label={`${g.name}, ${a.name}`}>
@@ -294,7 +296,7 @@ function ShalomChat({ info, onChanged, chat, merge, hasAgents, onNewAgent, onAge
           <div class="bubble-me" key={e.id}>{e.text}<Clock at={e.time} /></div>
         ) : (
           <div class="shalom-says" key={e.id}>
-            <span>{e.text}</span>
+            {e.ask ? <Ask text={e.text} /> : <span>{e.text}</span>}
             <div class="said-meta">
               <Clock at={e.time} />
               {e.route && tag(e.route)}

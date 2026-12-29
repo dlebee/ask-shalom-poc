@@ -124,7 +124,9 @@ listed. The menu folds the sleeping ones away, and Shalom's model gets the last 
 
 **Claude Desktop isn't needed (Dec 29).** A session nobody has open is continued with `claude -p --resume` in its folder
 (`target/local/wake.go`): same conversation, in the permission mode and with the extra folders the session has in Claude Desktop ("never ask" becomes auto), else with the owner's settings. Its approvals and questions come to Ask Shalom (`--permission-prompt-tool stdio`, as the Agent SDK does it): Approve, Not
-yet, or words. It goes on when the app is closed; an approval nobody can give then counts as a no. One that is open in
+yet, or words. It goes on when the app is closed; an approval nobody can give then counts as a no. When you open one in
+Claude while Ask Shalom is going on with it, there is one row, yours, messages go there, and Ask Shalom's run ends as soon as
+it would ask something. One that is open in
 Claude is never continued that way: a second Claude on an open conversation isn't seen by the first, and what it was told
 drops out once the first goes on (tried Dec 29).
 

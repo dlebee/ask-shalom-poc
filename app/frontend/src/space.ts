@@ -5,12 +5,16 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Kind } from './doing'
 
-export type Bot = { key: string; kind: Kind; forks: Bot[] }
-export type Folder = { key: string; bots: Bot[] }
-export type Area = { key: string; color: string; folders: Folder[] }
+export type Bot = { key: string; color: string; kind: Kind; forks: Bot[] }
+export type Folder = { key: string; name: string; bots: Bot[] }
+export type Area = { key: string; name: string; color: string; flat?: boolean; folders: Folder[] }
+// An area that is flat is one folder by itself.
+// Where a robot is in the window, in pixels: its label belongs at x, y; body is what shouldn't be covered.
+export type Spot = { key: string; x: number; y: number; far: number; room: number; body: Box }
+export type Box = { l: number; t: number; r: number; b: number }
 
 const GOLD = 0xe0a93b, SKY = 0x5b9bd0, OLIVE = 0x7f9648, EMBER = 0xb5483a, PAPER = 0xfaf7f0, INK = 0x1b2a41
-const WIDE = 2.9, DEEP = 3.1 // the room of a robot
+const WIDE = 3, DEEP = 3.5 // the room of a robot
 const SMALL = 0.66 // a fork, next to the one it came from
 const moving = !matchMedia('(prefers-reduced-motion: reduce)').matches
 const FRAME = 1000 / 30
@@ -154,6 +158,30 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
   }
 }
 
+// text painted on the floor, no wider than room.
+function writing(text: string, high: number, room: number, color: string): THREE.Mesh | null {
+  const c = document.createElement('canvas'), px = 72, font = `600 ${px * 0.72}px Rubik, Heebo, system-ui, sans-serif`
+  let g = c.getContext('2d')
+  if (!g || !text) return null
+  g.font = font
+  const most = (room / high) * px, wide = (t: string) => g!.measureText(t).width + 8
+  let t = text
+  while (t.length > 1 && wide(t) > most) t = t.replace(/…$/, '').slice(0, -1).trimEnd() + '…'
+  c.width = Math.ceil(wide(t))
+  c.height = px
+  g = c.getContext('2d')!
+  g.font = font
+  g.fillStyle = color
+  g.textBaseline = 'middle'
+  g.fillText(t, 4, px / 2)
+  const map = new THREE.CanvasTexture(c)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.anisotropy = 8
+  const o = new THREE.Mesh(new THREE.PlaneGeometry((c.width / px) * high, high), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }))
+  o.rotation.x = -Math.PI / 2
+  return o
+}
+
 type Size = { w: number; d: number }
 
 // pack puts things in rows, about as wide as ratio asks; x and z are their middles, around 0.
@@ -187,16 +215,15 @@ export class Space {
   private readonly sizes: ResizeObserver
   private world = new THREE.Group()
   private bots = new Map<string, { o: THREE.Object3D; move: Move; room: number }>()
-  private names = new Map<string, { o: THREE.Object3D; room: number }>() // where those of areas and folders are
   private had = ''
   private frame = 0
   private last = 0
   private moved = false // by the user: then the view isn't changed any more
   private readonly host: HTMLElement
-  private readonly place: (key: string, x: number, y: number, far: number, room: number) => void
+  private readonly place: (spots: Spot[]) => void
 
-  // place is told where each label belongs, in pixels.
-  constructor(host: HTMLElement, place: (key: string, x: number, y: number, far: number, room: number) => void) {
+  // place is told where the robots are, whenever that changes.
+  constructor(host: HTMLElement, place: (spots: Spot[]) => void) {
     this.host = host
     this.place = place
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' })
@@ -213,7 +240,9 @@ export class Space {
     this.scene.add(sun)
     this.look = new OrbitControls(this.camera, this.renderer.domElement)
     this.look.enableDamping = moving
-    this.look.maxPolarAngle = 1.35
+    this.look.maxPolarAngle = 1.08 // flatter, and they would stand in front of each other
+    this.look.minAzimuthAngle = -1.1 // names on the floor stay readable
+    this.look.maxAzimuthAngle = 1.1
     this.look.minDistance = 5
     this.look.maxDistance = 90
     this.look.addEventListener('start', () => { this.moved = true })
@@ -221,6 +250,12 @@ export class Space {
     this.sizes.observe(host)
     this.resize()
     this.frame = requestAnimationFrame(this.tick)
+    void document.fonts.load('600 40px Rubik').then(() => { // names are painted once
+      if (!this.had || !this.host.contains(this.renderer.domElement)) return
+      const areas = JSON.parse(this.had) as Area[]
+      this.had = ''
+      this.show(areas)
+    })
   }
 
   show(areas: Area[]) {
@@ -243,28 +278,28 @@ export class Space {
   private laid = 0 // for this shape
 
   // A plate with things on it, and its name at the front.
-  private plate(key: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
+  private plate(text: string, tall: number, ink: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
     const p = pack(on.map((x) => x.size), gap, ratio), o = new THREE.Group()
-    const size = { w: Math.max(p.w, 2.4) + edge * 2, d: Math.max(p.d, 1) + edge * 2 + 0.8 } // the name's room
+    const size = { w: Math.max(p.w, 2.4) + edge * 2, d: Math.max(p.d, 1) + edge * 2 + (text ? tall + 0.25 : 0) } // the name's room
     o.add(rounded(size.w, high, size.d, Math.min(0.12, high / 2.2), m, 0, high / 2))
-    on.forEach((x, i) => { x.o.position.set(p.at[i].x, high, p.at[i].z - 0.4); o.add(x.o) })
-    const name = new THREE.Object3D()
-    name.position.set(0, high, size.d / 2 - 0.72)
-    o.add(name)
-    this.names.set(key, { o: name, room: size.w - 0.3 })
+    on.forEach((x, i) => { x.o.position.set(p.at[i].x, high, p.at[i].z - (text ? (tall + 0.25) / 2 : 0)); o.add(x.o) })
+    const name = writing(text, tall, size.w - 0.4, ink)
+    name?.position.set(0, high + 0.012, size.d / 2 - tall / 2 - 0.16)
+    if (name) o.add(name)
     return { o, size }
   }
 
   private area(a: Area) {
     const base = new THREE.Color(a.color)
     const ratio = Math.min(2, this.shape())
-    const folders = a.folders.map((f) => this.plate(f.key, f.bots.map((b) => this.family(b, a.color)), 0.2, 0.25, 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
-    return this.plate(a.key, folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
+    const folders = a.folders.map((f) => this.plate(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, a.flat ? 0.35 : 0.25, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
+    if (a.flat) return folders[0]
+    return this.plate(a.name, 0.8, '#FFFFFF', folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
   }
 
   // A robot with its forks before it, and theirs before them, on one plate when there are any.
   private family(b: Bot, color: string, deep = 0): { o: THREE.Object3D; size: Size } {
-    const scale = [1, SMALL][deep] ?? 0.52, own = { w: WIDE * (deep ? 0.76 : 1), d: DEEP * (deep ? 0.78 : 1) }
+    const scale = [1, SMALL][deep] ?? 0.52, own = { w: WIDE * (deep ? 0.8 : 1), d: DEEP * (deep ? 0.76 : 1) }
     const o = new THREE.Group(), kids = b.forks.map((f) => this.family(f, color, deep + 1))
     const p = pack(kids.map((k) => k.size), 0.12, 2.4)
     const size = kids.length ? { w: Math.max(own.w, p.w) + 0.3, d: own.d + p.d + 0.2 } : own
@@ -286,7 +321,7 @@ export class Space {
     r.o.position.set(0, 0.04, z)
     r.o.userData.key = b.key
     o.add(r.o)
-    this.bots.set(b.key, { ...r, room: (kids.length ? size.w : own.w) - 0.2 })
+    this.bots.set(b.key, { ...r, room: Math.min(kids.length ? size.w : own.w, WIDE * 1.5) - 0.15 })
     return { o, size }
   }
 
@@ -368,27 +403,29 @@ export class Space {
     this.renderer.render(this.scene, this.camera)
     const w = this.host.clientWidth, h = this.host.clientHeight, v = new THREE.Vector3()
     const tall = h / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) // pixels of one unit, one unit away
-    const tell = (key: string, o: THREE.Object3D, front: number, wide: number) => {
-      o.getWorldPosition(v)
-      v.z += front
+    const spots: Spot[] = []
+    for (const [key, b] of this.bots) {
+      const size = b.o.scale.z
+      b.o.getWorldPosition(v)
+      const top = v.clone().setY(v.y + 1.85 * size).project(this.camera)
+      v.z += size * 0.5
       const far = v.distanceTo(this.camera.position)
       v.project(this.camera)
-      this.place(key, ((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h, v.z > 1 ? Infinity : far, (tall / far) * wide)
+      const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, half = (tall / far) * 0.46 * size, mid = ((top.x + 1) / 2) * w
+      spots.push({ key, x, y, far: v.z > 1 ? Infinity : far, room: (tall / far) * b.room, body: { l: Math.min(x, mid) - half, r: Math.max(x, mid) + half, t: ((1 - top.y) / 2) * h, b: y - 3 } })
     }
-    for (const [key, b] of this.bots) tell(key, b.o, b.o.scale.z * 0.55, b.room)
-    for (const [key, n] of this.names) tell(key, n.o, 0, n.room)
+    this.place(spots)
   }
 
   private clear() {
     this.world.traverse((o) => {
       const m = o as THREE.Mesh
       m.geometry?.dispose()
-      for (const x of [m.material].flat()) x?.dispose()
+      for (const x of [m.material].flat()) { (x as THREE.MeshBasicMaterial | undefined)?.map?.dispose(); x?.dispose() }
     })
     this.scene.remove(this.world)
     this.world = new THREE.Group()
     this.scene.add(this.world)
     this.bots.clear()
-    this.names.clear()
   }
 }
