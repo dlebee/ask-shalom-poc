@@ -13,6 +13,9 @@ import * as v1$0 from "../../../api/v1/models.js";
 import * as session$0 from "../../../session/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as shalom$0 from "../../../shalom/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as target$0 from "../../../target/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -109,6 +112,31 @@ export function InstallVoiceExtra(id: string): $CancellablePromise<$models.Voice
  */
 export function LearnVoice(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(1969427084);
+}
+
+/**
+ * LiveConnect gives GPT's answer to the window's WebRTC offer. LiveSound is what the window sends it.
+ */
+export function LiveConnect(offer: string): $CancellablePromise<string> {
+    return $Call.ByID(3204594764, offer);
+}
+
+/**
+ * LiveFailed ends a call the window couldn't connect.
+ */
+export function LiveFailed(why: string): $CancellablePromise<void> {
+    return $Call.ByID(542567071, why);
+}
+
+/**
+ * LiveProblem says why there can be no call with GPT Live, "" when there can.
+ */
+export function LiveProblem(): $CancellablePromise<string> {
+    return $Call.ByID(1506130085);
+}
+
+export function LiveSound($from: number, loud: boolean): $CancellablePromise<shalom$0.LiveSound> {
+    return $Call.ByID(2726121213, $from, loud);
 }
 
 export function OpenFile(p: $models.PaneRef, path: string): $CancellablePromise<$models.FileView> {

@@ -358,10 +358,14 @@ export interface VoiceLoad {
 
 export interface VoiceSettings {
     /**
-     * local-parts, combined, mcp-app
+     * who you are on a call with: gpt-live, else this Mac
      */
     "engine": string;
-    "wakePhrase": string;
+
+    /**
+     * GPT Live waits for "Shalom" when a call has gone quiet
+     */
+    "wake": boolean;
     "pushToTalk": boolean;
     "liveCall": boolean;
 
@@ -393,7 +397,7 @@ export interface VoiceState {
     "mode": string;
 
     /**
-     * listening, holding (what you said, just before it goes), sending, working, answering
+     * on a GPT call also opening, calling, hearing, waiting; else listening, holding (what you said, just before it goes), sending, working, answering
      */
     "phase": string;
 
@@ -411,4 +415,10 @@ export interface VoiceState {
      * something that went wrong, or that it waits for
      */
     "note"?: string;
+
+    /**
+     * Ring counts the calls to GPT. While On, the window carries the sound of the last one.
+     */
+    "ring": number;
+    "on": boolean;
 }

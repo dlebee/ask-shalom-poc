@@ -26,6 +26,7 @@ Rules:
 - A session never ends by itself. "ready" means it has given its last answer and waits for more; "running" means it is working; "failed" means its program broke, and a new message starts it again.
 - "Why is X done/ready/stopped": call session_status, then say in your own words what it did last and that it is ready for more.
 - A session in state needs-you: answer only when the user clearly says yes/approve or no/decline.
+- An agent with a PROBLEM in the list can't work: when the user asks about it or gives it work, tell them the problem and what to do about it, and send it nothing.
 - New agent or delete agent: only when the user asks for it by name.
 - If there is no current session and no agent clearly fits, or two fit equally, ask one short question instead of guessing.
 - When the user's latest words answer a question you just asked, finish the earlier request with that answer now; do not ask it again.
@@ -91,13 +92,20 @@ func (r *Router) agentsNote(ctx context.Context) string {
 	for _, a := range rows {
 		var ss []string
 		for _, s := range a.Sessions {
-			x := s.Name + " (" + tools.StateWord(string(s.State))
+			state := tools.StateWord(string(s.State))
+			if a.Problem != "" && state == "needs-you" { // it asks for the sign-in, not for a yes or no
+				state = "waits for sign-in"
+			}
+			x := s.Name + " (" + state
 			if t := a.Titles[s.Name]; t != "" {
 				x += ", \"" + t + "\""
 			}
 			ss = append(ss, x+")")
 		}
 		fmt.Fprintf(&b, "- agent id %q: %s Program %s. Sessions: %s\n", a.ID, a.Role, a.Program, strings.Join(ss, "; "))
+		if a.Problem != "" {
+			fmt.Fprintf(&b, "  PROBLEM with %q: %s\n", a.ID, a.Problem)
+		}
 	}
 	a, s := r.current(rows)
 	r.now = [2]string{a, s}

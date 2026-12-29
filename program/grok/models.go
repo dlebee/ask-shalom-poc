@@ -20,6 +20,9 @@ var listed = regexp.MustCompile(`^\s+[-*]\s+(\S+)( \(default\))?\s*$`)
 
 func (Program) ParseModels(out string) []session.Model {
 	list, cache, _ := strings.Cut(out, "====")
+	if strings.Contains(list, "not authenticated") {
+		return nil // it then lists one model, "default"; the real ones come with the sign-in
+	}
 	known := map[string]session.Model{}
 	for _, l := range strings.Split(cache, "\n") {
 		var c struct {

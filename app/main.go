@@ -11,6 +11,7 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
+	"github.com/dlebee/ask-shalom-poc/app/internal/gptlive"
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
 	_ "github.com/dlebee/ask-shalom-poc/program/grok"
@@ -33,7 +34,8 @@ func wiring() backend.Wiring {
 	case "demo":
 		w := fake.Wiring(true)
 		if os.Getenv("ASKSHALOM_VOICE") == "local" { // demo agents, real ears
-			w.Voice = localVoice()
+			v := localVoice()
+			w.Voice, w.Live = v, gptlive.New(v)
 		}
 		return w
 	case "fake":
@@ -52,9 +54,10 @@ func wiring() backend.Wiring {
 		if err != nil {
 			log.Fatal(err)
 		}
+		voice := localVoice()
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
-			Model: model, Memory: mem, Voice: localVoice(),
+			Model: model, Memory: mem, Voice: voice, Live: gptlive.New(voice),
 			Choices: models.List, NewModel: models.Pick,
 		}
 	}

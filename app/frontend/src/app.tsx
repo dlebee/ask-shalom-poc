@@ -6,6 +6,7 @@ import { SettingsScreen } from './screens/Settings'
 import { MainScreen } from './screens/Main'
 import { CreateAgent } from './screens/CreateAgent'
 import { CallBar, Voice } from './screens/Composer'
+import { follow } from './livecall'
 
 export type Route = 'empty' | 'targets' | 'voice' | 'main'
 
@@ -41,7 +42,7 @@ export function App() {
   const [route, setRoute] = useState<Route>('empty')
   const [createOpen, setCreateOpen] = useState(false)
   const [agents, setAgents] = useState<AgentView[]>([])
-  const [voice, setVoice] = useState<VoiceState>({ mode: '', phase: '', to: null })
+  const [voice, setVoice] = useState<VoiceState>({ mode: '', phase: '', to: null, ring: 0, on: false })
   useTheme(info?.settings.theme)
 
   useEffect(() => {
@@ -54,7 +55,7 @@ export function App() {
     Backend.Agents().then((a) => setAgents(a ?? []))
     const offs = [
       on<AgentView[]>(EV.Agents, (a) => setAgents(a ?? [])),
-      on<VoiceState>(EV.Voice, setVoice),
+      on<VoiceState>(EV.Voice, (v) => { follow(v); setVoice(v) }),
     ]
     return () => offs.forEach((f) => f())
   }, [])

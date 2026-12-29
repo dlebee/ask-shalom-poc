@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { Model, ModelPick, PaneRef } from '../api'
 import { ModelUse, errText, useText } from './common'
@@ -127,6 +127,46 @@ export function ShalomModel({ context }: { context?: Use | null }) {
       {open && <ModelDialog title="Shalom's model" context={context} note="Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."
         load={() => Backend.ShalomModels()} now={now} onClose={() => setOpen(false)}
         save={async (p) => { const i = await Backend.SetShalomModel(p); setName(i.modelName); setPick(i.settings.shalom) }} />}
+    </>
+  )
+}
+
+// The same as plain fields, where each choice counts at once.
+export function ShalomModelFields() {
+  const [models, setModels] = useState<Model[] | null>(null)
+  const [pick, setPick] = useState<ModelPick>({ model: '' })
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  const last = useRef(0)
+  useEffect(() => {
+    Promise.all([Backend.Info(), Backend.ShalomModels()]).then(([i, ms]) => {
+      const had = i.settings.shalom
+      setModels(ms ?? [])
+      setPick(ms?.some((m) => m.id === had.model) ? had : { model: ms?.find((m) => m.id === i.modelName)?.id ?? '' })
+    }).catch((e) => { setModels([]); setError(errText(e)) })
+  }, [])
+  const change = async (p: ModelPick) => {
+    if (!p.model) return
+    const before = pick, n = ++last.current
+    setPick(p)
+    setError('')
+    setNote('Switching…')
+    try {
+      await Backend.SetShalomModel(p)
+      if (n === last.current) setNote('Saved. Your conversation stays.')
+    } catch (e) {
+      if (n !== last.current) return
+      setPick(before)
+      setNote('')
+      setError(errText(e))
+    }
+  }
+  if (!models) return <p class="note">Reading the models…</p>
+  return (
+    <>
+      <div class="model-fields"><ModelFields id="vm" models={models} pick={pick} onPick={change} /></div>
+      {note && <p class="note" role="status">{note}</p>}
+      {error && <p class="form-error" role="alert">{error}</p>}
     </>
   )
 }

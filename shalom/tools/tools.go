@@ -56,6 +56,7 @@ type Set struct {
 	indexAt time.Time
 	// titles: session titles per agent key, for prompts; refreshed with the index.
 	titles   map[string]map[string]string
+	logins   map[string]string // agents nobody is signed in to, and why that matters; as old as titles
 	titlesAt time.Time
 	// IndexTTL is how long the agent list is reused before asking the targets again.
 	IndexTTL time.Duration
@@ -420,6 +421,8 @@ type AgentRow struct {
 	Sessions  []v1.SessionBrief `json:"sessions,omitempty"`
 	// Size is its CPUs, memory and disk, as far as they are set (list_agents only).
 	Size string `json:"size,omitempty"`
+	// Problem is what keeps the whole agent from working: nobody is signed in to its program.
+	Problem string `json:"problem,omitempty"`
 	// Titles of the sessions, by name, when the session service gave them (prompts only).
 	Titles map[string]string `json:"titles,omitempty"`
 }
@@ -443,8 +446,39 @@ func rows(idx []entry) []AgentRow {
 
 func row(e entry) AgentRow {
 	a := e.Agent
-	return AgentRow{Name: a.Metadata.Name, Namespace: a.Metadata.Namespace, Target: e.Target, Role: a.Metadata.Annotations[RoleAnnotation],
+	problem := ""
+	if l := a.Status.Login; l != nil && (l.State == "missing" || l.State == "expired") {
+		problem = signedOut(e)
+	}
+	return AgentRow{Problem: problem, Name: a.Metadata.Name, Namespace: a.Metadata.Namespace, Target: e.Target, Role: a.Metadata.Annotations[RoleAnnotation],
 		Program: a.Spec.Program.Kind, Phase: a.Status.Phase, Message: a.Status.Message, Sessions: a.Status.Sessions}
+}
+
+// loginAsk starts what a session asks when its program must be signed in to (session/service.LoginAsk).
+const loginAsk = "sign in:"
+
+var programNames = map[string]string{"claude": "Claude Code", "grok": "Grok Build"}
+
+func signedOut(e entry) string {
+	p := programNames[e.Agent.Spec.Program.Kind]
+	if p == "" {
+		p = e.Agent.Spec.Program.Kind
+	}
+	return "Nobody is signed in to " + p + " there, so it can't work. The user has to press Sign in on the page of agent " + e.Agent.Metadata.Name + "."
+}
+
+// waitsForLogin says why a session can take no words now: they would go into its sign-in menu. "" when it can.
+func waitsForLogin(ctx context.Context, e entry, c target.SessionClient, name string) string {
+	ss, err := c.List(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, x := range ss {
+		if x.Name == name && x.State == string(v1.SessionNeedsYou) && strings.HasPrefix(x.Ask, loginAsk) {
+			return signedOut(e)
+		}
+	}
+	return ""
 }
 
 func (s *Set) listAgents(ctx context.Context, args map[string]any) (string, error) {
@@ -470,10 +504,10 @@ func (s *Set) AgentRows(ctx context.Context) []AgentRow {
 	idx, _ := s.agents(ctx, false)
 	out := rows(idx)
 	s.mu.Lock()
-	cached, at := s.titles, s.titlesAt
+	cached, asks, at := s.titles, s.logins, s.titlesAt
 	s.mu.Unlock()
 	if cached == nil || time.Since(at) > s.IndexTTL {
-		cached = map[string]map[string]string{}
+		cached, asks = map[string]map[string]string{}, map[string]string{}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
 		for _, e := range idx {
@@ -487,24 +521,31 @@ func (s *Set) AgentRows(ctx context.Context) []AgentRow {
 					s.dropClient(e)
 					return
 				}
-				t := map[string]string{}
+				t, login := map[string]string{}, ""
 				for _, x := range ss {
+					if x.State == string(v1.SessionNeedsYou) && strings.HasPrefix(x.Ask, loginAsk) {
+						login = signedOut(e)
+					}
 					if x.Title != "" {
 						t[x.Name] = x.Title
 					}
 				}
 				mu.Lock()
-				cached[key(e)] = t
+				cached[key(e)], asks[key(e)] = t, login
 				mu.Unlock()
 			})
 		}
 		wg.Wait()
 		s.mu.Lock()
-		s.titles, s.titlesAt = cached, time.Now()
+		s.titles, s.logins, s.titlesAt = cached, asks, time.Now()
 		s.mu.Unlock()
 	}
 	for i := range out {
-		out[i].Titles = cached[out[i].Target+"/"+out[i].Namespace+"/"+out[i].Name]
+		k := out[i].Target + "/" + out[i].Namespace + "/" + out[i].Name
+		out[i].Titles = cached[k]
+		if out[i].Problem == "" {
+			out[i].Problem = asks[k]
+		}
 	}
 	return out
 }
@@ -536,7 +577,11 @@ func (s *Set) sessionStatus(ctx context.Context, args map[string]any) (string, e
 				did, _ := lastWords(ctx, c, name)
 				state := StateWord(x.State)
 				x.State = state
-				return js(map[string]any{"agent": agentName(e), "session": x, "means": meaning[state], "lastSaid": did})
+				means := meaning[state]
+				if strings.HasPrefix(x.Ask, loginAsk) {
+					means = signedOut(e)
+				}
+				return js(map[string]any{"agent": agentName(e), "session": x, "means": means, "lastSaid": did})
 			}
 		}
 		return "", fmt.Errorf("agent %s has no session %q", agentName(e), name)
@@ -716,6 +761,9 @@ func (s *Set) sendToSession(ctx context.Context, args map[string]any) (string, e
 		return "", errors.New("text is required")
 	}
 	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		if why := waitsForLogin(ctx, e, c, str(args, "session")); why != "" {
+			return "Not sent. " + why, nil
+		}
 		if err := c.Send(ctx, str(args, "session"), text); err != nil {
 			return "", err
 		}
@@ -740,6 +788,9 @@ func (s *Set) answer(ctx context.Context, args map[string]any) (string, error) {
 		return "", errors.New("approve must be true or false")
 	}
 	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		if why := waitsForLogin(ctx, e, c, str(args, "session")); why != "" {
+			return why, nil
+		}
 		if err := c.Answer(ctx, str(args, "session"), approve); err != nil {
 			return "", err
 		}

@@ -20,11 +20,14 @@ type (
 // VoiceState is what the message box and the call bar show.
 type VoiceState struct {
 	Mode  string `json:"mode"`           // "", dictate, call
-	Phase string `json:"phase"`          // listening, holding (what you said, just before it goes), sending, working, answering
+	Phase string `json:"phase"`          // on a GPT call also opening, calling, hearing, waiting; else listening, holding (what you said, just before it goes), sending, working, answering
 	Text  string `json:"text,omitempty"` // what is held
 	// To is who you're talking to: nil is Shalom, no session is the agent.
 	To   *PaneRef `json:"to"`
 	Note string   `json:"note,omitempty"` // something that went wrong, or that it waits for
+	// Ring counts the calls to GPT. While On, the window carries the sound of the last one.
+	Ring int  `json:"ring"`
+	On   bool `json:"on"`
 }
 
 type voiceRun struct {
@@ -44,10 +47,11 @@ type voiceRun struct {
 	// asked is the question each session had when you heard it: a yes answers that one and no later
 	// one.
 	asked map[PaneRef]string
+	live  shalom.LiveState // of a call with GPT
 }
 
 func (r *voiceRun) state() VoiceState {
-	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note, Text: r.pending}
+	return VoiceState{Mode: r.mode, Phase: r.phase, To: r.to, Note: r.note, Text: r.pending, Ring: r.live.Ring, On: r.live.On}
 }
 
 func (b *Backend) voiceState() VoiceState {
@@ -108,6 +112,20 @@ func (b *Backend) StartListening(mode string, to *PaneRef) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &voiceRun{cancel: cancel, mode: mode, phase: "listening", to: to, done: make(chan struct{}), asked: map[PaneRef]string{}}
+	if mode == "call" && b.st.get().Voice.Engine == GPTLive {
+		if p := b.LiveProblem(); p != "" {
+			cancel()
+			return errors.New("GPT Live: " + p)
+		}
+		run.phase = "opening"
+		b.mu.Lock()
+		b.voice = run
+		st := run.state()
+		b.mu.Unlock()
+		b.emit(EventVoice, st)
+		go b.liveCall(ctx, run)
+		return nil
+	}
 	ch, err := b.w.Voice.Listen(ctx)
 	if err != nil {
 		cancel()
@@ -301,6 +319,11 @@ func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bo
 	b.setPhase(run, "sending", "")
 	d, err := b.deliver(ctx, run, text, doubt)
 	close(sent)
+	b.outcome(ctx, run, d, err, say, func() { b.setPhase(run, "working", "") })
+}
+
+// outcome says what came of a delivery, and waits for the agent's answer if one is working on it.
+func (b *Backend) outcome(ctx context.Context, run *voiceRun, d delivery, err error, say func(s, note string), working func()) {
 	switch {
 	case err != nil:
 		say("That didn't work.", err.Error())
@@ -316,7 +339,7 @@ func (b *Backend) turn(ctx context.Context, run *voiceRun, text string, doubt bo
 				return
 			}
 		}
-		b.setPhase(run, "working", "")
+		working()
 		s, err := b.waitTurn(ctx, *d.pane)
 		switch {
 		case ctx.Err() != nil:

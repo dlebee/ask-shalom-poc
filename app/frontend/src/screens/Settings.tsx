@@ -6,7 +6,7 @@ import { VoiceTuning } from './VoiceTuning'
 import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
-import { ShalomModel } from './Models'
+import { ShalomModelFields } from './Models'
 
 type Props = {
   page: 'targets' | 'voice'
@@ -188,9 +188,8 @@ function Controller({ t, now }: { t: TargetView; now: number }) {
 }
 
 const engines = [
-  { id: 'local-parts', title: 'Local, in parts', text: 'Whisper hears you, a local model decides, and the voice you pick above answers.' },
-  { id: 'combined', title: 'One combined speech model', text: 'A single model hears and speaks, when that works better than separate parts.' },
-  { id: 'mcp-app', title: 'A voice app you already use', text: 'It connects to Ask Shalom through MCP. No wake phrase here; that app listens.' },
+  { id: 'local-parts', title: 'On this Mac', text: "Whisper hears you, Shalom's model decides, and the voice you pick below answers. Your voice never leaves this Mac." },
+  { id: 'gpt-live', title: 'GPT Live', text: 'GPT talks with you, quicker and more like a phone call, and hands your requests to Shalom. During a call your voice and the answers go to OpenAI, through your ChatGPT sign-in in Codex. It takes about $0.05 a minute of what your plan includes.' },
 ]
 
 const toolList: [string, string][] = [
@@ -209,6 +208,9 @@ function SpeechModel() {
 
 function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) => void }) {
   const [v, setV] = useState<VoiceSettings>(info.settings.voice)
+  const [noGPT, setNoGPT] = useState('')
+  useEffect(() => { Backend.LiveProblem().then(setNoGPT) }, [])
+  const engine = v.engine === 'gpt-live' ? v.engine : 'local-parts'
   const save = (patch: Partial<VoiceSettings>) => {
     const next = { ...v, ...patch }
     setV(next)
@@ -220,31 +222,33 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
         <div>
           <div class="page-head">
             <h1>Voice</h1>
-            <p>One voice for all your agents and sessions. Pick how it works; it always runs on this Mac and reaches your agents only through Ask Shalom.</p>
+            <p>One voice for all your agents and sessions. It reaches them only through Ask Shalom.</p>
           </div>
           <SpeechModel />
-          <VoiceTuning v={v} save={save} onSettings={(s) => { setV(s.voice); onSettings(s) }} />
           <fieldset>
-            <legend>How it hears and speaks</legend>
-            {engines.map((e) => (
-              <label class="choice radio" key={e.id}>
-                <input type="radio" name="engine" checked={v.engine === e.id} onChange={() => save({ engine: e.id })} />
-                <span class="choice-text"><b>{e.title}</b><span>{e.text}</span></span>
+            <legend>Who you talk to on a call</legend>
+            {engines.map((e) => {
+              const no = e.id === 'gpt-live' ? noGPT : ''
+              return (
+                <label class="choice radio" key={e.id}>
+                  <input type="radio" name="engine" checked={engine === e.id} disabled={!!no} onChange={() => save({ engine: e.id })} />
+                  <span class="choice-text"><b>{e.title}</b><span>{e.text}{no && ` ${no}`}</span></span>
+                </label>
+              )
+            })}
+            {engine === 'gpt-live' && (
+              <label class="choice small-choice">
+                <input type="checkbox" checked={v.wake} onChange={(e) => save({ wake: e.currentTarget.checked })} />
+                <span class="choice-text"><b>Then wait for “Shalom”</b><span>GPT hangs up after 20 seconds of silence, or when you say goodbye. Say “Shalom” to call it again, until you press Hang up. The waiting is done on this Mac and costs nothing. Off: the call just ends.</span></span>
               </label>
-            ))}
+            )}
           </fieldset>
-          <div class="grid-2">
-            <div class="field">
-              <span class="field-label">Shalom's model</span>
-              <div><ShalomModel /></div>
-            </div>
-            <div class="field">
-              <label for="vx-wake">Wake phrase (not built yet)</label>
-              <select id="vx-wake" class="select" value={v.wakePhrase} disabled onChange={(e) => save({ wakePhrase: e.currentTarget.value })}>
-                <option value="hey-shalom">“Hey Shalom” or “Ask Shalom”</option>
-              </select>
-            </div>
-          </div>
+          <section class="tune">
+            <h2 class="h2">Shalom's model</h2>
+            <p class="note">It reads what you said and passes it to the right agent, {engine === 'gpt-live' ? 'also on a call with GPT' : 'typed or spoken'}. A small, quick one does well.</p>
+            <ShalomModelFields />
+          </section>
+          <VoiceTuning v={v} save={save} onSettings={(s) => { setV(s.voice); onSettings(s) }} />
         </div>
         <div>
           <fieldset style={{ gap: '8px' }}>

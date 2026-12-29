@@ -22,8 +22,8 @@ type Settings struct {
 }
 
 type VoiceSettings struct {
-	Engine     string `json:"engine"` // local-parts, combined, mcp-app
-	WakePhrase string `json:"wakePhrase"`
+	Engine     string `json:"engine"` // who you are on a call with: gpt-live, else this Mac
+	Wake       bool   `json:"wake"`   // GPT Live waits for "Shalom" when a call has gone quiet
 	PushToTalk bool   `json:"pushToTalk"`
 	LiveCall   bool   `json:"liveCall"`
 	ReadAloud  bool   `json:"readAloud"` // speak every answer, not only in a call
@@ -34,7 +34,7 @@ type VoiceSettings struct {
 func defaultSettings() Settings {
 	return Settings{
 		Theme: "system",
-		Voice: VoiceSettings{Engine: "local-parts", WakePhrase: "hey-shalom", PushToTalk: true, LiveCall: true},
+		Voice: VoiceSettings{Engine: "local-parts", Wake: true, PushToTalk: true, LiveCall: true},
 	}
 }
 

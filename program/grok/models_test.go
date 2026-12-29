@@ -36,6 +36,10 @@ func TestModels(t *testing.T) {
 	if got := (Program{}).ParseModels(modelsOut); !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v", got)
 	}
+	// Signed out: nothing to choose from, and nothing the session service would keep for a while.
+	if got := (Program{}).ParseModels("You are not authenticated.\n\nDefault model: default\n\nAvailable models:\n  * default (default)\n====\n"); got != nil {
+		t.Fatalf("%+v", got)
+	}
 }
 
 func TestPick(t *testing.T) {

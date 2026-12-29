@@ -26,6 +26,7 @@ type Wiring struct {
 	Model    shalom.Model
 	Memory   shalom.Memory
 	Voice    shalom.Voice
+	Live     shalom.LiveCaller // nil: none
 	Programs func() []ProgramChoice
 	// Choices are what Shalom's model can be now; NewModel makes one, and a function that releases it.
 	Choices  func(ctx context.Context) []session.Model

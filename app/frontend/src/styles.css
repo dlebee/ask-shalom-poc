@@ -343,6 +343,8 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 /* ---- voice settings ---- */
 .tune { display: flex; flex-direction: column; gap: 12px; }
 .tune-row { display: flex; gap: 8px; }
+.model-fields { display: flex; flex-wrap: wrap; gap: 12px; }
+.model-fields .field { flex: 1 1 150px; min-width: 0; }
 .speakers { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
 .speaker-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
 .speaker-row.on { box-shadow: inset 0 0 0 2px var(--dawn); }
@@ -356,7 +358,8 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 .callbar b { font-weight: 600; }
 .call-text { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .call-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dawn); flex: none; }
-.call-dot.listening, .call-dot.answering { animation: pulse 1.2s ease-in-out infinite alternate; }
+.call-dot.waiting { background: var(--muted); }
+.call-dot.listening, .call-dot.hearing, .call-dot.answering { animation: pulse 1.2s ease-in-out infinite alternate; }
 .hangup { flex: none; border: 0; border-radius: 999px; padding: 7px 16px; font: 500 14px var(--font-body); background: var(--ember); color: #FAF7F0; }
 .call-float { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 9; width: min(560px, calc(100% - 40px)); background: var(--bg); border-radius: 999px; }
 @keyframes pulse { from { opacity: .45; } to { opacity: 1; } }

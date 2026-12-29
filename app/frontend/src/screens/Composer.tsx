@@ -5,10 +5,11 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact
 import { Backend, EV, on } from '../api'
 import type { AppInfo, PaneRef, Transcript, VoiceSetup, VoiceState } from '../api'
 import { MicIcon, PhoneIcon, StopIcon } from '../icons'
+import { openSound } from '../livecall'
 import { errText } from './common'
 import { VoiceSetupDialog, whoName } from './VoiceButtons'
 
-export const Voice = createContext<VoiceState>({ mode: '', phase: '', to: null })
+export const Voice = createContext<VoiceState>({ mode: '', phase: '', to: null, ring: 0, on: false })
 
 const join = (a: string, b: string) => (a && b ? `${a.trimEnd()} ${b}` : a || b)
 const key = (p: PaneRef | null | undefined) => (p ? `${p.target}/${p.namespace}/${p.agent}/${p.session}` : '')
@@ -24,7 +25,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
   const box = useRef<HTMLTextAreaElement>(null)
   const draft = useRef(text)
   draft.current = text
-  const { pushToTalk, liveCall } = info.settings.voice
+  const { pushToTalk, liveCall, engine } = info.settings.voice
   const who = whoName(to)
 
   const onCall = voice.mode === 'call'
@@ -71,6 +72,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
   const begin = async (mode: 'dictate' | 'call') => {
     setError('')
     setLive('')
+    if (mode === 'call' && engine === 'gpt-live') openSound()
     try {
       const s = await Backend.VoiceSetup()
       if (!s.ready) return setSetup(s)
@@ -108,15 +110,16 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
           <div>{dropped.map((d) => <s key={d.id}>{d.text}</s>)}</div>
         </div>
       )}
+      {!voice.mode && voice.note && <p class="voice-error" role="alert">{voice.note}</p>}
       {error && <p class="voice-error" role="alert">{error} <button type="button" class="icon-btn" aria-label="Dismiss" onClick={() => setError('')}>×</button></p>}
       <form class="composer" onSubmit={(e) => { e.preventDefault(); submit() }}>
         <textarea ref={box} rows={1} class={`input${hears ? ' hearing' : ''}${holding ? ' holding' : ''}`} aria-label={`Message ${who}`} value={shown} readOnly={hears}
-          placeholder={dictating ? 'Listening…' : hears ? 'Just talk…' : placeholder} autoComplete="off"
+          placeholder={dictating ? 'Listening…' : hears && voice.phase === 'waiting' ? 'Say “Shalom” and what you want…' : hears ? 'Just talk…' : placeholder} autoComplete="off"
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() } }} />
         {holding && <button type="button" class="btn btn-outline take-back" onClick={() => Backend.TakeBack()}>Don't send</button>}
         {!onCall && liveCall && !dictating && (
-          <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={`Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
+          <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={engine === 'gpt-live' ? `Call ${who} with GPT Live` : `Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
         )}
         {!onCall && (
           <button type="button" class={`mic${dictating ? ' held' : ''}`} disabled={!pushToTalk || ending} onClick={toggle}
@@ -132,7 +135,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend }: {
 
 export function CallBar({ voice }: { voice: VoiceState }) {
   const name = voice.to?.agent ?? 'Shalom'
-  const doing: Record<string, string> = { listening: 'Listening', holding: 'About to send', sending: 'Sending', working: `${name} is working`, answering: `${name} is speaking` }
+  const doing: Record<string, string> = { opening: 'Getting ready', calling: 'Connecting, just talk', hearing: 'Listening', waiting: 'Hung up. Say “Shalom” to go on', listening: 'Listening', holding: 'About to send', sending: 'Sending', working: `${name} is working`, answering: `${name} is speaking` }
   return (
     <div class="callbar" role="status">
       <span class={`call-dot ${voice.phase}`} aria-hidden="true" />

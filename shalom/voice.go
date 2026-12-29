@@ -1,6 +1,9 @@
 package shalom
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Voice turns speech into turns and turns into speech. Two modes: click to talk (a transcript
 // becomes a chat message) and a live call (continuous, interruptible). An audio-native model may
@@ -76,4 +79,50 @@ type VoiceTuner interface {
 	// numbers that describe the voice are kept, never the sound.
 	Learn(ctx context.Context, progress func(part float64)) error
 	Forget() error
+}
+
+// LiveCaller holds calls in which one model hears, answers small talk and speaks. Whatever is about
+// agents it hands over, and says what comes back. The window carries the sound (WebRTC).
+type LiveCaller interface {
+	// Problem says why there can be no call, "" when there can.
+	Problem() string
+	// Call returns when ctx ends, or the call does.
+	Call(ctx context.Context, c LiveCall) error
+	// Connect gives the answer to the window's WebRTC offer.
+	Connect(offer string) (string, error)
+	// Sound gives what the model may hear from sample from on, -1 for the call's beginning. It waits a
+	// moment for some. loud: the window is playing the model's voice.
+	Sound(from int, loud bool) LiveSound
+	// Say has the model tell the owner text. False when no call is connected.
+	Say(text string) bool
+}
+
+type LiveCall struct {
+	With  string   // the agent it is a call with, "" for Shalom
+	Names []string // likely to be heard
+	// Wait: when nobody talks any more, wait for the wake word instead of ending.
+	Wait   bool
+	Before func() []LiveLine // what was said before this call
+	// These are called one at a time.
+	State func(LiveState)
+	Said  func(l LiveLine, final bool)
+	// Ask hands over a request. doubt: these are not quite the words that were heard.
+	Ask func(text string, doubt bool)
+}
+
+type LiveLine struct {
+	Mine bool // the owner's words
+	Text string
+}
+
+type LiveState struct {
+	Phase string        // opening, calling, listening, hearing, answering, waiting (for the wake word)
+	Ring  int           // counts the calls; the window connects each
+	On    bool          // a call is on, or being connected
+	Time  time.Duration // on calls so far
+}
+
+type LiveSound struct {
+	Next int    `json:"next"`
+	PCM  string `json:"pcm"` // 16-bit, 16 kHz, base64
 }
