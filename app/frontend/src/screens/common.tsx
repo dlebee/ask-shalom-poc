@@ -1,4 +1,5 @@
 // Small pieces shared by the screens.
+import { agentColor } from '../agentColor'
 import type { Timing } from '../api'
 
 export function ModeBadge({ mode }: { mode: string }) {
@@ -26,17 +27,12 @@ export function PaneNote({ note, progress }: { note?: string; progress?: number 
   )
 }
 
-const avatarColors = [
-  { bg: '#3E7CB1', fg: '#FAF7F0' },
-  { bg: '#E0A93B', fg: '#1B2A41' },
-  { bg: '#6B7F3A', fg: '#FAF7F0' },
-  { bg: '#B5483A', fg: '#FAF7F0' },
-]
-
-export function Avatar({ name, index }: { name: string; index: number }) {
-  const c = avatarColors[index % avatarColors.length]
-  return <span class="avatar" style={{ background: c.bg, color: c.fg }} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+// The agent's letter in its color: big in the menu, small before its name everywhere else.
+export function Avatar({ of, small }: { of: { target: string; namespace: string; name: string }; small?: boolean }) {
+  return <span class={`avatar${small ? ' small' : ''}`} style={{ background: agentColor(of) }} aria-hidden="true">{of.name.slice(0, 1).toUpperCase()}</span>
 }
+
+export const agentOf = (p: { target: string; namespace: string; agent: string }) => ({ target: p.target, namespace: p.namespace, name: p.agent })
 
 export function ago(iso: string, now: number): string {
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))

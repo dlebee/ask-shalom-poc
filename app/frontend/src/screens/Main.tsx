@@ -7,7 +7,7 @@ import { type Group, HOME, byWorkspace, canStart, forksOf, isBusy, isComputer, n
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
-import { Avatar, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
+import { Avatar, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
 import { CallStrip, Composer, TalkButton, Voice } from './Composer'
 import { Divider, useSize } from './Divider'
@@ -123,21 +123,21 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
       {!only && view === 'recent' && agents.length > 0 && mixed.length === 0 && <div class="side-empty">{agents.some((a) => a.sessions?.length) ? 'Nothing is working or waiting right now.' : 'No sessions yet.'}</div>}
       {only ? need.map(({ a, s }) => (
         <button key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="waiting-item" aria-current={same(selected, inAgent(a, s))} onClick={() => onSelect(inAgent(a, s))}>
-          <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span title={`On ${a.target}`}>{a.name}</span></span>
+          <span class="workspace-row"><b class="session-name" title={s.name}>{s.name}</b><span class="of-agent" title={`On ${a.target}`}><Avatar of={a} small /><span>{a.name}</span></span></span>
           {(s.waiting || s.ask) && <span class="waits-for">{s.waiting || s.ask}</span>}
         </button>
       )) : view === 'recent' ? mixed.map(({ agent: a, group: g }) => (
         <div key={`${a.target}/${a.namespace}/${a.name}/${g.name}`} class="sessions in-workspace recent" role="group" aria-label={`${g.name}, ${a.name}`}>
           <div class="workspace-row">
             <FolderIcon /><span class="session-name" title={about(g)}>{g.name}</span>
-            <button class="of-agent" title={`See all of ${a.name}'s sessions, on ${a.target}`} onClick={() => onSelect(place(a))}>{a.name}</button>
+            <button class="of-agent" title={`See all of ${a.name}'s sessions, on ${a.target}`} onClick={() => onSelect(place(a))}><Avatar of={a} small /><span>{a.name}</span></button>
           </div>
           {rows(a, g)}
         </div>
-      )) : agents.map((a, i) => (
+      )) : agents.map((a) => (
         <div key={`${a.target}/${a.namespace}/${a.name}`}>
           <button class="agent-row" title={`See all of ${a.name}'s sessions`} aria-current={same(selected, place(a))} onClick={() => onSelect(place(a))}>
-            <Avatar name={a.name} index={i} />
+            <Avatar of={a} />
             <span class="agent-name">
               <b>{a.name}</b>
               <span>{a.programLabel}{targets.size > 1 ? ` · ${a.target}` : ''}{a.phase !== 'Ready' ? ` · ${a.phase === 'Pending' ? 'starting…' : a.phase.toLowerCase()}` : ''}</span>
@@ -231,7 +231,7 @@ function ShalomChat({ info, onChanged, chat, merge, hasAgents, onNewAgent, onAge
       const p = { target: r.target, namespace: r.namespace, agent: r.agent, session: r.session }
       r.session ? Backend.SetFocus(p) : onAgent(p)
     }}>
-      {r.dir === 'from' ? '←' : '→'} {r.agent}{r.session && ` · ${r.session}`}
+      {r.dir === 'from' ? '←' : '→'} <Avatar of={agentOf(r)} small /> {r.agent}{r.session && ` · ${r.session}`}
     </button>
   )
 
@@ -376,7 +376,7 @@ function Live({ agents, focus, file, onFile, onOpen }: {
           <div class="pane-tabs" role="group" aria-label={many ? 'Sessions to show' : 'Session to show'}>
             {tabs.map((x) => (
               <button key={refKey(x.p)} aria-pressed={many ? shown.includes(x) : x === now} class={x.s.state === 'needs-you' ? 'needs' : ''} onClick={() => pick(x.p)}>
-                <span class={`dot dot-${x.s.state}`} />{x.p.agent} · {x.p.session}
+                <span class={`dot dot-${x.s.state}`} /><Avatar of={agentOf(x.p)} small />{x.p.agent} · {x.p.session}
               </button>
             ))}
           </div>
@@ -410,7 +410,7 @@ function LiveSession({ pane, workspace, own, file, small, onFile, onOpen }: { pa
   return (
     <div class={`pane${small ? ' small-pane' : ''}`}>
       {!file && <div class="pane-head">
-        <h2>{pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session}</h2>
+        <h2><Avatar of={agentOf(pane)} small /> {pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session}</h2>
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
         {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
@@ -474,7 +474,7 @@ function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane
       <div class="agent-head">
         <div class="middle-head">
           <button class="back-btn" title={`All of ${pane.agent}'s sessions`} aria-label={`All of ${pane.agent}'s sessions`} onClick={onAgent}>←</button>
-          <h1 title="Straight to this session, without Shalom">{pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
+          <h1 title="Straight to this session, without Shalom"><Avatar of={agentOf(pane)} small /> {pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
         </div>
         <div class="head-tools">
         {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}

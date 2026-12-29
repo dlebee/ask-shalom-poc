@@ -6,7 +6,7 @@ import { HOME, canStart, shownState } from '../workspaces'
 import { FolderIcon } from '../icons'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
-import { ModelUse, PaneNote, StateText, ago, errText, stateLabel, useText } from './common'
+import { Avatar, ModelUse, PaneNote, StateText, ago, errText, stateLabel, useText } from './common'
 import { ModelFields } from './Models'
 import { ResizeForm, sizeText } from './Size'
 import { Composer } from './Composer'
@@ -71,7 +71,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
     <section class="middle" aria-label={`${agent.name}: sessions`}>
       <div class="agent-head">
         <div class="middle-head">
-          <h1>{agent.name}</h1>
+          <Avatar of={agent} /><h1>{agent.name}</h1>
           <span>{agent.computer ? 'Your own Claude sessions' : `${agent.programLabel} · ${sizeText(agent.size)}`}{cards.length > 0 && ` · ${summary(cards)}`}</span>
         </div>
         {asleep > 0 && <div class="agent-actions"><button class="btn btn-outline" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Hide' : 'Show'} {asleep} asleep</button></div>}
