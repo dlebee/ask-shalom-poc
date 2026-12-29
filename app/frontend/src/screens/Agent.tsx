@@ -1,7 +1,9 @@
 // The agent overview: every session of one agent at a glance.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard, Model, ModelPick } from '../api'
+import type { AgentOverview, AgentView, AppInfo, PaneRef, SessionCard, Model, ModelPick, Workspace } from '../api'
+import { HOME, canStart } from '../workspaces'
+import { FolderIcon } from '../icons'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
 import { ModelUse, PaneNote, StateText, ago, errText, stateLabel, useText } from './common'
@@ -21,10 +23,11 @@ function summary(cards: SessionCard[]): string {
   return [...n].map(([l, k]) => `${k} ${l === 'needs you' && k > 1 ? 'need you' : l}`).join(' · ')
 }
 
-export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: AgentView; onOpen: (p: PaneRef) => void }) {
+export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; agent: AgentView; startIn: { workspace: string } | null; onOpen: (p: PaneRef) => void }) {
   const ref: PaneRef = { target: agent.target, namespace: agent.namespace, agent: agent.name, session: '' }
   const [view, setView] = useState<AgentOverview | null>(null)
   const [adding, setAdding] = useState(false)
+  useEffect(() => { if (startIn) { setAdding(true); setSizing(false) } }, [startIn])
   const [sizing, setSizing] = useState(false)
   const [error, setError] = useState('')
   const [text, setText] = useState('')
@@ -76,7 +79,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
       </div>
       {ready && <SignInCard agent={agent} />}
       {sizing && <ResizeForm agent={agent} agentRef={ref} working={cards.filter((c) => c.state === 'running').map((c) => c.name)} onClose={() => setSizing(false)} />}
-      {adding && <NewSession agentRef={ref} onCancel={() => setAdding(false)} onStarted={onOpen} />}
+      {adding && canStart(agent) && <NewSession key={startIn?.workspace ?? ''} agentRef={ref} workspaces={agent.workspaces ?? []} startIn={startIn?.workspace ?? HOME} onCancel={() => setAdding(false)} onStarted={onOpen} />}
       {error && <p class="form-error" role="alert">{error}</p>}
       {view?.error && ready && <p class="form-error" role="alert">Can't read its sessions: {view.error}</p>}
       <div class="overview">
@@ -91,6 +94,7 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
                 <StateText state={c.state} />
               </span>
               <span class="session-sub">
+                {c.workspace && c.workspace !== HOME && <span class="in-folder" title={`Workspace ${c.workspace}`}><FolderIcon /> {c.workspace}</span>}
                 {c.title && c.title !== c.name && <span class="session-title">{c.title}</span>}
                 {c.started && <span>started {ago(c.started, Date.now())}</span>}
                 {(c.model || c.context) && <span class="use" title={[c.model, useText(c.context)].filter(Boolean).join('\n')}><ModelUse model={c.model} context={c.context} /></span>}
@@ -117,7 +121,15 @@ export function AgentScreen({ info, agent, onOpen }: { info: AppInfo; agent: Age
   )
 }
 
-function NewSession({ agentRef, onCancel, onStarted }: { agentRef: PaneRef; onCancel: () => void; onStarted: (p: PaneRef) => void }) {
+const NEW = '\n' // no name: a workspace that is to be added
+
+function NewSession({ agentRef, workspaces, startIn, onCancel, onStarted }: {
+  agentRef: PaneRef; workspaces: Workspace[]; startIn: string; onCancel: () => void; onStarted: (p: PaneRef) => void
+}) {
+  const [work, setWork] = useState(startIn)
+  const [repo, setRepo] = useState('')
+  const [folder, setFolder] = useState('')
+  const [added, setAdded] = useState<string[]>([]) // here, before the menu knows
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
   const [models, setModels] = useState<Model[]>([])
@@ -127,12 +139,23 @@ function NewSession({ agentRef, onCancel, onStarted }: { agentRef: PaneRef; onCa
   useEffect(() => { Backend.AgentModels(agentRef).then((m) => setModels(m ?? [])).catch(() => {}) }, [])
   const first = useRef<HTMLInputElement>(null)
   useEffect(() => first.current?.focus(), [])
+  const ok = !!name.trim() && (work !== NEW || !!repo.trim() || !!folder.trim())
+  const names = [...new Set([HOME, ...workspaces.filter((w) => w.state !== 'failed').map((w) => w.name), ...added, ...(work === NEW ? [] : [work])])]
   const start = async (e: Event) => {
     e.preventDefault()
-    if (!name.trim() || busy) return
+    if (!ok || busy) return
     setBusy(true)
     setError('')
-    try { onStarted(await Backend.StartSession({ ...agentRef, session: name.trim() }, prompt.trim(), pick.model ? pick : null)) }
+    try {
+      let to = work
+      if (work === NEW) {
+        const w = await Backend.AddWorkspace(agentRef, { name: folder.trim(), repo: repo.trim() })
+        if (w.state === 'failed') throw new Error(`${w.name} could not be cloned: ${w.message}`)
+        setAdded((a) => [...a, w.name])
+        setWork(to = w.name) // so that trying again doesn't add it again
+      }
+      onStarted(await Backend.StartSession({ ...agentRef, session: name.trim() }, prompt.trim(), to === HOME ? '' : to, pick.model ? pick : null))
+    }
     catch (err) { setError(errText(err)); setBusy(false) }
   }
   return (
@@ -145,8 +168,25 @@ function NewSession({ agentRef, onCancel, onStarted }: { agentRef: PaneRef; onCa
         <label for="ns-prompt">First task (optional)</label>
         <input id="ns-prompt" class="input" value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} placeholder="Run the tests and fix what fails" autoComplete="off" />
       </div>
+      <div class="field">
+        <label for="ns-work">Workspace</label>
+        <select id="ns-work" class="select" value={work} onChange={(e) => setWork(e.currentTarget.value)}>
+          {names.map((n) => <option key={n} value={n}>{n}</option>)}
+          <option value={NEW}>Add one…</option>
+        </select>
+      </div>
+      {work === NEW && <div class="new-workspace">
+        <div class="field grow">
+          <label for="ns-repo">Public git repo <span class="muted">· empty for a new folder</span></label>
+          <input id="ns-repo" class="input" type="url" value={repo} onInput={(e) => setRepo(e.currentTarget.value)} placeholder="https://github.com/you/project" autoComplete="off" spellcheck={false} />
+        </div>
+        <div class="field">
+          <label for="ns-folder">Workspace name{repo.trim() && <span class="muted"> · optional</span>}</label>
+          <input id="ns-folder" class="input" value={folder} onInput={(e) => setFolder(e.currentTarget.value.replace(/\s/g, '-'))} placeholder="project" autoComplete="off" />
+        </div>
+      </div>}
       {models.length > 0 && <ModelFields id="ns" models={models} pick={pick} onPick={setPick} none="The agent's own" />}
-      <button class="btn btn-primary" disabled={!name.trim() || busy}>{busy ? 'Starting…' : 'Start'}</button>
+      <button class="btn btn-primary" disabled={!ok || busy}>{busy ? 'Starting…' : 'Start'}</button>
       <button type="button" class="btn btn-outline" onClick={onCancel}>Cancel</button>
       {error && <p class="form-error" role="alert">{error}</p>}
     </form>

@@ -75,3 +75,42 @@ export interface Window {
      */
     "costly"?: boolean;
 }
+
+/**
+ * Workspace is a folder that sessions work in, usually a project: on an agent, or on a computer whose own
+ * sessions Ask Shalom shows. One place has several, and two sessions in the same one share its files.
+ */
+export interface Workspace {
+    /**
+     * one of its kind in its place; the folder's name, where that is free
+     */
+    "name": string;
+    "path": string;
+
+    /**
+     * Repo is the git remote it was cloned from, without credentials; empty: a plain folder, or not known.
+     */
+    "repo"?: string;
+
+    /**
+     * State is WorkspaceCloning or WorkspaceFailed while there is nothing to work in; "" is ready.
+     */
+    "state"?: string;
+
+    /**
+     * why it failed
+     */
+    "message"?: string;
+}
+
+/**
+ * WorkspaceRequest adds a workspace: a clone of Repo (public https), or an empty folder.
+ */
+export interface WorkspaceRequest {
+    /**
+     * empty: the repo's
+     */
+    "name"?: string;
+    "repo"?: string;
+    "branch"?: string;
+}

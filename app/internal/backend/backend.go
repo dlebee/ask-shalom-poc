@@ -437,14 +437,28 @@ func (b *Backend) Agents() []AgentView {
 	return b.fl.agents(context.Background(), b.st.get().Targets)
 }
 
-// StartSession starts a session, on the agent's model or, with pick, its own.
-func (b *Backend) StartSession(p PaneRef, prompt string, pick *session.ModelPick) (PaneRef, error) {
+// AddWorkspace makes a folder for sessions on an agent, or starts to clone a repo into one.
+func (b *Backend) AddWorkspace(p PaneRef, req session.WorkspaceRequest) (session.Workspace, error) {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return session.Workspace{}, err
+	}
+	defer sc.Close()
+	w, err := sc.AddWorkspace(context.Background(), req)
+	b.fl.forgetWorkspaces()
+	go b.refresh(context.Background())
+	return w, err
+}
+
+// StartSession starts a session in a workspace ("" is the agent's own folder), on the agent's model or,
+// with pick, its own.
+func (b *Backend) StartSession(p PaneRef, prompt, workspace string, pick *session.ModelPick) (PaneRef, error) {
 	sc, err := b.sessions(p)
 	if err != nil {
 		return p, err
 	}
 	defer sc.Close()
-	s, err := sc.Start(context.Background(), session.StartRequest{Name: p.Session, Prompt: prompt, Pick: pick})
+	s, err := sc.Start(context.Background(), session.StartRequest{Name: p.Session, Prompt: prompt, Workspace: workspace, Pick: pick})
 	if err != nil {
 		return p, err
 	}
@@ -555,7 +569,7 @@ func (b *Backend) SendToAgent(p PaneRef, text string) (PaneRef, error) {
 	}
 	if len(list) == 0 {
 		p.Session = "main"
-		return b.StartSession(p, text, nil)
+		return b.StartSession(p, text, "", nil)
 	}
 	p.Session = slices.MaxFunc(list, func(a, b session.Session) int { return a.Started.Compare(b.Started) }).Name
 	return p, b.SendDirect(p, text)

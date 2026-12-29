@@ -30,6 +30,13 @@ export function AddTarget(file: $models.ConfigFile, context: string): $Cancellab
 }
 
 /**
+ * AddWorkspace makes a folder for sessions on an agent, or starts to clone a repo into one.
+ */
+export function AddWorkspace(p: $models.PaneRef, req: session$0.WorkspaceRequest): $CancellablePromise<session$0.Workspace> {
+    return $Call.ByID(3945169796, p, req);
+}
+
+/**
  * AgentModels is what an agent's program can run.
  */
 export function AgentModels(p: $models.PaneRef): $CancellablePromise<session$0.Model[] | null> {
@@ -307,10 +314,11 @@ export function StartListening(mode: string, to: $models.PaneRef | null): $Cance
 }
 
 /**
- * StartSession starts a session, on the agent's model or, with pick, its own.
+ * StartSession starts a session in a workspace ("" is the agent's own folder), on the agent's model or,
+ * with pick, its own.
  */
-export function StartSession(p: $models.PaneRef, prompt: string, pick: session$0.ModelPick | null): $CancellablePromise<$models.PaneRef> {
-    return $Call.ByID(2118136468, p, prompt, pick);
+export function StartSession(p: $models.PaneRef, prompt: string, workspace: string, pick: session$0.ModelPick | null): $CancellablePromise<$models.PaneRef> {
+    return $Call.ByID(2118136468, p, prompt, workspace, pick);
 }
 
 export function StopLearning(): $CancellablePromise<void> {

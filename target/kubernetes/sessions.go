@@ -138,8 +138,19 @@ func (s *sessions) List(ctx context.Context) ([]session.Session, error) {
 }
 
 func (s *sessions) Start(ctx context.Context, req session.StartRequest) (session.Session, error) {
-	var out session.Session
-	return out, s.do(ctx, http.MethodPost, session.RouteSessions, req, &out)
+	return target.StartIn(s.call(ctx), req)
+}
+
+func (s *sessions) Workspaces(ctx context.Context) ([]session.Workspace, error) {
+	return target.WorkspacesOf(s.call(ctx))
+}
+
+func (s *sessions) AddWorkspace(ctx context.Context, req session.WorkspaceRequest) (session.Workspace, error) {
+	return target.AddWorkspaceTo(s.call(ctx), req)
+}
+
+func (s *sessions) call(ctx context.Context) target.SessionCall {
+	return func(method, path string, in, out any) error { return s.do(ctx, method, path, in, out) }
 }
 
 func (s *sessions) Send(ctx context.Context, name, text string) error {
@@ -211,11 +222,7 @@ func (s *sessions) do(ctx context.Context, method, path string, in, out any) err
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		var said struct{ Error string }
-		if json.Unmarshal(msg, &said) == nil && said.Error != "" {
-			return errors.New(said.Error) // in words for people already
-		}
-		return fmt.Errorf("%s %s: %s: %s", method, path, resp.Status, strings.TrimSpace(string(msg)))
+		return target.SessionError(method, path, resp.StatusCode, msg)
 	}
 	if out == nil {
 		return nil

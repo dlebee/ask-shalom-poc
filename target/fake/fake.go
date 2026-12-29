@@ -74,6 +74,7 @@ type state struct {
 type agent struct {
 	Agent    v1.Agent    `json:"agent"`
 	Sessions []*fsession `json:"sessions"`
+	Work     Workspaces  `json:"workspaces,omitempty"`
 }
 
 type fsession struct {
@@ -214,7 +215,13 @@ func (t *Target) CreateAgent(ctx context.Context, a v1.Agent) (v1.Agent, error) 
 	}
 	a.APIVersion, a.Kind = v1.APIVersion, v1.Kind
 	a.Status = v1.AgentStatus{Phase: v1.PhaseReady, Host: "fake-host-1", Login: &v1.LoginStatus{State: "valid"}}
-	t.st.Agents = append(t.st.Agents, &agent{Agent: a})
+	n := &agent{Agent: a}
+	if w := a.Spec.Workspace; w != nil {
+		for _, r := range w.Repos {
+			_, _ = n.Work.Add(session.WorkspaceRequest{Repo: r.URL, Branch: r.Branch})
+		}
+	}
+	t.st.Agents = append(t.st.Agents, n)
 	t.save()
 	return a, nil
 }
@@ -332,7 +339,11 @@ func (c *client) Start(ctx context.Context, req session.StartRequest) (session.S
 			return session.Session{}, fmt.Errorf("session %q already exists", req.Name)
 		}
 	}
-	s := &fsession{Session: session.Session{Name: req.Name, State: string(v1.SessionIdle), Started: time.Now()}}
+	in, err := a.Work.Find(req.Workspace)
+	if err != nil {
+		return session.Session{}, err
+	}
+	s := &fsession{Session: session.Session{Name: req.Name, Workspace: in, State: string(v1.SessionIdle), Started: time.Now()}}
 	if req.Prompt != "" {
 		s.State, s.Title = string(v1.SessionRunning), req.Prompt
 		s.Screen = append(s.Screen, "> "+req.Prompt, "Working on it...")
@@ -433,6 +444,36 @@ func (c *client) Stop(ctx context.Context, name string) error {
 	}
 	c.t.save()
 	return nil
+}
+
+func (c *client) Workspaces(ctx context.Context) ([]session.Workspace, error) {
+	if err := wait(ctx); err != nil {
+		return nil, err
+	}
+	c.t.mu.Lock()
+	defer c.t.mu.Unlock()
+	a, err := c.agent()
+	if err != nil {
+		return nil, err
+	}
+	return a.Work.List(), nil
+}
+
+func (c *client) AddWorkspace(ctx context.Context, req session.WorkspaceRequest) (session.Workspace, error) {
+	if err := wait(ctx); err != nil {
+		return session.Workspace{}, err
+	}
+	c.t.mu.Lock()
+	defer c.t.mu.Unlock()
+	a, err := c.agent()
+	if err != nil {
+		return session.Workspace{}, err
+	}
+	w, err := a.Work.Add(req)
+	if err == nil {
+		c.t.save()
+	}
+	return w, err
 }
 
 func (c *client) Models(context.Context) ([]session.Model, error) { return SampleModels, nil }

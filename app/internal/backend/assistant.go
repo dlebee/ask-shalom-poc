@@ -133,6 +133,9 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 		if st.Error != "" || st.Tool == "" {
 			continue
 		}
+		if st.Tool == "add_workspace" {
+			b.fl.forgetWorkspaces()
+		}
 		switch st.Tool {
 		case "send_to_session", "start_session", "answer", "show_pane", "show_file", "session_status", "read_output":
 		default:

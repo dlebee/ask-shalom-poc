@@ -37,6 +37,7 @@ type agent struct {
 	a        v1.Agent
 	created  time.Time
 	sessions map[string]*fsession
+	work     basefake.Workspaces
 }
 
 type fsession struct {
@@ -91,6 +92,14 @@ func NewWorld(seed bool) *World {
 		b.addSession("docs", "Write the setup docs", "idle", nil, "", "", 1)
 		b.sessions["docs"].Model, b.sessions["docs"].Context = "claude-opus-5-6", &session.Context{Used: 880000, Max: 1000000}
 		b.sessions["docs"].lines = []string{"✓ Drafted docs/setup.md (3 sections). The report is at `/home/agent/work/setup-report.html`.", "Waiting for your next message."}
+		for _, repo := range []string{"https://github.com/example/shop", "https://github.com/example/docs-site"} {
+			_, _ = b.work.Add(session.WorkspaceRequest{Repo: repo})
+		}
+		for i := range b.work {
+			b.work[i].Ready = time.Time{}
+		}
+		b.sessions["fix-login"].Workspace, b.sessions["docs"].Workspace = "shop", "docs-site"
+		b.addSession("main", "", "idle", nil, "", "", 1)
 		r := w.seedAgent(personal, "kevaso", "reviewer", "grok", "personal-w2")
 		r.addSession("pr-12", "Review PR #12", "needs-you", nil, "", "", 1)
 		r.sessions["pr-12"].Ask = "Merge PR #12? The checks passed."
@@ -421,7 +430,12 @@ func (s *sessions) Start(_ context.Context, req session.StartRequest) (session.S
 	if _, ok := s.a.sessions[name]; ok {
 		return session.Session{}, fmt.Errorf("session %s already exists", name)
 	}
+	in, err := s.a.work.Find(req.Workspace)
+	if err != nil {
+		return session.Session{}, err
+	}
 	fs := s.a.addSession(name, req.Prompt, "idle", nil, "", "", 1)
+	fs.Workspace = in
 	fs.lines = []string{banner(s.a.a.Spec.Program.Kind)}
 	if req.Prompt != "" {
 		fs.send(req.Prompt)
@@ -512,6 +526,18 @@ func (s *sessions) Answer(_ context.Context, name string, approve bool) error {
 		fs.queue, fs.then = []string{"✗ Not now. Waiting for your next message."}, "idle"
 	}
 	return nil
+}
+
+func (s *sessions) Workspaces(context.Context) ([]session.Workspace, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	return s.a.work.List(), nil
+}
+
+func (s *sessions) AddWorkspace(_ context.Context, req session.WorkspaceRequest) (session.Workspace, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	return s.a.work.Add(req)
 }
 
 func (s *sessions) Models(context.Context) ([]session.Model, error) {

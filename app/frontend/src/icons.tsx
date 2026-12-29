@@ -12,6 +12,14 @@ export function Logo({ size = 28, label = 'Ask Shalom' }: { size?: number; label
   )
 }
 
+export function FolderIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round">
+      <path d="M1.8 12.2V4.3a1 1 0 0 1 1-1h3.1l1.5 1.8h5.8a1 1 0 0 1 1 1v6.1a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z" />
+    </svg>
+  )
+}
+
 export function Brand() {
   return (
     <div class="brand">

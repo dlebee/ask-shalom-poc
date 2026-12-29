@@ -71,7 +71,15 @@ type Workspace struct {
 	Path string `json:"path"`
 	// Repo is the git remote it was cloned from, without credentials; empty: a plain folder, or not known.
 	Repo string `json:"repo,omitempty"`
+	// State is WorkspaceCloning or WorkspaceFailed while there is nothing to work in; "" is ready.
+	State   string `json:"state,omitempty"`
+	Message string `json:"message,omitempty"` // why it failed
 }
+
+const (
+	WorkspaceCloning = "cloning"
+	WorkspaceFailed  = "failed"
+)
 
 // DefaultWorkspace is the folder sessions were started in before there were workspaces.
 const DefaultWorkspace = "home"

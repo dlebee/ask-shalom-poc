@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -20,10 +21,19 @@ type fleet struct {
 	mu   sync.Mutex
 	tgts map[string]target.Target // by ref name
 	seen []AgentView
+	work map[string]knownWork // by target/namespace/agent
 }
 
+// knownWork are an agent's workspaces, asked for less often than its sessions.
+type knownWork struct {
+	list []session.Workspace
+	at   time.Time
+}
+
+const workspacesFor = 15 * time.Second
+
 func newFleet(open target.Opener) *fleet {
-	return &fleet{open: open, tgts: map[string]target.Target{}}
+	return &fleet{open: open, tgts: map[string]target.Target{}, work: map[string]knownWork{}}
 }
 
 func (f *fleet) get(ctx context.Context, ref target.Ref) (target.Target, error) {
@@ -60,15 +70,19 @@ type AgentView struct {
 	Size         v1.Size       `json:"size"`            // the target's defaults included
 	Sessions     []SessionView `json:"sessions"`
 	Error        string        `json:"error,omitempty"`
+	// Workspaces are the folders its sessions work in, session.DefaultWorkspace first.
+	Workspaces []session.Workspace `json:"workspaces,omitempty"`
 }
 
 type SessionView struct {
 	Context *session.Context `json:"context,omitempty"`
 	Model   string           `json:"model,omitempty"`
 	Name    string           `json:"name"`
-	State   string           `json:"state"`
-	Title   string           `json:"title,omitempty"`
-	Ask     string           `json:"ask,omitempty"`
+	// Workspace is the folder it works in, by its name there.
+	Workspace string `json:"workspace,omitempty"`
+	State     string `json:"state"`
+	Title     string `json:"title,omitempty"`
+	Ask       string `json:"ask,omitempty"`
 }
 
 func (f *fleet) agents(ctx context.Context, refs []target.Ref) []AgentView {
@@ -156,11 +170,14 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			v.Login = a.Status.Login.State
 		}
 		if sc, err := t.Sessions(ctx, target.AgentRef{Namespace: v.Namespace, Name: v.Name}); err == nil {
+			var both sync.WaitGroup
+			both.Go(func() { v.Workspaces = f.workspaces(ctx, v, sc) })
 			ss, err := sc.List(ctx)
+			both.Wait()
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()
@@ -173,6 +190,34 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 		out = append(out, v)
 	}
 	return out
+}
+
+// workspaces are an agent's, from the last time unless that is a while ago or a clone was going on. One that
+// doesn't answer keeps what it had.
+func (f *fleet) workspaces(ctx context.Context, a AgentView, sc target.SessionClient) []session.Workspace {
+	key := a.Target + "/" + a.Namespace + "/" + a.Name
+	f.mu.Lock()
+	had := f.work[key]
+	f.mu.Unlock()
+	cloning := slices.ContainsFunc(had.list, func(w session.Workspace) bool { return w.State == session.WorkspaceCloning })
+	if !cloning && time.Since(had.at) < workspacesFor {
+		return had.list
+	}
+	if list, err := sc.Workspaces(ctx); err == nil {
+		had.list = list
+	}
+	had.at = time.Now()
+	f.mu.Lock()
+	f.work[key] = had
+	f.mu.Unlock()
+	return had.list
+}
+
+// forgetWorkspaces has them asked for again.
+func (f *fleet) forgetWorkspaces() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.work)
 }
 
 // find resolves an agent by "name", "namespace/name" or "target/namespace/name".

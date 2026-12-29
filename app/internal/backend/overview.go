@@ -18,13 +18,15 @@ type SessionCard struct {
 	Context *session.Context `json:"context,omitempty"`
 	Model   string           `json:"model,omitempty"`
 	Name    string           `json:"name"`
-	State   string           `json:"state"`
-	Title   string           `json:"title,omitempty"`
-	Ask     string           `json:"ask,omitempty"`
-	Started string           `json:"started,omitempty"` // RFC 3339
-	Said    string           `json:"said,omitempty"`    // the agent's last words
-	Lines   []string         `json:"lines"`             // else the end of its screen
-	Error   string           `json:"error,omitempty"`
+	// Workspace is the folder it works in, by its name there.
+	Workspace string   `json:"workspace,omitempty"`
+	State     string   `json:"state"`
+	Title     string   `json:"title,omitempty"`
+	Ask       string   `json:"ask,omitempty"`
+	Started   string   `json:"started,omitempty"` // RFC 3339
+	Said      string   `json:"said,omitempty"`    // the agent's last words
+	Lines     []string `json:"lines"`             // else the end of its screen
+	Error     string   `json:"error,omitempty"`
 	// Note is the status line the agent wrote on its pane; Progress its percent.
 	Note     string `json:"note,omitempty"`
 	Progress *int   `json:"progress,omitempty"`
@@ -55,7 +57,7 @@ func (b *Backend) Overview(p PaneRef) AgentOverview {
 	var wg sync.WaitGroup
 	for i, s := range list {
 		c := &out.Sessions[i]
-		*c = SessionCard{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model, Note: s.Note, Progress: s.Progress, Lines: []string{}}
+		*c = SessionCard{Name: s.Name, Workspace: s.Workspace, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model, Note: s.Note, Progress: s.Progress, Lines: []string{}}
 		if !s.Started.IsZero() {
 			c.Started = s.Started.Format(time.RFC3339)
 		}
