@@ -5,7 +5,7 @@ import { Brand, Logo, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
-import { Avatar, ModeBadge, PaneNote, StateText, Times, errText, stateLabel } from './common'
+import { Avatar, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
 import { CallStrip, Composer, TalkButton } from './Composer'
 import { Divider, useSize } from './Divider'
@@ -174,11 +174,12 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
           </div>
         )}
         {chat.map((e) => e.role === 'you' ? (
-          <div class="bubble-me" key={e.id}>{e.text}</div>
+          <div class="bubble-me" key={e.id}>{e.text}<Clock at={e.time} /></div>
         ) : (
           <div class="shalom-says" key={e.id}>
             <span>{e.text}</span>
             <div class="said-meta">
+              <Clock at={e.time} />
               {e.route && tag(e.route)}
               {(e.also ?? []).map(tag)}
               <Times t={e.timing} sent={e.route?.dir === 'to'} />

@@ -55,6 +55,15 @@ export function took(ms: number): string {
   return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`
 }
 
+// When something was said: the time, with the day when that isn't today.
+export function Clock({ at }: { at?: string }) {
+  const d = new Date(at ?? '')
+  if (isNaN(d.getTime())) return null
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const today = d.toDateString() === new Date().toDateString()
+  return <time class="clock" dateTime={at} title={d.toLocaleString()}>{today ? time : `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`}</time>
+}
+
 // What an answer took, part by part: hearing you, deciding and passing it on, and the agent's own work.
 export function Times({ t, sent }: { t?: Timing | null; sent: boolean }) {
   if (!t) return null

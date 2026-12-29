@@ -5,7 +5,7 @@ import { Backend } from '../api'
 import type { Conversation, File, Message, PaneRef } from '../api'
 import { Markdown } from '../markdown'
 import { FileCard } from './Files'
-import { errText, took } from './common'
+import { Clock, errText, took } from './common'
 
 export function useConversation(p: PaneRef): Conversation | null {
   const [talk, setTalk] = useState<Conversation | null>(null)
@@ -118,12 +118,12 @@ function rows(msgs: Message[], files: File[], over: boolean): ComponentChildren[
       const from = i
       while (msgs[i + 1]?.role === 'tool') i++
       out.push(<Tools key={msgs[from].id} used={msgs.slice(from, i + 1)} />)
-    } else if (m.role === 'you') out.push(<div key={m.id} class="bubble-me">{m.text}</div>)
+    } else if (m.role === 'you') out.push(<div key={m.id} class="bubble-me">{m.text}<Clock at={m.at} /></div>)
     else {
       out.push(<Markdown key={m.id} text={m.text} />)
       for (const f of (show.get(m.id) ?? []).slice(0, 4)) out.push(<FileCard key={`${m.id}-${f.path}`} file={f} />)
     }
-    if (isLast(msgs, i, over)) out.push(<span key={`${msgs[i].id}-t`} class="times" title={`Done ${new Date(msgs[i].at!).toLocaleTimeString()}`}>Took {took(msgs[i].took!)}</span>)
+    if (isLast(msgs, i, over)) out.push(<span key={`${msgs[i].id}-t`} class="times"><Clock at={msgs[i].at} /> · Took {took(msgs[i].took!)}</span>)
   }
   return out
 }
