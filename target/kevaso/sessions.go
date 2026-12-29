@@ -66,8 +66,21 @@ func (s *sessions) List(ctx context.Context) ([]session.Session, error) {
 }
 
 func (s *sessions) Start(ctx context.Context, req session.StartRequest) (session.Session, error) {
-	var out session.Session
-	return out, kevasoctl.DoJSON(ctx, s.hc, http.MethodPost, session.RouteSessions, req, &out)
+	return target.StartIn(s.call(ctx), req)
+}
+
+func (s *sessions) Workspaces(ctx context.Context) ([]session.Workspace, error) {
+	return target.WorkspacesOf(s.call(ctx))
+}
+
+func (s *sessions) AddWorkspace(ctx context.Context, req session.WorkspaceRequest) (session.Workspace, error) {
+	return target.AddWorkspaceTo(s.call(ctx), req)
+}
+
+func (s *sessions) call(ctx context.Context) target.SessionCall {
+	return func(method, path string, in, out any) error {
+		return kevasoctl.DoJSON(ctx, s.hc, method, path, in, out)
+	}
 }
 
 func (s *sessions) Send(ctx context.Context, name, text string) error {

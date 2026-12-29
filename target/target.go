@@ -88,6 +88,11 @@ type SessionClient interface {
 	// Models are what the agent's program can run; SetModel changes one session's, for good.
 	Models(ctx context.Context) ([]session.Model, error)
 	SetModel(ctx context.Context, name string, pick session.ModelPick) error
+	// Workspaces are the folders its sessions work in, session.DefaultWorkspace first. AddWorkspace returns
+	// at once: a clone goes on, and its state says how. An agent that can't have any has only the first,
+	// and adding one is ErrNoWorkspaces.
+	Workspaces(ctx context.Context) ([]session.Workspace, error)
+	AddWorkspace(ctx context.Context, req session.WorkspaceRequest) (session.Workspace, error)
 	Close() error
 }
 
