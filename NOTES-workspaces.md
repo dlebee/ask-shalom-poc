@@ -47,12 +47,17 @@ Not checked: sending into a session inside Claude Desktop; the state `waiting` (
 code, never seen in the list); Shalom routing by voice to these sessions; the menu's workspace level, which is in the other
 branch. Until the first words arrive, "Working…" counts from the session's previous message.
 
-**Passing messages on:** so that not every session has to load the mod, one session with it can pass messages on to
-the others through Claude Desktop (asked of the mod's author on Dec 29, not there yet). `target/local` is ready for it:
-a file `local_….json` with `isApp`, `sessionPid` (the session it stands for) and `pid` (the one that passes on),
-and the texts in `local_….in/`. This side is tested with made-up files only. A text that was taken but never shows up in the
-session, for example because Claude holds it for approval, counts as failed after 20 s. The mod itself isn't
-ready to install either.
+**Passing messages on:** not every session has to load the mod. One session that has it can pass messages on to the
+others through Claude Desktop, without the microphone (mod commit 7a019b1, local only). The owner types `/shalom relay` in that
+session, and `/shalom relay off` to stop; it is also off after a restart. It covers sessions with a live process used in
+the last 3 days, 20 at most, and opens no conversation. `target/local` finds them by `sessionPid` in the
+`local_….json` files. A message the mod refuses isn't tried again: the session shows as failed, with the mod's reason.
+One that was taken but never shows up in the session counts as failed after 20 s.
+
+Checked with `TestRelayForReal` (`LOCAL_SEND=<mod folder>`): two throwaway Claude sessions, one of them passing on, with a
+stand-in for Claude Desktop's own tools between them. Not checked: Claude Desktop's real tools called from the mod, and the exact
+words it puts around such a message. If those differ, the answer isn't recognized and the message shows as failed.
+The mod isn't ready to install for others.
 
 ### Another computer, over SSH (design only)
 

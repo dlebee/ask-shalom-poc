@@ -332,6 +332,31 @@ func TestPassedOn(t *testing.T) {
 	if got, _ := c.Chat(t.Context(), "docs"); len(got.Messages) != 1 || got.Messages[0].Text != "run the tests" {
 		t.Fatalf("%+v", got)
 	}
+	// Refused, while it works on something else: that shows, with the reason.
+	if err := c.Send(t.Context(), "docs", "and this"); err != nil {
+		t.Fatal(err)
+	}
+	box, _ = filepath.Glob(filepath.Join(c.c.mods, "local_1.in", "*.txt"))
+	no := strings.TrimSuffix(box[0], ".txt") + ".refused"
+	if err := os.Rename(box[0], no); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(no, []byte("it is waiting for its user"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	(*list)[0].Status = "busy"
+	if ss, _ := c.List(t.Context()); ss[0].State != "failed" || ss[0].Note != "Not delivered: it is waiting for its user" {
+		t.Fatalf("%+v", ss[0])
+	}
+	if _, err := os.Stat(no); err == nil {
+		t.Fatal("the refusal is still there")
+	}
+	for range 5 {
+		_, _ = c.List(t.Context())
+	}
+	if ss, _ := c.List(t.Context()); ss[0].State != "running" || ss[0].Note != "" {
+		t.Fatalf("still failed: %+v", ss[0])
+	}
 	up = false // the one that passes on has gone, its file was left behind
 	if err := c.Send(t.Context(), "docs", "hi"); err == nil {
 		t.Fatal("sent to a box that nobody empties")

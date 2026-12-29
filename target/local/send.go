@@ -40,9 +40,27 @@ type sent struct {
 	busy time.Time // when the session was last seen at work, or was given the text
 	file string    // where it waits to be taken
 	lost time.Time // when it was given up
+	why  string    // the reason, when the mod gave one
 }
 
 const arrives = 20 * time.Second // the mod looks for texts more than once a second; this long idle and they are lost
+
+const noticed = 5 * time.Second // the app has seen a failure by then
+
+// refusal is why the mod didn't deliver a text: it puts that where the text was, and never tries again.
+func refusal(file string) string {
+	at := strings.TrimSuffix(file, ".txt") + ".refused"
+	b, err := os.ReadFile(at)
+	if err != nil {
+		return ""
+	}
+	_ = os.Remove(at)
+	why, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
+	if why == "" {
+		why = "Claude didn't take it"
+	}
+	return why
+}
 
 // box is where a session's texts are put, "" when it can't receive. Either it has the mod itself, or another
 // session has it and passes texts on through Claude Desktop (isApp); that one's file then names both.
@@ -147,7 +165,19 @@ func (c *claude) waiting(r *row) {
 	if !ok {
 		return
 	}
+	if why := refusal(s.file); why != "" && s.lost.IsZero() {
+		s.lost, s.why = c.now(), why
+		c.sent[r.id] = s
+	}
+	if s.why != "" && c.now().Sub(s.lost) <= noticed { // whatever it is doing, it isn't about these words
+		r.State, r.Note = string(v1.SessionFailed), "Not delivered: "+s.why
+		return
+	}
 	if r.State != string(v1.SessionIdle) {
+		if !s.lost.IsZero() {
+			delete(c.sent, r.id)
+			return
+		}
 		s.busy = c.now()
 		c.sent[r.id] = s
 		return
@@ -155,7 +185,7 @@ func (c *claude) waiting(r *row) {
 	chat, err := c.talk.read(transcript(c.home, r.id))
 	switch now := c.now(); {
 	case !s.lost.IsZero():
-		if now.Sub(s.lost) > 5*time.Second { // long enough for the app to have seen it
+		if now.Sub(s.lost) > noticed {
 			delete(c.sent, r.id)
 			return
 		}
