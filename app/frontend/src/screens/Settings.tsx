@@ -9,6 +9,40 @@ import { ModeBadge, ago, errText } from './common'
 import { CallStrip } from './Composer'
 import { ShalomModelFields } from './Models'
 
+// LinkSetup is the extension for Claude that takes messages for the sessions open there: for this Mac what the
+// controller is for a cluster, only optional.
+function LinkSetup({ link, setLink }: { link: string; setLink: (s: string) => void }) {
+  const [error, setError] = useState('')
+  const [fresh, setFresh] = useState(false) // installed just now
+  const [asking, setAsking] = useState(false) // Claude Code itself doesn't ask before it loads one
+  const set = async (how: () => Promise<string>, isNew: boolean) => {
+    setError('')
+    setAsking(false)
+    try { setLink(await how()); setFresh(isNew) } catch (e) { setError(errText(e)) }
+  }
+  if (asking) return (
+    <div class="stack-2" role="group" aria-label="Install the extension?">
+      <b>Add “Ask Shalom Link” to Claude Code?</b>
+      <span class="small">Claude loads it into every session it starts, in the terminal and in Claude Desktop's Code tab. It passes on the messages you write in Ask Shalom.</span>
+      <span class="small muted">No microphone, nothing sent anywhere, and your conversations aren't read. Any program you run on this Mac could leave a message for it too.</span>
+      <span class="ask-actions">
+        <button class="btn btn-hi" onClick={() => set(Backend.InstallLink, true)}>Install</button>
+        <button class="btn btn-outline" onClick={() => setAsking(false)}>Cancel</button>
+      </span>
+    </div>
+  )
+  return (
+    <div class="stack-2">
+      {link === 'installed'
+        ? <button class="btn btn-outline btn-sm" onClick={() => set(Backend.RemoveLink, false)}>Remove extension</button>
+        : link && <button class="btn btn-hi" onClick={() => setAsking(true)}>{link === 'old' ? 'Update extension…' : 'Install extension…'}</button>}
+      {error ? <span class="err small">{error}</span>
+        : fresh ? <span class="small muted">Quit and reopen Claude for the sessions open now</span>
+        : link === 'missing' && <span class="small muted">Only needed to write to sessions while they are open in Claude</span>}
+    </div>
+  )
+}
+
 type Props = {
   page: 'targets' | 'voice' | 'integrations'
   info: AppInfo
@@ -86,10 +120,6 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
       await load()
     } catch (e) { setError(errText(e)) }
   }
-  const setUpLink = async (how: () => Promise<string>) => {
-    setError('')
-    try { setLink(await how()) } catch (e) { setError(errText(e)) }
-  }
   const remove = async (name: string) => {
     onSettings(await Backend.RemoveTarget(name))
     await load()
@@ -145,8 +175,8 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
                   <th scope="row">{t.ref.name}</th>
                   <td>{platformLabel(t.ref.platform)}</td>
                   <td>Your own Claude sessions</td>
-                  <td class="muted">Not needed</td>
-                  <td>{t.error ? <span class="err small">{t.error}</span> : <span class="ok">● Found</span>}</td>
+                  <td class={link === 'installed' ? 'ok' : 'muted'}>{link === 'installed' ? 'Claude Code extension installed' : link === 'old' ? 'Claude Code extension, out of date' : 'No extension'}</td>
+                  <td>{t.error ? <span class="err small">{t.error}</span> : <LinkSetup link={link} setLink={setLink} />}</td>
                   <td class="muted">—</td>
                   <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Stop showing it. Your sessions stay as they are" onClick={() => remove(t.ref.name)}>×</button></td>
                 </tr>
@@ -181,31 +211,17 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
         )}
       </section>
 
-      <section class="section">
+      {targets && !targets.some((t) => t.ref.platform === 'local') && <section class="section">
         <h2>This Mac</h2>
         <div class="card" style={{ maxWidth: '680px' }}>
           <div class="card-head">
             <b>Your own Claude sessions</b>
-            {targets && (targets.some((t) => t.ref.platform === 'local') ? <span class="ok">Added</span>
-              : <button class="btn btn-primary btn-sm" onClick={addMac}>Add</button>)}
+            <button class="btn btn-primary btn-sm" onClick={addMac}>Add</button>
           </div>
           <div class="card-row"><span class="note">See your recent Claude sessions on this Mac, by folder, and talk to them through Shalom. Ask Shalom reads what is said in one only when you open it or ask about it. Shalom's model does see the names of the sessions and folders.</span></div>
           <div class="card-row"><span class="note">It goes on with the same conversations, also when Claude is closed.</span></div>
         </div>
-        <div class="card" style={{ maxWidth: '680px', marginTop: '12px' }}>
-          <div class="card-head">
-            <b>Ask Shalom Link, for sessions open in Claude</b>
-            <span class="row-between" style={{ gap: '8px' }}>
-              {link === 'installed' && <span class="ok">Installed</span>}
-              {link === 'missing' && <button class="btn btn-primary btn-sm" onClick={() => setUpLink(Backend.InstallLink)}>Install</button>}
-              {link === 'old' && <button class="btn btn-primary btn-sm" onClick={() => setUpLink(Backend.InstallLink)}>Update</button>}
-              {(link === 'installed' || link === 'old') && <button class="btn btn-outline btn-sm" onClick={() => setUpLink(Backend.RemoveLink)}>Remove</button>}
-            </span>
-          </div>
-          <div class="card-row"><span class="note">While a session is open in Claude, only Claude can write to it. This small extension for Claude passes your messages on to it. It has no microphone, sends nothing anywhere, and doesn't read your conversations. Any program you run on this Mac could leave a message for it too.</span></div>
-          <div class="card-row"><span class="note">It goes into every Claude session you start from then on. For those open now, quit Claude and open it again. Sessions that aren't open don't need it.</span></div>
-        </div>
-      </section>
+      </section>}
 
       <section class="section">
         <div class="row-between">

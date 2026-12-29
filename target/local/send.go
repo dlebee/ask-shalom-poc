@@ -129,9 +129,9 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 	box := c.c.box(r)
 	if box == "" {
 		if LinkState(ClaudeDir()) == LinkMissing {
-			return fmt.Errorf("not sent: %s is open in Claude right now. To write to open sessions from here, install Ask Shalom Link in Settings, under This Mac", r.Name)
+			return fmt.Errorf("not sent: %s is open in Claude right now. To write to open sessions from here, install the extension in Settings, next to This Mac", r.Name)
 		}
-		return fmt.Errorf("not sent: %s is open in Claude since before Ask Shalom Link was installed. It takes messages once Claude has started it again: quit Claude and open it", r.Name)
+		return fmt.Errorf("not sent: %s is open in Claude since before the extension was installed. It takes messages once Claude has started it again: quit Claude and open it", r.Name)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
