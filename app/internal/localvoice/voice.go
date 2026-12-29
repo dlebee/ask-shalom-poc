@@ -25,6 +25,7 @@ type Voice struct {
 	w    *whisper
 	me   *person
 	k    *kokoro
+	text func(context.Context, []float32) (string, error) // another speech to text than w
 
 	mu      sync.Mutex
 	opt     shalom.VoiceOptions
@@ -127,11 +128,20 @@ func (v *Voice) Listen(ctx context.Context) (<-chan shalom.Transcript, error) {
 	if v.only() != nil {
 		go v.me.warm()
 	}
-	go func() { _, _ = v.w.start(context.Background()) }() // load the model while the first words are said
+	if v.text == nil {
+		go func() { _, _ = v.w.start(context.Background()) }() // load the model while the first words are said
+	}
 	go v.Warm()
 	out := make(chan shalom.Transcript, 16)
 	go v.listen(frames, out)
 	return out, nil
+}
+
+func (v *Voice) write(ctx context.Context, audio []float32) (string, error) {
+	if v.text != nil {
+		return v.text(ctx, audio)
+	}
+	return v.w.transcribe(ctx, audio)
 }
 
 // partialEvery is how much new speech is worth another look at the sentence so far.
@@ -173,7 +183,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		go func(c chan heard) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			t, err := v.w.transcribe(ctx, snap)
+			t, err := v.write(ctx, snap)
 			c <- heard{t, len(snap), err}
 		}(running)
 	}
@@ -210,7 +220,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 			text = words()
 		} else if sound != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			text, _ = v.w.transcribe(ctx, sound)
+			text, _ = v.write(ctx, sound)
 			cancel()
 		}
 		if text != "" {

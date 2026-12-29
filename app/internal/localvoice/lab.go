@@ -30,3 +30,6 @@ func (w *Whisper) Text(ctx context.Context, audio []float32, hints bool) (string
 }
 
 func (w *Whisper) Close() { w.w.close() }
+
+// HearWith has v write down speech with text instead of its own model. Call it before Listen.
+func (v *Voice) HearWith(text func(context.Context, []float32) (string, error)) { v.text = text }

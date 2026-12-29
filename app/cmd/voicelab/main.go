@@ -61,8 +61,10 @@ func (t *take) score() {
 
 type lab struct {
 	dir     string
+	real    string // the app's folder
 	engines []engine
 	open    func(raw bool) localvoice.Source
+	player  localvoice.Player // nil: the speakers
 
 	mu      sync.Mutex
 	takes   []*take // oldest first
@@ -73,6 +75,8 @@ type lab struct {
 	busy    bool
 	problem string
 	once    sync.Once
+	live    *live
+	brains  brains
 }
 
 func (l *lab) save(t *take) {
@@ -97,7 +101,7 @@ func (l *lab) load() {
 func (l *lab) start(card, truth string, raw, hints bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.now != nil || l.busy {
+	if l.now != nil || l.busy || l.live != nil && l.live.On {
 		return errors.New("still busy with the last one")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -121,11 +125,13 @@ func (l *lab) record(ctx context.Context, t *take) {
 		fail(err)
 		return
 	}
-	l.mu.Lock()
-	l.since = time.Now()
-	l.mu.Unlock()
 	var audio []float32
 	for f := range in {
+		if audio == nil { // only now does it really hear
+			l.mu.Lock()
+			l.since = time.Now()
+			l.mu.Unlock()
+		}
 		audio = append(audio, f...)
 		var sum float64
 		for _, s := range f {
@@ -213,7 +219,7 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if l.now != nil && !l.since.IsZero() {
 			secs = time.Since(l.since).Seconds()
 		}
-		answer(map[string]any{"engines": es, "takes": l.takes, "recording": l.now != nil, "ready": secs > 0, "secs": secs, "level": l.level, "busy": l.busy, "problem": l.problem}, nil)
+		answer(map[string]any{"engines": es, "takes": l.takes, "recording": l.now != nil, "ready": secs > 0, "secs": secs, "level": l.level, "busy": l.busy, "problem": l.problem, "live": l.live.show(), "brains": l.brains.list()}, nil)
 	case "/start":
 		answer("ok", l.start(q.Get("card"), q.Get("truth"), q.Get("raw") == "1", q.Get("hints") == "1"))
 	case "/stop":
@@ -223,6 +229,18 @@ func (l *lab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			l.stop()
 		}
 		answer("ok", nil)
+	case "/live/start":
+		answer("ok", l.startLive(q.Get("stt"), q.Get("ai"), q.Get("speak") == "1"))
+	case "/live/stop":
+		l.mu.Lock()
+		v := l.live
+		l.mu.Unlock()
+		if v != nil {
+			v.end()
+		}
+		answer("ok", nil)
+	case "/live/truth":
+		answer("ok", l.live.truth(q.Get("id"), q.Get("text")))
 	case "/truth", "/claude", "/delete":
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -300,9 +318,11 @@ func main() {
 		appleEngine(filepath.Join(filepath.Dir(self), "apple-hear")),
 	}}
 	if *files != "" {
-		l.open = player(strings.Split(*files, ","))
+		l.open, l.player = player(strings.Split(*files, ",")), localvoice.FilePlayer{Dir: *dir}
 	}
 	l.load()
+	l.real = real
+	l.brains.load(real)
 	go func() { // so the first recording's times are fair too
 		for _, e := range l.engines {
 			e.warm()

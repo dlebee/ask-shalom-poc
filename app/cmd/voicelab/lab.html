@@ -29,9 +29,35 @@ tr.best td { background:var(--hi) }
 textarea { width:100%; font:inherit; background:var(--bg); color:var(--fg); border:1px solid var(--border); border-radius:8px; padding:8px; resize:vertical }
 label { display:block; font-size:13px; color:var(--muted); margin-top:12px } label.check { display:flex; gap:6px; align-items:center; margin:12px 0 0; color:var(--fg) }
 .err { color:var(--err) }
+[hidden] { display:none !important }
+select { display:block; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 8px; max-width:260px } label.pick { margin:0 }
+#phase { font-size:21px; font-weight:600; margin:16px 0 4px } #partial { min-height:1.5em; margin-bottom:12px }
+.turn dl { display:grid; grid-template-columns:130px 1fr; gap:6px 12px; margin:0 } .turn dt { color:var(--muted); font-size:13px; padding-top:2px } .turn dd { margin:0; overflow-wrap:anywhere } .turn .meant { font-weight:600; font-size:17px }
+.turn .row { margin-top:12px }
 </style>
 <main>
   <h1>Voice Lab</h1>
+  <div class="cards" role="group" aria-label="Test"><button id="tab-live" aria-pressed="true">Live conversation</button><button id="tab-read" aria-pressed="false">Reading test</button></div>
+  <div id="live">
+  <p class="muted">Just talk. You see what the speech model heard, what the AI thinks you really said, and its answer.</p>
+  <section class="say">
+    <div class="row">
+      <label class="pick">Speech model <select id="stt"></select></label>
+      <label class="pick">AI <select id="ai"></select></label>
+      <label class="check"><input type="checkbox" id="speak" checked> Say the answers aloud</label>
+    </div>
+    <p id="phase" aria-live="polite"></p>
+    <p class="muted" id="partial"></p>
+    <div class="row">
+      <button class="main" id="talk">Start talking</button>
+      <div class="meter" role="img" aria-label="Loudness"><i id="livelevel"></i></div>
+    </div>
+    <p class="err" id="liveproblem" role="alert"></p>
+  </section>
+  <p id="tally"></p>
+  <div id="turns"></div>
+  </div>
+  <div id="read" hidden>
   <p class="muted">Read a sentence once. All four models get that same recording, and you see which words each one heard.</p>
   <div class="cards" id="cards" role="group" aria-label="What to say"></div>
   <section class="say">
@@ -48,7 +74,8 @@ label { display:block; font-size:13px; color:var(--muted); margin-top:12px } lab
   </section>
   <section id="score"></section>
   <section><h2 id="listhead" hidden>Your recordings</h2><div id="takes"></div></section>
-  <p class="muted small">Recordings are kept on this Mac only, until you delete them here.</p>
+  </div>
+  <p class="muted small">Recordings are kept on this Mac only. In a live conversation, the text of what you say goes to the AI you picked, through your own Claude or Cursor sign-in.</p>
 </main>
 <script>
 // The words in * sound like another word; only the sentence tells which one it is.
@@ -75,7 +102,7 @@ const call = async (path, q = {}) => {
   if (!r.ok) throw new Error(b.error)
   return b
 }
-const act = (path, q) => call(path, q).then(poll, (e) => { $('problem').textContent = e.message })
+const act = (path, q) => call(path, q).then(poll, (e) => { $(path.startsWith('/live') ? 'liveproblem' : 'problem').textContent = e.message; return poll() })
 function choose(c) {
   card = c
   const n = cards.indexOf(c) + 1
@@ -159,17 +186,95 @@ function draw() {
 async function poll() {
   state = await call('/state')
   const { recording, ready, busy, secs, level, problem } = state
-  $('go').textContent = recording ? 'Stop' : 'Start'
+  $('go').textContent = recording ? (ready ? 'Stop' : 'Wait…') : 'Start'
   $('go').className = 'main' + (recording ? ' stop' : '')
-  $('go').disabled = busy || (recording && !ready)
+  $('go').disabled = busy || state.live?.on || (recording && !ready)
   for (const b of $('cards').children) b.textContent = b.card.name + (b.card.id && (state.takes || []).some((t) => t.card === b.card.id) ? ' ✓' : '')
   $('level').style.width = recording ? Math.min(100, Math.max(0, 100 + 1.7 * 20 * Math.log10(level + 1e-6) + 20)) + '%' : 0
-  $('status').textContent = recording ? (ready ? `Listening… ${secs.toFixed(0)} s` : 'Opening the microphone…') : busy ? 'Comparing…' : ''
+  $('status').textContent = recording ? (ready ? `Read it now · ${secs.toFixed(0)} s` : "Getting the microphone ready. Don't talk yet…") : busy ? 'Comparing…' : ''
   if (problem || recording || busy) $('problem').textContent = problem || ''
+  live()
   const key = JSON.stringify([state.takes, busy])
   if (key !== drawn && document.activeElement?.tagName !== 'TEXTAREA') { drawn = key; draw() }
 }
-const loop = () => poll().catch(() => {}).finally(() => setTimeout(loop, state?.recording || state?.busy ? 120 : 600))
+const show = (live) => { $('live').hidden = !live; $('read').hidden = live; $('tab-live').setAttribute('aria-pressed', live); $('tab-read').setAttribute('aria-pressed', !live) }
+$('tab-live').onclick = () => show(true); $('tab-read').onclick = () => show(false)
+const phases = { opening: "Getting the microphone ready. Don't talk yet…", listening: 'Talk now', hearing: 'Listening…', thinking: 'Working out what you said…', speaking: 'Answering. Talk to interrupt.', ended: 'Ended' }
+let liveKey = '', fixing = {}
+$('talk').onclick = () => {
+  if (state?.live?.on) return act('/live/stop')
+  $('talk').disabled = true
+  act('/live/start', { stt: $('stt').value, ai: $('ai').value, speak: $('speak').checked ? 1 : 0 }).catch(() => {})
+}
+function fill(sel, list, first) {
+  if (sel.options.length === list.length || !list.length) return
+  const was = sel.value
+  sel.replaceChildren(...list.map(([v, n]) => el('option', { value: v, textContent: n })))
+  sel.value = list.some(([v]) => v === was) ? was : first
+  if (!sel.value) sel.selectedIndex = 0
+}
+function edits(t) { // neighbouring changes as one: heard → meant
+  const out = []
+  let open = false
+  for (const s of t.steps || []) {
+    if (s.said === s.heard) { open = false; continue }
+    if (!open) out.push([[], []])
+    open = true
+    if (s.said) out.at(-1)[0].push(s.said)
+    if (s.heard) out.at(-1)[1].push(s.heard)
+  }
+  return out.flatMap(([a, b], i) => [i ? ', ' : '', el('span', { className: 'bad', textContent: a.join(' ') || 'nothing' }), ' → ', el('span', { className: 'good', textContent: b.join(' ') || 'left out' })])
+}
+const changed = (t) => (t.steps || []).some((s) => s.said !== s.heard)
+function drawLive(v) {
+  const turns = v?.turns || [], judged = turns.filter((t) => t.truth)
+  const sum = (k) => judged.reduce((n, t) => n + t[k], 0)
+  $('tally').textContent = judged.length ? `${judged.length} checked: the speech model got ${sum('wrongHeard')} of ${sum('words')} words wrong. After the AI, ${sum('wrongMeant')}.` : ''
+  $('turns').replaceChildren(...[...turns].reverse().map((t) => {
+    const set = (text) => () => { delete fixing[t.id]; liveKey = ''; document.activeElement?.blur(); act('/live/truth', { id: t.id, text }) }
+    const dl = el('dl', {}, el('dt', { textContent: 'Voice heard' }), el('dd', {}, t.heard))
+    if (t.done) {
+      dl.append(el('dt', { textContent: 'I think you said' }), el('dd', { className: 'meant' }, ...(changed(t) ? [t.meant] : ['The same'])))
+      if (changed(t)) dl.append(el('dt', { textContent: 'What it changed' }), el('dd', {}, ...edits(t)))
+      if (!t.sure && !t.error) dl.append(el('dt', {}, ''), el('dd', { className: 'small', style: 'color:var(--warn)', textContent: 'Not sure about this one' }))
+      if (t.answer) dl.append(el('dt', { textContent: 'Answer' }), el('dd', { textContent: t.answer }))
+      if (t.error) dl.append(el('dt', { textContent: 'Problem' }), el('dd', { className: 'err', textContent: t.error }))
+    }
+    const d = el('article', { className: 'take turn' }, dl)
+    if (t.done) {
+      const row = el('div', { className: 'row' })
+      if (t.truth && fixing[t.id] === undefined) row.append(el('span', { className: 'small muted', textContent: t.wrongMeant ? `You really said: ${t.truth}` : 'You said this is right.' }), el('button', { textContent: 'Change', onclick: set('') }))
+      else {
+        row.append(el('button', { textContent: changed(t) ? 'Yes, I said that' : 'Right', onclick: set(t.meant) }))
+        if (changed(t)) row.append(el('button', { textContent: 'No, the voice heard me right', onclick: set(t.heard) }))
+        row.append(el('button', { textContent: changed(t) ? 'Neither…' : 'Wrong…', onclick: () => { fixing[t.id] = t.meant; drawLive(state.live); $('fix' + t.id)?.focus() } }), el('span', { className: 'small muted', textContent: `${(t.ms / 1000).toFixed(1)} s` }))
+      }
+      d.append(row)
+      if (fixing[t.id] !== undefined) {
+        const a = el('textarea', { id: 'fix' + t.id, rows: 2, value: fixing[t.id] })
+        a.oninput = () => { fixing[t.id] = a.value }
+        d.append(el('label', {}, 'What I really said', a), el('div', { className: 'row' }, el('button', { textContent: 'Save', onclick: () => set(fixing[t.id])() })))
+      }
+    }
+    return d
+  }))
+}
+function live() {
+  const v = state.live, on = v?.on
+  fill($('stt'), state.engines.map((e) => [e.id, e.name]), 'parakeet')
+  fill($('ai'), (state.brains.all || []).map((m) => [m.id, m.name || m.id]), state.brains.first)
+  for (const x of ['stt', 'ai', 'speak']) $(x).disabled = on
+  $('talk').textContent = on ? 'End' : 'Start talking'
+  $('talk').className = 'main' + (on ? ' stop' : '')
+  $('talk').disabled = !on && (state.recording || state.busy || !$('ai').value)
+  $('phase').textContent = v ? phases[v.phase] || '' : ''
+  $('partial').textContent = v?.partial || ''
+  $('livelevel').style.width = on ? Math.min(100, Math.max(0, 120 + 34 * Math.log10(v.level + 1e-6))) + '%' : 0
+  if (v?.problem) $('liveproblem').textContent = v.problem; else if (on) $('liveproblem').textContent = ''
+  const key = JSON.stringify([v?.id, v?.turns])
+  if (key !== liveKey && document.activeElement?.tagName !== 'TEXTAREA') { liveKey = key; drawLive(v) }
+}
+const loop = () => poll().catch(() => {}).finally(() => setTimeout(loop, state?.recording || state?.busy || state?.live?.on ? 120 : 600))
 loop()
 </script>
 </html>

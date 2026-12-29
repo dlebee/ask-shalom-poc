@@ -18,7 +18,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
 )
 
-// An engine writes down one whole recording: nothing is cut and nobody is filtered. With hints it is told the
+// An engine writes down one whole recording, the file at path or audio: nothing is cut and nobody is filtered. With hints it is told the
 // app's special words first, where it can be.
 type engine struct {
 	ID, Name, Note string
@@ -107,7 +107,21 @@ func appleEngine(bin string) engine {
 		}
 		return r.Text, nil
 	}
-	return engine{"apple", "Apple", "Built into macOS 26. Runs on this Mac.", func(p string, _ []float32, hints bool) (string, error) { return ask(p, hints) }, func() {
+	return engine{"apple", "Apple", "Built into macOS 26. Runs on this Mac.", func(p string, a []float32, hints bool) (string, error) {
+		if p == "" { // it reads files only
+			f, err := os.CreateTemp("", "voicelab-*.wav")
+			if err != nil {
+				return "", err
+			}
+			p = f.Name()
+			defer os.Remove(p)
+			_, err = f.Write(localvoice.WAV(a))
+			if err = errors.Join(err, f.Close()); err != nil {
+				return "", err
+			}
+		}
+		return ask(p, hints)
+	}, func() {
 		f := filepath.Join(os.TempDir(), "voicelab-quiet.wav")
 		if os.WriteFile(f, localvoice.WAV(make([]float32, localvoice.Rate)), 0o600) == nil {
 			_, _ = ask(f, false)
