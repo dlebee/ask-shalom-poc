@@ -1,7 +1,8 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
-import { Brand, Logo, SlidersIcon } from '../icons'
+import { Brand, FolderIcon, Logo, SlidersIcon } from '../icons'
+import { HOME, byWorkspace, canStart, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
@@ -41,6 +42,7 @@ export function MainScreen({ info, agents, onSettings, onChanged, onNewAgent }: 
     return () => offs.forEach((f) => f())
   }, [])
 
+  const [startIn, setStartIn] = useState<{ workspace: string } | null>(null) // asked for in the menu, for the overview's form
   const side = useSize('menu', 184, 120, 420) // px
   const half = useSize('shalom', 50, 25, 75) // Shalom's share of the rest, in %
 
@@ -56,14 +58,15 @@ export function MainScreen({ info, agents, onSettings, onChanged, onNewAgent }: 
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar agents={agents} selected={selected} onSelect={setSelected} onNewAgent={onNewAgent} />
+        <Sidebar agents={agents} selected={selected} onNewAgent={onNewAgent}
+          onSelect={(p) => { setStartIn(null); setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={16} at={(x, row) => x - row.left} />
         {open ? (
-          <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} info={info} agent={open} onOpen={setSelected} />
+          <AgentScreen key={`${open.target}/${open.namespace}/${open.name}`} info={info} agent={open} startIn={startIn} onOpen={setSelected} />
         ) : selected && !selected.session ? (
           <section class="middle"><p class="note">{selected.agent} isn't there any more.</p></section>
         ) : selected ? (
-          <Direct info={info} agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
+          <Direct info={info} workspace={workspaceOf(agents, selected)} agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
         ) : (
           <>
             <ShalomChat info={info} onChanged={onChanged} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
@@ -76,8 +79,9 @@ export function MainScreen({ info, agents, onSettings, onChanged, onNewAgent }: 
   )
 }
 
-function Sidebar({ agents, selected, onSelect, onNewAgent }: {
-  agents: AgentView[]; selected: PaneRef | null; onSelect: (p: PaneRef | null) => void; onNewAgent: () => void
+function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
+  agents: AgentView[]; selected: PaneRef | null; onSelect: (p: PaneRef | null) => void
+  onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void
 }) {
   const targets = new Set(agents.map((a) => a.target))
   return (
@@ -102,17 +106,27 @@ function Sidebar({ agents, selected, onSelect, onNewAgent }: {
               <span>{a.programLabel}{targets.size > 1 ? ` · ${a.target}` : ''}{a.phase !== 'Ready' ? ` · ${a.phase === 'Pending' ? 'starting…' : a.phase.toLowerCase()}` : ''}</span>
             </span>
           </button>
-          <div class="sessions">
-            {(a.sessions ?? []).map((s) => {
-              const p = { target: a.target, namespace: a.namespace, agent: a.name, session: s.name }
-              return (
-                <button key={s.name} class={`session-btn${s.state === 'needs-you' ? ' needs' : ''}`} aria-current={same(selected, p)} onClick={() => onSelect(p)} title={s.title}>
-                  <span class={`dot dot-${s.state}`} title={stateLabel[s.state] ?? s.state} /><span class="session-name">{s.name}</span>
-                  <span class="sr-only">{stateLabel[s.state] ?? s.state}</span>
-                </button>
-              )
-            })}
-          </div>
+          {byWorkspace(a).map((g, _, all) => (
+            <div key={g.name} class={`sessions${all.length > 1 ? ' in-workspace' : ''}`} role="group" aria-label={all.length > 1 ? `${a.name}, ${g.name}` : a.name}>
+              {all.length > 1 && (g.name !== HOME || g.sessions.length > 0) && (
+                <div class="workspace-row" title={g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`}>
+                  <FolderIcon /><span class="session-name">{g.name}</span>
+                  {g.state ? <span class={g.state === 'failed' ? 'err' : 'muted'}>{g.state === 'failed' ? 'failed' : 'cloning…'}</span>
+                    : canStart(a) && <button class="icon-btn" aria-label={`New session in ${g.name}`} title={`New session in ${g.name}`}
+                        onClick={() => onStartIn({ target: a.target, namespace: a.namespace, agent: a.name, session: '' }, g.name)}>+</button>}
+                </div>
+              )}
+              {g.sessions.map((s) => {
+                const p = { target: a.target, namespace: a.namespace, agent: a.name, session: s.name }
+                return (
+                  <button key={s.name} class={`session-btn${s.state === 'needs-you' ? ' needs' : ''}`} aria-current={same(selected, p)} onClick={() => onSelect(p)} title={s.title}>
+                    <span class={`dot dot-${s.state}`} title={stateLabel[s.state] ?? s.state} /><span class="session-name">{s.name}</span>
+                    <span class="sr-only">{stateLabel[s.state] ?? s.state}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ))}
         </div>
       ))}
     </nav>
@@ -306,17 +320,17 @@ function Live({ agents, focus, file, onFile, onOpen }: {
       )}
       {many && all.length > 1 && !file ? (
         <div class="many">
-          {shown.map((x) => <LiveSession key={refKey(x.p)} small pane={x.p} file="" onFile={(path) => onFile(path ? { ...x.p, path } : null)} onOpen={() => onOpen(x.p)} />)}
+          {shown.map((x) => <LiveSession key={refKey(x.p)} small pane={x.p} workspace={workspaceOf(agents, x.p)} file="" onFile={(path) => onFile(path ? { ...x.p, path } : null)} onOpen={() => onOpen(x.p)} />)}
           {!shown.length && <span class="muted">Pick the sessions to see above.</span>}
         </div>
-      ) : now ? <LiveSession key={refKey(now.p)} pane={file ? { target: file.target, namespace: file.namespace, agent: file.agent, session: file.session } : now.p} file={file ? file.path : ''} onFile={(path) => onFile(path ? { ...now.p, path } : null)} onOpen={() => onOpen(now.p)} />
+      ) : now ? <LiveSession key={refKey(now.p)} workspace={workspaceOf(agents, file ?? now.p)} pane={file ? { target: file.target, namespace: file.namespace, agent: file.agent, session: file.session } : now.p} file={file ? file.path : ''} onFile={(path) => onFile(path ? { ...now.p, path } : null)} onOpen={() => onOpen(now.p)} />
         : <div class="pane pane-empty"><span class="muted">No agent is working yet. Ask Shalom to start something, and you'll see it here.</span></div>}
     </aside>
   )
 }
 
 // The conversation, or the terminal for a session that keeps none.
-function LiveSession({ pane, file, small, onFile, onOpen }: { pane: PaneRef; file: string; small?: boolean; onFile: (path: string) => void; onOpen: () => void }) {
+function LiveSession({ pane, workspace, file, small, onFile, onOpen }: { pane: PaneRef; workspace: string; file: string; small?: boolean; onFile: (path: string) => void; onOpen: () => void }) {
   const talk = useConversation(pane)
   const [list, setList] = useState(false)
   const [choice, setChoice] = useState<'chat' | 'page' | null>(null)
@@ -331,7 +345,7 @@ function LiveSession({ pane, file, small, onFile, onOpen }: { pane: PaneRef; fil
   return (
     <div class={`pane${small ? ' small-pane' : ''}`}>
       {!file && <div class="pane-head">
-        <h2>{pane.agent} · {pane.session}</h2>
+        <h2>{pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session}</h2>
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
         {talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
@@ -361,7 +375,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
   return <Term out={usePane(pane, 60)} empty="Connecting…" />
 }
 
-function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; agent?: AgentView; onAgent: () => void }) {
+function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
@@ -392,7 +406,7 @@ function Direct({ info, pane, agent, onAgent }: { info: AppInfo; pane: PaneRef; 
       <div class="agent-head">
         <div class="middle-head">
           <button class="back-btn" title={`All of ${pane.agent}'s sessions`} aria-label={`All of ${pane.agent}'s sessions`} onClick={onAgent}>←</button>
-          <h1 title="Straight to this session, without Shalom">{pane.agent} · {pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
+          <h1 title="Straight to this session, without Shalom">{pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
         </div>
         <div class="head-tools">
         {talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}

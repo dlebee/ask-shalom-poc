@@ -11,7 +11,7 @@ export type {
 export type { State as VaultState } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/vault'
 export type { Size } from '../bindings/github.com/dlebee/ask-shalom-poc/api/v1'
 export type { File } from '../bindings/github.com/dlebee/ask-shalom-poc/files'
-export type { Message, Model, ModelPick } from '../bindings/github.com/dlebee/ask-shalom-poc/session'
+export type { Message, Model, ModelPick, Workspace } from '../bindings/github.com/dlebee/ask-shalom-poc/session'
 export type { Health, Host, Ref } from '../bindings/github.com/dlebee/ask-shalom-poc/target'
 
 export function on<T>(name: string, cb: (data: T) => void): () => void {

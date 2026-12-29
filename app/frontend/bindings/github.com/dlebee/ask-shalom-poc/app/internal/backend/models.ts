@@ -46,6 +46,11 @@ export interface AgentView {
     "size": v1$0.Size;
     "sessions": SessionView[] | null;
     "error"?: string;
+
+    /**
+     * Workspaces are the folders its sessions work in, session.DefaultWorkspace first.
+     */
+    "workspaces"?: session$0.Workspace[] | null;
 }
 
 export interface AppInfo {
@@ -271,6 +276,11 @@ export interface SessionCard {
     "context"?: session$0.Context | null;
     "model"?: string;
     "name": string;
+
+    /**
+     * Workspace is the folder it works in, by its name there.
+     */
+    "workspace"?: string;
     "state": string;
     "title"?: string;
     "ask"?: string;
@@ -302,6 +312,11 @@ export interface SessionView {
     "context"?: session$0.Context | null;
     "model"?: string;
     "name": string;
+
+    /**
+     * Workspace is the folder it works in, by its name there.
+     */
+    "workspace"?: string;
     "state": string;
     "title"?: string;
     "ask"?: string;

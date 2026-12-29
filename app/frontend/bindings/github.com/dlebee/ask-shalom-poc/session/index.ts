@@ -7,5 +7,7 @@ export type {
     Model,
     ModelPick,
     Page,
-    Window
+    Window,
+    Workspace,
+    WorkspaceRequest
 } from "./models.js";
