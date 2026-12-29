@@ -527,6 +527,16 @@ func (s *sessions) Chat(_ context.Context, name string) (session.Chat, error) {
 	return session.Chat{Available: true, Messages: basefake.Number(append(append([]session.Message{}, fs.said...), basefake.Conversation(fs.lines)...))}, nil
 }
 
+func (s *sessions) Handled(_ context.Context, name string) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err == nil {
+		fs.Waiting = ""
+	}
+	return err
+}
+
 func (s *sessions) Answer(_ context.Context, name string, approve bool) error {
 	s.w.mu.Lock()
 	defer s.w.mu.Unlock()

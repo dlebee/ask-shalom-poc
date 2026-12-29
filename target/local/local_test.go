@@ -30,7 +30,7 @@ func machine(t *testing.T) (*client, *[]listed, string) {
 	list := &[]listed{}
 	c := newClaude()
 	c.home, c.temp = home, []string{"/tmp"}
-	c.desktop = filepath.Join(home, "desktop") // never the owner's
+	c.desktop, c.done = filepath.Join(home, "desktop"), filepath.Join(home, "handled.json") // never the owner's
 	c.run = func(context.Context) ([]byte, error) { return json.Marshal(*list) }
 	clock := time.Now()
 	c.now = func() time.Time { clock = clock.Add(2 * fresh); return clock } // never the list from before

@@ -97,6 +97,13 @@ export function ForgetVoice(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2447452905);
 }
 
+/**
+ * Handled takes a session off those that wait for the user: what it needed was done somewhere else.
+ */
+export function Handled(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(2179016394, p);
+}
+
 export function Hosts(name: string): $CancellablePromise<target$0.Host[] | null> {
     return $Call.ByID(1418050527, name);
 }

@@ -97,6 +97,9 @@ func (t *talk) read(path string) (session.Chat, error) {
 // reminder is what Claude Code adds to the owner's words.
 var reminder = regexp.MustCompile(`(?s)<system-reminder[^>]*>.*?</system-reminder[^>]*>\s*`)
 
+// spoken is what Claude Desktop puts before words from a voice call.
+var spoken = regexp.MustCompile(`^Spoken on a voice call[^:\n]*:\s*`)
+
 // passedOn is a text given through the mod, in the words Claude Code puts around it: those for what a plugin
 // submits, or those for a message from another session, the one that passed it on.
 var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*|(?:Another Claude session sent a message:\s*)?<cross-session-message[^>]*>\s*)?` + `(?:` + regexp.QuoteMeta(heard) + `|` + regexp.QuoteMeta(written) + `)` +
@@ -164,6 +167,7 @@ func entry(line []byte) []session.Message {
 			m.Role, m.Text = role, p.Text
 			if role == session.RoleYou {
 				m.Text = strings.TrimSpace(reminder.ReplaceAllString(p.Text, ""))
+				m.Text = spoken.ReplaceAllString(m.Text, "")
 				if w := passedOn.FindStringSubmatch(m.Text); w != nil {
 					m.Text = strings.TrimSpace(w[1])
 				}

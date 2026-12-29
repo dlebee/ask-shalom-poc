@@ -11,7 +11,10 @@ const onlyMac = "Voice works only on a Mac for now."
 
 func micProblem() string { return onlyMac }
 
-type mic struct{ raw bool }
+type mic struct {
+	raw  bool
+	lock string
+}
 
 func (mic) Open(context.Context) (<-chan []float32, error) { return nil, errors.New(onlyMac) }
 

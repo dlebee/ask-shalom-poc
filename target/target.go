@@ -96,6 +96,12 @@ type SessionClient interface {
 	Close() error
 }
 
+// Handler is a SessionClient whose sessions can stop with something for the user to do (session.Session.Waiting).
+// Handled says it was done, outside the session: it no longer waits until it stops with something new.
+type Handler interface {
+	Handled(ctx context.Context, name string) error
+}
+
 // Opener builds a Target from a Ref; each platform registers one.
 type Opener func(ctx context.Context, ref Ref) (Target, error)
 

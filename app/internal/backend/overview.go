@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -110,6 +111,20 @@ func tail(lines []string, n int) []string {
 		}
 	}
 	return out[max(0, len(out)-n):]
+}
+
+// Handled takes a session off those that wait for the user: what it needed was done somewhere else.
+func (b *Backend) Handled(p PaneRef) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	h, ok := sc.(target.Handler)
+	if !ok {
+		return errors.New("sessions there can't be marked as done")
+	}
+	return h.Handled(context.Background(), p.Session)
 }
 
 // AnswerSession approves or declines what a session asks, from the agent overview. An open card for

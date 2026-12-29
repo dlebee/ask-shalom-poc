@@ -441,6 +441,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
 }
 
 function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
+  const [done, setDone] = useState('') // marked here, not in the list yet
   const waits = agent?.sessions?.find((s) => s.name === pane.session)?.waiting
   const own = !!agent && isComputer(agent) // its chat and files: the rest is in the program on that computer
   const [text, setText] = useState('')
@@ -486,7 +487,11 @@ function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane
         </div>
       </div>
       {agent && <SignInCard agent={agent} />}
-      {waits && sent.length === 0 && <p class="waits-line"><span class="dot dot-needs-you" />{waits}</p>}
+      {waits && waits !== done && sent.length === 0 && <div class="waits-line">
+        <span class="dot dot-needs-you" />
+        <span>It stopped here, waiting for you: <q>{waits}</q></span>
+        <button class="btn btn-outline btn-sm" title="Take it off the list. The session isn't told" onClick={() => { setDone(waits); Backend.Handled(pane).catch((e) => { setDone(''); setError(errText(e)) }) }}>Done</button>
+      </div>}
       <Files.Provider value={{ files: talk?.files ?? [], open: setFile }}>
       {view === 'term' ? <DirectTerm pane={pane} />
         : file ? <FileViewer key={file} pane={pane} path={file} onClose={() => setFile('')} />

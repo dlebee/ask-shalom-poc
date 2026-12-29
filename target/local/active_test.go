@@ -53,3 +53,47 @@ func TestActive(t *testing.T) {
 		}
 	}
 }
+
+func TestHandled(t *testing.T) {
+	c, list, home := machine(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", home)
+	for _, d := range []string{"projects/p", "desktop/o/u", "app"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop := func(message string) {
+		t.Helper()
+		for f, b := range map[string]string{
+			"projects/p/one-1.jsonl":     `{"type":"assistant","uuid":"` + message + `","timestamp":"2026-12-20T10:00:00Z"}` + "\n",
+			"desktop/o/u/local_one.json": `{"sessionId":"local_one","cliSessionId":"one-1","title":"One","cwd":"` + home + `/app","postTurnSummary":{"status_category":"blocked","needs_action":"Press Send","summarizes_uuid":"` + message + `"}}`,
+		} {
+			if err := os.WriteFile(filepath.Join(home, f), []byte(b), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	waits := func(want string) {
+		t.Helper()
+		ss, err := c.List(t.Context())
+		if err != nil || len(ss) != 1 || ss[0].Waiting != want {
+			t.Fatalf("%+v %v, want waiting %q", ss, err, want)
+		}
+	}
+	*list = []listed{{home + "/app", "One", "one-1", 1000, "idle", 0}}
+	stop("first")
+	waits("Press Send")
+	if err := c.Handled(t.Context(), "One"); err != nil {
+		t.Fatal(err)
+	}
+	waits("")
+	stop("second-one") // it stopped with something new
+	waits("Press Send")
+}
+
+func TestSpoken(t *testing.T) {
+	m := entry([]byte(`{"type":"user","uuid":"a","message":{"content":"<system-reminder>\nx\n</system-reminder>\n\nSpoken on a voice call, by a caller who may not know of the latest messages above: I will send it: now."}}`))
+	if len(m) != 1 || m[0].Text != "I will send it: now." {
+		t.Fatalf("%+v", m)
+	}
+}

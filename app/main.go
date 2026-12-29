@@ -81,7 +81,11 @@ func localVoice() *localvoice.Voice {
 	if f := filepath.SplitList(os.Getenv("ASKSHALOM_VOICE_FILES")); len(f) > 0 {
 		return localvoice.New(dir, localvoice.FileSource{Paths: f}, localvoice.FilePlayer{Dir: filepath.Dir(f[0])})
 	}
-	return localvoice.New(dir, nil, nil)
+	var mic localvoice.Source
+	if home, err := os.UserHomeDir(); err == nil {
+		mic = localvoice.MicAlone(filepath.Join(home, ".shalom", "voice", "lock"))
+	}
+	return localvoice.New(dir, mic, nil)
 }
 
 func settingsPath(mode string) string {

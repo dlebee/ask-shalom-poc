@@ -2,6 +2,7 @@ package local
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -40,6 +41,7 @@ func (c *claude) active(rows []row, recs map[string]record) {
 			c.paths[strings.TrimSuffix(filepath.Base(p), ".jsonl")] = p
 		}
 	}
+	done := c.handled()
 	for i := range rows {
 		r := &rows[i]
 		if ms := recs[r.id].ActiveAt; ms > 0 {
@@ -50,7 +52,7 @@ func (c *claude) active(rows []row, recs map[string]record) {
 			r.Active = said.at
 		}
 		// Claude Desktop notes when a turn ended with something for the user to do. It holds until anything is said.
-		if last := recs[r.id].Last; last.Category == "blocked" && last.Message != "" && last.Message == said.id &&
+		if last := recs[r.id].Last; last.Category == "blocked" && last.Message != "" && last.Message == said.id && done[r.id] != said.id &&
 			(r.State == string(v1.SessionIdle) || r.State == session.Asleep) {
 			r.Waiting = strings.Join(strings.Fields(last.Needs), " ")
 			if r.Waiting == "" {
@@ -61,6 +63,48 @@ func (c *claude) active(rows []row, recs map[string]record) {
 			r.Active = r.Started
 		}
 	}
+}
+
+// handled are the messages, by session, after which the owner said that what they ask for is done.
+func (c *claude) handled() map[string]string {
+	out := map[string]string{}
+	if b, err := os.ReadFile(c.done); err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
+
+// Handled notes that what a session waits for is done. The session itself isn't told.
+func (c *client) Handled(ctx context.Context, name string) error {
+	r, err := c.c.find(ctx, name)
+	if err != nil {
+		return err
+	}
+	c.c.mu.Lock()
+	defer c.c.mu.Unlock()
+	id := c.c.said(c.c.paths[r.id]).id
+	if r.Waiting == "" || id == "" {
+		return nil
+	}
+	all := c.c.handled()
+	for s := range all {
+		if c.c.paths[s] == "" { // its conversation is gone
+			delete(all, s)
+		}
+	}
+	all[r.id] = id
+	b, err := json.Marshal(all)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(c.c.done), 0o700)
+	}
+	if err == nil {
+		err = os.WriteFile(c.c.done+".part", b, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(c.c.done+".part", c.c.done)
+	}
+	c.c.at = time.Time{} // list anew
+	return err
 }
 
 func (c *claude) said(path string) lastSaid {
