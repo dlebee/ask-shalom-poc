@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/files"
+	"github.com/dlebee/ask-shalom-poc/pictures"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
@@ -866,11 +868,41 @@ func (s *Set) sendToSession(ctx context.Context, args map[string]any) (string, e
 		if why := waitsForLogin(ctx, e, c, str(args, "session")); why != "" {
 			return "Not sent. " + why, nil
 		}
+		text, err := s.carry(ctx, e, c, text)
+		if err != nil {
+			return "", err
+		}
 		if err := c.Send(ctx, str(args, "session"), text); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("Sent to %s/%s.", agentName(e), str(args, "session")), nil
 	})
+}
+
+// carry copies the pictures sent to Shalom that text names to where the agent runs, and has text name them there.
+func (s *Set) carry(ctx context.Context, e entry, c target.SessionClient, text string) (string, error) {
+	paths := pictures.In(text)
+	if _, here := c.(target.Here); here || len(paths) == 0 {
+		return text, nil
+	}
+	t, err := s.target(ctx, e.Target)
+	if err != nil {
+		return "", err
+	}
+	for i, p := range paths {
+		data, _, err := pictures.Open(p)
+		if err != nil {
+			continue // there already, or gone
+		}
+		w, ok := t.(target.Writer)
+		if !ok {
+			return "", errors.New("pictures can't be sent to that agent")
+		}
+		if paths[i], err = w.WritePicture(ctx, target.AgentRef{Namespace: e.Agent.Metadata.Namespace, Name: e.Agent.Metadata.Name}, filepath.Base(p), data); err != nil {
+			return "", err
+		}
+	}
+	return pictures.Only(text, paths), nil
 }
 
 func (s *Set) startSession(ctx context.Context, args map[string]any) (string, error) {
@@ -901,7 +933,11 @@ func (s *Set) startSession(ctx context.Context, args map[string]any) (string, er
 			}
 			in = found
 		}
-		x, err := c.Start(ctx, session.StartRequest{Name: str(args, "session"), Prompt: str(args, "prompt"), Workspace: in})
+		prompt, err := s.carry(ctx, e, c, str(args, "prompt"))
+		if err != nil {
+			return "", err
+		}
+		x, err := c.Start(ctx, session.StartRequest{Name: str(args, "session"), Prompt: prompt, Workspace: in})
 		if err != nil {
 			return "", err
 		}

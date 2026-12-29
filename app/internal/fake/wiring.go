@@ -11,6 +11,7 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
 	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
+	"github.com/dlebee/ask-shalom-poc/pictures"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 )
@@ -22,6 +23,8 @@ func Wiring(seed bool) backend.Wiring {
 	if seed {
 		mode = "demo"
 	}
+	own := filepath.Join(os.TempDir(), fmt.Sprintf("ask-shalom-demo-%d", os.Getpid())) // never the real one
+	pictures.Dir = func() string { return filepath.Join(own, "pictures") }
 	return backend.Wiring{
 		Mode:      mode,
 		Open:      w.Open,
@@ -30,7 +33,7 @@ func Wiring(seed bool) backend.Wiring {
 		Memory:    &Memory{},
 		Voice:     &Voice{},
 		Vault:     &keeper{},
-		ClaudeDir: filepath.Join(os.TempDir(), fmt.Sprintf("ask-shalom-demo-%d", os.Getpid())), // never the real one
+		ClaudeDir: own,
 		Ollama:    func(context.Context, string, bool) error { return nil },
 		Programs:  Programs,
 		Suggest: func(context.Context, session.ModelPick, []session.Message) (session.Suggestion, error) {

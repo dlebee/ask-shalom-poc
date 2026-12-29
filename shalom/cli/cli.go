@@ -177,6 +177,15 @@ var (
 
 // Chat asks the CLI. Asking twice is safe: it only writes text, the tools are run by the caller.
 func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.Tool) (shalom.Message, error) {
+	var look []shalom.Picture
+	if m.Kind == Claude {
+		by := shalom.Pictures(msgs)
+		for i := range msgs {
+			look = append(look, by[i]...)
+		}
+	} else {
+		msgs = shalom.Unseen(msgs)
+	}
 	system, prompt := render(msgs, tools)
 	actx, cancel := context.WithTimeout(ctx, giveUp)
 	defer cancel() // stops the slower one
@@ -186,11 +195,11 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 	}
 	got := make(chan answer, 2)
 	ask := func() {
-		a, err := m.once(actx, system, prompt)
+		a, err := m.again(actx, system, prompt, look)
 		got <- answer{a, err}
 	}
 	open := m.spare != nil
-	first := func() (shalom.Message, error) { return m.spare.ask(actx, system, prompt) }
+	first := func() (shalom.Message, error) { return m.spare.ask(actx, system, prompt, look) }
 	if m.live != nil {
 		open, first = true, func() (shalom.Message, error) { return m.live.ask(actx, system, prompt) }
 	}
@@ -198,7 +207,7 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 		go func() {
 			a, err := first()
 			if err != nil && actx.Err() == nil { // asked the ordinary way, it may still answer
-				a, err = m.once(actx, system, prompt)
+				a, err = m.again(actx, system, prompt, look)
 			}
 			got <- answer{a, err}
 		}()
@@ -234,6 +243,14 @@ func (m *Model) why(ctx, actx context.Context, err error) error {
 		return fmt.Errorf("%s didn't answer within %d seconds. Try again, or pick another model for Shalom", m.Name(), int(giveUp.Seconds()))
 	}
 	return err
+}
+
+// again is once, or with pictures a new one that takes them.
+func (m *Model) again(ctx context.Context, system, prompt string, look []shalom.Picture) (shalom.Message, error) {
+	if len(look) > 0 && m.spare != nil {
+		return m.spare.ask(ctx, system, prompt, look)
+	}
+	return m.once(ctx, system, prompt)
 }
 
 func (m *Model) once(ctx context.Context, system, prompt string) (shalom.Message, error) {

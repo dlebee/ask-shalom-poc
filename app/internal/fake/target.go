@@ -369,18 +369,18 @@ func (t *tgt) CreateAgent(_ context.Context, in v1.Agent) (v1.Agent, error) {
 	return a.view(), nil
 }
 
-var pictures sync.Map // by path
+var pasted sync.Map // by path
 
 // WritePicture keeps it until the app is closed.
 func (t *tgt) WritePicture(_ context.Context, _ target.AgentRef, name string, data []byte) (string, error) {
 	at := "/home/agent/.shalom-pictures/" + name
-	pictures.Store(at, data)
+	pasted.Store(at, data)
 	return at, nil
 }
 
 // ReadFile has one report, for every path that ends in .html.
 func (t *tgt) ReadFile(_ context.Context, _ target.AgentRef, path string, _ int) ([]byte, error) {
-	if b, ok := pictures.Load(path); ok {
+	if b, ok := pasted.Load(path); ok {
 		return b.([]byte), nil
 	}
 	if strings.HasSuffix(path, ".md") {

@@ -149,14 +149,22 @@ func (s *spare) close() {
 	}
 }
 
-func (s *spare) ask(ctx context.Context, system, prompt string) (shalom.Message, error) {
+func (s *spare) ask(ctx context.Context, system, prompt string, look []shalom.Picture) (shalom.Message, error) {
 	w, err := s.take(system)
 	if err != nil {
 		return shalom.Message{}, err
 	}
 	defer w.stop()
 	go s.ahead(system)
-	b, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": prompt}})
+	var content any = prompt
+	if len(look) > 0 { // the conversation names them in the same order
+		var parts []any
+		for _, p := range look {
+			parts = append(parts, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": p.Mime, "data": p.Data}})
+		}
+		content = append(parts, map[string]any{"type": "text", "text": prompt})
+	}
+	b, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
 	if err != nil {
 		return shalom.Message{}, err
 	}

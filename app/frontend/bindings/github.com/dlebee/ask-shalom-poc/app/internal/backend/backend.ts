@@ -36,7 +36,7 @@ export function AddComputer(): $CancellablePromise<$models.Settings> {
 }
 
 /**
- * AddPicture saves a picture the user pasted (base64) where the sessions of an agent can open it, and says where
+ * AddPicture, with no target, saves a picture for Shalom itself. Else it saves a picture the user pasted (base64) where the sessions of an agent can open it, and says where
  * that is. The message sent after it names it.
  */
 export function AddPicture(p: $models.PaneRef, data: string): $CancellablePromise<string> {
@@ -385,6 +385,13 @@ export function ShalomContext(): $CancellablePromise<session$0.Context> {
 
 export function ShalomModels(): $CancellablePromise<session$0.Model[] | null> {
     return $Call.ByID(4153655712);
+}
+
+/**
+ * ShalomPicture is one that was sent to Shalom, as a data: URL.
+ */
+export function ShalomPicture(path: string): $CancellablePromise<string> {
+    return $Call.ByID(1008938860, path);
 }
 
 /**

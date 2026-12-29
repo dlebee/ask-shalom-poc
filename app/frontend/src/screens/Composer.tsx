@@ -91,7 +91,6 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
   const [saving, setSaving] = useState(false)
   const add = async (files: File[]) => {
     setError('')
-    if (!to) return setError('Shalom can’t look at pictures yet. Open a session and paste it there.')
     if (noCall) return setError('Open the session to send it a picture.')
     try { for (const f of files) { const p = await readPicture(f); setPics((l) => [...l, p].slice(-6)) } } catch (e) { setError(errText(e)) }
   }
@@ -99,7 +98,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
   const submit = async () => {
     if (dictating || saving || !text.trim() && !pics.length) return
     setError('')
-    if (!pics.length || !to) return onSend(text.trim())
+    if (!pics.length) return onSend(text.trim())
     setSaving(true)
     try {
       const all = await withPictures(to, text.trim(), pics)

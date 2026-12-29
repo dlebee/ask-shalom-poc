@@ -13,6 +13,7 @@ import { SignInCard } from './SignIn'
 import { Avatar, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
 import { CallStrip, Composer, TalkButton, Voice } from './Composer'
+import { said } from './Pictures'
 import { Divider, Tiles, useSize } from './Divider'
 import { LatelySlider, useLately } from './Lately'
 import { FileList, FileViewer, Files, LivePage } from './Files'
@@ -293,7 +294,7 @@ function ShalomChat({ info, onChanged, chat, merge, hasAgents, onNewAgent, onAge
           </div>
         )}
         {chat.map((e) => e.role === 'you' ? (
-          <div class="bubble-me" key={e.id}>{e.text}<Clock at={e.time} /></div>
+          <div class="bubble-me" key={e.id}>{said(null, e.text, (x) => x)}<Clock at={e.time} /></div>
         ) : (
           <div class="shalom-says" key={e.id}>
             {e.ask ? <Ask text={e.text} /> : <span>{e.text}</span>}

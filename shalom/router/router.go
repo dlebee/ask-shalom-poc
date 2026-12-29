@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/pictures"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
@@ -25,6 +26,7 @@ Rules:
 - Which session: the note names the current one, the last you and the user dealt with. "it", "that", "again", or a request that names no agent and no session is about the current session: use it, do not ask. Leave it only when the user names another agent or session, or clearly starts on something another agent does.
 - Named an agent but no session: the current session if it is that agent's; else "main" if the agent has it; else the agent's only session. If you still cannot tell, ask.
 - A workspace is a project folder on an agent. "Start a session in kevaso" names a workspace when an agent has one called that: give it as "workspace", and the agent only if the user named one. Never pick between two agents that have it; ask.
+- A message can have pictures. They are part of the request: work with one goes to an agent like any other work, and the picture goes along by itself. Only when the user asks you yourself what is in it ("what do you see"), or no agent is meant, say it in a sentence or two.
 - Status or "what is X doing": read_panes (agent empty for everyone), or read_output for one session's details.
 - Targets and their hosts (machines, nodes, workers), or which host an agent is on: list_hosts, then answer with the names. Never say you don't know them without looking.
 - A session never ends by itself. "ready" means it has given its last answer and waits for more; "running" means it is working; "failed" means its program broke, and a new message starts it again.
@@ -281,6 +283,12 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 						delete(tc.Arguments, k)
 					}
 				}
+				if k := map[string]string{"send_to_session": "text", "start_session": "prompt"}[tc.Name]; k != "" {
+					was, _ := tc.Arguments[k].(string)
+					if with := along(text, was, msgs[:said-1]); len(with) > 0 {
+						tc.Arguments[k] = pictures.Only(was, with)
+					}
+				}
 				st.Args = tc.Arguments
 				out, err = t.Call(ctx, tc.Arguments)
 			}
@@ -348,6 +356,27 @@ func sized(before []shalom.Message, text string) bool {
 // forgetful is a reply that denies the conversation above it. It is never true, and a model that reads
 // it back says it again.
 var forgetful = regexp.MustCompile(`(?i)(don['’]t|do not|no|can['’]t|cannot) (have |any |actually )*(memory of|remember|track which)|conversation starts fresh`)
+
+var aboutPicture = regexp.MustCompile(`(?i)\b(pictures?|images?|screenshots?|photos?)\b`)
+
+// along are the pictures that go with a message to an agent: those the user sent just now, or, when it speaks
+// of one, the last they sent a moment ago. The model isn't relied on: it leaves them out, or writes a path wrong.
+func along(text, message string, past []shalom.Message) []string {
+	if with := pictures.In(text); len(with) > 0 || len(pictures.In(message)) == 0 && !aboutPicture.MatchString(message) {
+		return with
+	}
+	users := 0
+	for i := len(past) - 1; i >= 0 && users < 3; i-- {
+		if past[i].Role != "user" {
+			continue
+		}
+		users++
+		if with := pictures.In(past[i].Content); len(with) > 0 {
+			return with
+		}
+	}
+	return nil
+}
 
 // promise is a reply that says it will do something, which only a tool call does.
 var promise = regexp.MustCompile(`(?i)\bI(['’]ll| will|['’]m going to| am going to) (now )?(route|send|pass|forward|ask|tell|relay|have|get|let)\b`)

@@ -28,10 +28,10 @@ export async function readPicture(f: File): Promise<Picture> {
 }
 
 // withPictures saves them and gives the message that names them.
-export async function withPictures(to: PaneRef, text: string, all: Picture[]): Promise<string> {
+export async function withPictures(to: PaneRef | null, text: string, all: Picture[]): Promise<string> {
   let out = text
   for (const p of all) {
-    const at = await Backend.AddPicture(to, p.url.slice(p.url.indexOf(',') + 1))
+    const at = await Backend.AddPicture(to ?? { target: '', namespace: '', agent: '', session: '' }, p.url.slice(p.url.indexOf(',') + 1))
     seen.set(at, p.url)
     out += `${out ? ' ' : ''}[picture, open it to see it: ${at}]`
   }
@@ -40,13 +40,14 @@ export async function withPictures(to: PaneRef, text: string, all: Picture[]): P
 
 const seen = new Map<string, string>() // by path
 
-function Shown({ pane, path }: { pane: PaneRef; path: string }) {
+function Shown({ pane, path }: { pane: PaneRef | null; path: string }) {
   const [url, setUrl] = useState(seen.get(path) ?? '')
   const [gone, setGone] = useState(false)
   useEffect(() => {
     if (url) return
     let on = true
-    Backend.OpenFile(pane, path).then((v) => { if (v.data) seen.set(path, v.data); if (on) { setUrl(v.data ?? ''); setGone(!v.data) } }, () => { if (on) setGone(true) })
+    const data = pane ? Backend.OpenFile(pane, path).then((v) => v.data ?? '') : Backend.ShalomPicture(path)
+    data.then((d) => { if (d) seen.set(path, d); if (on) { setUrl(d); setGone(!d) } }, () => { if (on) setGone(true) })
     return () => { on = false }
   }, [path])
   const [big, setBig] = useState(false)
@@ -55,7 +56,7 @@ function Shown({ pane, path }: { pane: PaneRef; path: string }) {
 }
 
 // said is a message of yours with its pictures.
-export function said(pane: PaneRef, text: string, words: (t: string) => ComponentChildren): ComponentChildren {
+export function said(pane: PaneRef | null, text: string, words: (t: string) => ComponentChildren): ComponentChildren {
   const paths = [...text.matchAll(markRE)].map((m) => m[1])
   if (!paths.length) return words(text)
   return <>{words(text.replace(markRE, '').trim())}<span class="said-pictures">{paths.map((p) => <Shown key={p} pane={pane} path={p} />)}</span></>

@@ -121,6 +121,7 @@ func (m *Model) context() int {
 type msg struct {
 	Role      string     `json:"role"`
 	Content   string     `json:"content"`
+	Images    [][]byte   `json:"images,omitempty"`
 	ToolCalls []toolCall `json:"tool_calls,omitempty"`
 	ToolName  string     `json:"tool_name,omitempty"`
 }
@@ -163,8 +164,18 @@ func (m *Model) chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 		req.Options["num_predict"] = most
 	}
 	names := map[string]string{} // tool call id -> tool name
-	for _, x := range msgs {
+	look := shalom.Pictures(msgs)
+	if len(look) > 0 && !m.sees(ctx) {
+		msgs, look = shalom.Unseen(msgs), nil
+	}
+	if len(look) > 0 && most == 0 { // with one, it was seen to go on describing it for minutes
+		req.Options["num_predict"] = 600
+	}
+	for i, x := range msgs {
 		o := msg{Role: x.Role, Content: x.Content}
+		for _, p := range look[i] {
+			o.Images = append(o.Images, smaller(p.Data))
+		}
 		for _, tc := range x.ToolCalls {
 			var c toolCall
 			c.ID, c.Function.Name, c.Function.Arguments = tc.ID, tc.Name, tc.Arguments
@@ -217,6 +228,12 @@ func (m *Model) chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 		res.ToolCalls = append(res.ToolCalls, shalom.ToolCall{ID: id, Name: c.Function.Name, Arguments: c.Function.Arguments})
 	}
 	return res, nil
+}
+
+// sees: the model can look at pictures.
+func (m *Model) sees(ctx context.Context) bool {
+	var show struct{ Capabilities []string }
+	return m.ask(ctx, http.MethodPost, "/api/show", map[string]string{"model": m.Tag}, &show) == nil && slices.Contains(show.Capabilities, "vision")
 }
 
 // Warm has the model read the instructions and tools before the first request. That is most of what it reads,
