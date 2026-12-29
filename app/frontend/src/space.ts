@@ -352,8 +352,9 @@ export class Space {
   private shape() { return Math.min(3.2, Math.max(0.6, this.camera.aspect * 1.7)) }
   private laid = 0 // for this shape
 
-  private disc(text: string, tall: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material): Disc {
-    const c = cluster(on.map((x) => x.r), gap), o = new THREE.Group(), name = text ? tall + 0.1 : 0
+  private disc(text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material): Disc {
+    const c = cluster(on.map((x) => x.r), gap), o = new THREE.Group()
+    const tall = Math.min(most, Math.max(0.36, c.r * 0.22)), name = text ? tall + 0.1 : 0 // small on a small one
     const r = Math.max(c.r, 1.2) + edge + name / 2
     o.add(mesh(new THREE.CylinderGeometry(r, r, high, 72), m, 0, high / 2))
     on.forEach((x, i) => { x.o.position.set(c.at[i].x, high, c.at[i].z - name / 2); o.add(x.o) })
@@ -396,8 +397,9 @@ export class Space {
   }
 
   // A plate with things on it, and its name at the front.
-  private plate(text: string, tall: number, ink: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
+  private plate(text: string, most: number, ink: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
     const p = pack(on.map((x) => x.size), gap, ratio), o = new THREE.Group()
+    const tall = Math.min(most, Math.max(0.38, p.w * 0.12)) // small on a small one
     const size = { w: Math.max(p.w, 2.4) + edge * 2, d: Math.max(p.d, 1) + edge * 2 + (text ? tall + 0.25 : 0) } // the name's room
     o.add(rounded(size.w, high, size.d, Math.min(0.12, high / 2.2), m, 0, high / 2))
     on.forEach((x, i) => { x.o.position.set(p.at[i].x, high, p.at[i].z - (text ? (tall + 0.25) / 2 : 0)); o.add(x.o) })

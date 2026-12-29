@@ -3,7 +3,7 @@
 import type { Box, Spot } from './space'
 
 export type Label = Spot & { name: string; text: string; fork: boolean; more: boolean; first: number } // the highest first
-export type Placed = { x: number; y: number; w: number; z: number; how: 'all' | 'name' | 'none' }
+export type Placed = { x: number; y: number; w: number; z: number; how: 'all' | 'name' | 'none'; size: number }
 
 let pen: CanvasRenderingContext2D | null = null
 const known = new Map<string, number>()
@@ -27,29 +27,31 @@ export function layLabels(all: Label[], wide: number, high: number): Map<string,
   const ls = all.map((l) => l.body.r < 0 || l.body.l > wide || l.body.b < 0 || l.body.t > high ? { ...l, far: Infinity } : l)
   const out = new Map<string, Placed>(), taken: Box[] = []
   const order = ls.filter((l) => l.far !== Infinity).sort((a, b) => b.first - a.first || a.far - b.far)
-  for (const l of ls) if (l.far === Infinity) out.set(l.key, { x: 0, y: 0, w: 48, z: 0, how: 'none' })
+  for (const l of ls) if (l.far === Infinity) out.set(l.key, { x: 0, y: 0, w: 48, z: 0, how: 'none', size: 1 })
   for (const l of order) {
-    const name = width(l.name, true) + 20, all = Math.max(name, width(l.text, false) + 20), room = Math.max(56, Math.min(260, l.room))
-    const extra = l.more ? 27 : 0
-    const tries: [Placed['how'], number][] = [['name', Math.min(name, room)], ['name', Math.min(name, room, 84)], ['name', 56]]
+    // The text is smaller where the robot's place is.
+    const size = l.first === 4 ? 1 : Math.max(0.7, Math.min(1, l.room / 125))
+    const name = (width(l.name, true) + 20) * size, all = Math.max(name, (width(l.text, false) + 20) * size), room = Math.max(48, Math.min(260, l.room))
+    const extra = l.more ? 27 * size : 0
+    const tries: [Placed['how'], number][] = [['name', Math.min(name, room)], ['name', Math.min(name, room, 84 * size)], ['name', 56 * size]]
     if (l.text) tries.unshift(['all', Math.min(all, room)])
     const z = Math.max(1, 1000 - Math.round(l.far * 8))
     let got: Placed | null = null
     const fit = (how: Placed['how'], w: number, bodies: boolean) => {
-      const h = how === 'all' ? 38 : 22, full = w + extra
+      const h = (how === 'all' ? 38 : 22) * size, full = w + extra
       for (const shift of [0, -0.25, 0.25]) {
         const x = Math.max(2, Math.min(wide - full - 2, l.x - full / 2 + shift * full))
         const box = { l: x - 2, t: l.y - 1, r: x + full + 2, b: l.y + h + 1 }
         if (taken.some((t) => hits(t, box)) || bodies && ls.some((o) => o.key !== l.key && o.far !== Infinity && hits(o.body, box))) continue
         taken.push(box)
-        got = { x, y: l.y, w, z, how }
+        got = { x, y: l.y, w, z, how, size }
         return true
       }
       return false
     }
     // What matters most right now keeps its name, even in front of another robot.
     if (!tries.some(([how, w]) => fit(how, w, true)) && l.first > 1) fit('name', Math.min(name, room, 110), false)
-    out.set(l.key, got ?? { x: l.x - (Math.min(all, 340) + extra) / 2, y: l.y, w: Math.min(all, 340), z, how: l.first === 4 ? 'all' : 'none' })
+    out.set(l.key, got ?? { x: l.x - (Math.min(all, 340) + extra) / 2, y: l.y, w: Math.min(all, 340), z, how: l.first === 4 ? 'all' : 'none', size })
   }
   return out
 }

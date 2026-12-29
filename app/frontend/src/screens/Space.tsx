@@ -103,6 +103,7 @@ export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMe
           l.className = `bot-label how-${at.how}${key === over.current ? ' over' : ''}`
           l.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`
           l.style.setProperty('--room', `${at.w.toFixed(0)}px`)
+          l.style.fontSize = `${(11.5 * at.size).toFixed(1)}px`
           l.style.zIndex = key === over.current ? '2000' : String(at.z)
         }
       })
