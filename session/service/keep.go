@@ -26,6 +26,9 @@ type keptSession struct {
 	Started time.Time `json:"started"`
 	Pick    string    `json:"pick,omitempty"`
 	Page    string    `json:"page,omitempty"`
+	// Where it works; both empty for one started before there were workspaces.
+	Workspace string `json:"workspace,omitempty"`
+	Dir       string `json:"dir,omitempty"`
 }
 
 // keptMark says that this tmux server has the sessions of the one before it. Without it the list of
@@ -54,7 +57,7 @@ func KeepSessions(ctx context.Context, tm Tmux, prog program.Program, spec v1.Pr
 			if len(ts) > 0 || tm.Mark(ctx, keptMark) != "" {
 				now := []keptSession{}
 				for _, t := range ts {
-					now = append(now, keptSession{t.Name, t.ID, t.Title, t.Created, t.Pick, t.Page})
+					now = append(now, keptSession{t.Name, t.ID, t.Title, t.Created, t.Pick, t.Page, t.Workspace, t.Dir})
 				}
 				if last == nil || !slices.Equal(now, last) {
 					b, _ := json.MarshalIndent(now, "", "  ")
@@ -101,8 +104,14 @@ func restore(ctx context.Context, tm Tmux, prog program.Program, spec v1.Program
 		if !nameRE.MatchString(k.Name) || k.ID == "" {
 			continue
 		}
-		t := tmuxSession{Name: k.Name, ID: k.ID, Title: k.Title, Created: k.Started, Pick: k.Pick, Page: page(k.Page)}
-		if err := tm.New(ctx, t, workdir, continueCommand(ctx, prog, picked(prog, spec, k.Pick), k.Name, k.ID, "", run)); err != nil {
+		t := tmuxSession{Name: k.Name, ID: k.ID, Title: k.Title, Created: k.Started, Pick: k.Pick, Page: page(k.Page), Workspace: k.Workspace, Dir: k.Dir}
+		dir := workdir
+		if st, err := os.Stat(k.Dir); err == nil && st.IsDir() {
+			dir = k.Dir
+		} else if k.Dir != "" {
+			log.Printf("session %s: its folder %s is gone", k.Name, k.Dir)
+		}
+		if err := tm.New(ctx, t, dir, continueCommand(ctx, prog, picked(prog, spec, k.Pick), k.Name, k.ID, "", dir, run)); err != nil {
 			log.Printf("session %s: not brought back: %v", k.Name, err)
 			continue
 		}
@@ -112,9 +121,9 @@ func restore(ctx context.Context, tm Tmux, prog program.Program, spec v1.Program
 
 // continueCommand goes on with a session's conversation, or starts it if it has none yet; prompt may be
 // empty.
-func continueCommand(ctx context.Context, prog program.Program, spec v1.ProgramSpec, name, id, prompt string, run func(context.Context, []string) (int, string, error)) string {
+func continueCommand(ctx context.Context, prog program.Program, spec v1.ProgramSpec, name, id, prompt, dir string, run func(context.Context, []string) (int, string, error)) string {
 	cmd := prog.SessionCommand(spec, name, id, prompt)
-	if argv := prog.Resumable(id); argv != nil {
+	if argv := inFolder(dir, prog.Resumable(id)); argv != nil {
 		if rc, _, err := run(ctx, argv); err == nil && rc == 0 {
 			cmd = prog.ResumeCommand(spec, name, id, prompt)
 		}

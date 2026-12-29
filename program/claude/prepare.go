@@ -52,3 +52,15 @@ func (Program) Prepare(home, workdir string) error {
 	}
 	return os.Rename(f.Name(), path)
 }
+
+// Trust answers "Trust this folder?" for one more folder of the agent's. Claude Code asks for every git repo,
+// also in a folder that is trusted, with "No, exit" chosen.
+func (Program) Trust(dir string) []string {
+	return []string{"sh", "-c", `f="$HOME/.claude.json"
+umask 077
+[ -s "$f" ] || echo '{}' >"$f"
+jq -e --arg d "$1" '.projects[$d].hasTrustDialogAccepted == true' "$f" >/dev/null 2>&1 && exit 0
+t=$(mktemp "$f-XXXXXX") && jq --arg d "$1" '.projects[$d].hasTrustDialogAccepted = true' "$f" >"$t" && mv "$t" "$f" && exit 0
+rm -f "$t"
+exit 1`, "sh", dir}
+}

@@ -49,10 +49,10 @@ func (s *Service) Chat(ctx context.Context, name string) (session.Chat, error) {
 	if err != nil {
 		return session.Chat{}, err
 	}
-	id, found := "", false
+	id, dir, found := "", "", false
 	for _, t := range ts {
 		if t.Name == name {
-			id, found = t.ID, true
+			id, dir, found = t.ID, t.Dir, true
 		}
 	}
 	if !found {
@@ -60,7 +60,7 @@ func (s *Service) Chat(ctx context.Context, name string) (session.Chat, error) {
 	}
 	var argv []string
 	if id != "" {
-		argv = s.cfg.Program.Transcript(id)
+		argv = inFolder(dir, s.cfg.Program.Transcript(id))
 	}
 	if argv == nil {
 		return session.Chat{Messages: []session.Message{}}, nil

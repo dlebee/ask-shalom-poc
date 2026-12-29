@@ -98,6 +98,12 @@ func Kinds() []string {
 	return out
 }
 
+// Truster is a Program that asks whether each new folder may be trusted. Trust is a command, run where the
+// program runs, that says yes for dir; running it again changes nothing.
+type Truster interface {
+	Trust(dir string) []string
+}
+
 // Preparer is a Program that sets up its home before its first session in an agent.
 type Preparer interface {
 	Prepare(home, workdir string) error

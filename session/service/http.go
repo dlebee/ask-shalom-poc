@@ -69,6 +69,22 @@ func (s *Service) Handler() http.Handler {
 		}
 		reply(w, nil, s.SetModel(r.Context(), r.PathValue("name"), req))
 	})
+	mux.HandleFunc("GET "+session.RouteWorkspaces, func(w http.ResponseWriter, r *http.Request) {
+		ws, err := s.Workspaces(r.Context())
+		reply(w, ws, err)
+	})
+	mux.HandleFunc("POST "+session.RouteWorkspaces, func(w http.ResponseWriter, r *http.Request) {
+		var req session.WorkspaceRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		ws, err := s.AddWorkspace(r.Context(), req)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, ws)
+	})
 	mux.HandleFunc("GET "+session.RoutePanes, func(w http.ResponseWriter, r *http.Request) {
 		reply(w, s.Panes(), nil)
 	})
@@ -89,11 +105,11 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func reply(w http.ResponseWriter, v any, err error) {
 	switch {
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrNoWorkspace):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
-	case errors.Is(err, ErrExists):
+	case errors.Is(err, ErrExists), errors.Is(err, ErrWorkspaceExists):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-	case errors.Is(err, ErrBadName):
+	case errors.Is(err, ErrBadName), errors.Is(err, ErrBadWorkspace):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 	case err != nil:
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

@@ -42,6 +42,8 @@ type Config struct {
 type Service struct {
 	cfg Config
 
+	adding sync.Mutex // one workspace is added at a time
+
 	mu       sync.Mutex
 	track    map[string]*tracked
 	models   modelCache
@@ -119,6 +121,10 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 	if _, err := s.Get(ctx, req.Name); err == nil {
 		return session.Session{}, ErrExists
 	}
+	ws, err := s.workFolder(ctx, req.Workspace)
+	if err != nil {
+		return session.Session{}, err
+	}
 	spec, id, pick := s.cfg.Spec.Program, newID(), ""
 	if req.Pick != nil && req.Pick.Model != "" {
 		if err := checkPick(*req.Pick); err != nil {
@@ -151,7 +157,7 @@ func (s *Service) Start(ctx context.Context, req session.StartRequest) (session.
 		}
 		defer s.settings.releaseLater(ctx)
 	}
-	if err := s.cfg.Tmux.New(ctx, tmuxSession{Name: req.Name, ID: id, Title: title, Created: time.Now(), Pick: pick}, s.cfg.Workdir, withLogin(Quote(cmd))); err != nil {
+	if err := s.cfg.Tmux.New(ctx, tmuxSession{Name: req.Name, ID: id, Title: title, Created: time.Now(), Pick: pick, Workspace: ws.Name, Dir: ws.Path}, ws.Path, withLogin(Quote(cmd))); err != nil {
 		return session.Session{}, err
 	}
 	s.mu.Lock()
@@ -194,7 +200,7 @@ func (s *Service) Get(ctx context.Context, name string) (session.Session, error)
 // read works out one session's state: a dead pane is done or failed by exit status; otherwise the
 // program reads the screen, and the service turns "idle after a turn" into done.
 func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
-	out := session.Session{Name: t.Name, Title: t.Title, Started: t.Created, Note: t.Note, Progress: t.Progress}
+	out := session.Session{Name: t.Name, Workspace: t.Workspace, Title: t.Title, Started: t.Created, Note: t.Note, Progress: t.Progress}
 	if t.Page != "" {
 		s.mu.Lock()
 		out.Page = &session.Page{Path: t.Page, Version: s.stamps[t.Page]}
@@ -287,7 +293,7 @@ func (s *Service) Send(ctx context.Context, name, text string) error {
 		return ErrNotFound
 	}
 	if t := ts[i]; t.ID != "" && (t.Dead || s.outdated(ctx, t, text)) {
-		cmd := continueCommand(ctx, s.cfg.Program, picked(s.cfg.Program, s.cfg.Spec.Program, t.Pick), name, t.ID, text, s.runThere)
+		cmd := continueCommand(ctx, s.cfg.Program, picked(s.cfg.Program, s.cfg.Spec.Program, t.Pick), name, t.ID, text, t.Dir, s.runThere)
 		if t.Pick != "" {
 			if err := s.settings.hold(ctx); err != nil {
 				return err
@@ -319,7 +325,7 @@ func (s *Service) outdated(ctx context.Context, t tmuxSession, text string) bool
 	if st := s.read(ctx, t).State; st != string(v1.SessionIdle) && st != string(v1.SessionDone) {
 		return false
 	}
-	argv := s.cfg.Program.Resumable(t.ID)
+	argv := inFolder(t.Dir, s.cfg.Program.Resumable(t.ID))
 	if argv == nil {
 		return false
 	}
@@ -444,7 +450,7 @@ func (s *Service) resumeSignedOut(ctx context.Context) {
 		if t.Pick != "" && s.settings.hold(ctx) == nil {
 			s.settings.releaseLater(ctx)
 		}
-		if err := s.cfg.Tmux.Respawn(ctx, x.Name, s.signedInCommand(ctx, x.Name, t.ID, t.Pick)); err != nil {
+		if err := s.cfg.Tmux.Respawn(ctx, x.Name, s.signedInCommand(ctx, x.Name, t.ID, t.Pick, t.Dir)); err != nil {
 			log.Printf("session %s: restart after sign-in: %v", x.Name, err)
 			continue
 		}
@@ -455,8 +461,8 @@ func (s *Service) resumeSignedOut(ctx context.Context) {
 
 // signedInCommand goes on with a session's conversation; empty, for the command it began with, when it
 // has none yet.
-func (s *Service) signedInCommand(ctx context.Context, name, id, pick string) string {
-	argv := s.cfg.Program.Transcript(id)
+func (s *Service) signedInCommand(ctx context.Context, name, id, pick, dir string) string {
+	argv := inFolder(dir, s.cfg.Program.Transcript(id))
 	if id == "" || argv == nil {
 		return ""
 	}
