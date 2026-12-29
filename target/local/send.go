@@ -110,6 +110,9 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 	if r.State == string(v1.SessionNeedsYou) {
 		return fmt.Errorf("not sent: %s is asking you something. Answer it in Claude first", r.Name)
 	}
+	if r.State == session.Asleep {
+		return fmt.Errorf("not sent: %s is asleep. Open it in Claude first", r.Name)
+	}
 	box := c.c.box(r)
 	if box == "" {
 		return fmt.Errorf("not sent: %s can't receive messages yet. The Ask Shalom mod has to be loaded in Claude, in that session or in one that passes messages on", r.Name)
@@ -155,6 +158,10 @@ func put(box string, at time.Time, text string) (string, error) {
 // waiting sets what the list can't say: whether a session can receive, and that it is running while words
 // given to it wait for their turn, so its answer to something earlier isn't taken for the answer to them.
 func (c *claude) waiting(r *row) {
+	if r.State == session.Asleep {
+		r.Note = asleepNote
+		return
+	}
 	if c.box(*r) == "" {
 		r.Note = CantReceive
 	}

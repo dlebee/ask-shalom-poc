@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
 )
@@ -97,7 +98,12 @@ func (r *Router) agentsNote(ctx context.Context) string {
 	}
 	for _, a := range rows {
 		var ss []string
+		asleep := 0
 		for _, s := range a.Sessions {
+			if s.State == session.Asleep { // there can be dozens, and they can't get a message
+				asleep++
+				continue
+			}
 			state := tools.StateWord(string(s.State))
 			if a.Problem != "" && state == "needs-you" { // it asks for the sign-in, not for a yes or no
 				state = "waits for sign-in"
@@ -110,6 +116,9 @@ func (r *Router) agentsNote(ctx context.Context) string {
 				x += ", in " + w
 			}
 			ss = append(ss, x+")")
+		}
+		if asleep > 0 {
+			ss = append(ss, fmt.Sprintf("%d more asleep (list_agents names them)", asleep))
 		}
 		fmt.Fprintf(&b, "- agent id %q: %s Program %s. Sessions: %s\n", a.ID, a.Role, a.Program, strings.Join(ss, "; "))
 		if len(a.Workspaces) > 0 {

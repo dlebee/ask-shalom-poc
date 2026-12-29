@@ -31,6 +31,7 @@ type row struct {
 	id  string // Claude's own
 	pid int
 	dir string // its workspace's folder
+	cwd string // where it was started, in there or in a worktree of it
 }
 
 // claude is the Claude Code on this computer, asked with its own command.
@@ -48,6 +49,9 @@ type claude struct {
 
 	alive func(pid int) bool
 
+	desktop string          // where Claude Desktop keeps its records (family.go)
+	read    map[string]kept // by file
+
 	mods string // where sessions with the mod keep their files (send.go)
 	talk talk
 }
@@ -55,7 +59,8 @@ type claude struct {
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
 	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive,
-		temp: []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
+		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
+		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }
 
 func runClaude(ctx context.Context) ([]byte, error) {
@@ -132,18 +137,23 @@ func (c *claude) find(ctx context.Context, name string) (row, error) {
 	return row{}, fmt.Errorf("no session %q is open on this computer (open: %s)", name, strings.Join(names, ", "))
 }
 
+// listing is a session as claude lists it.
+type listing struct {
+	CWD       string `json:"cwd"`
+	Name      string `json:"name"`
+	ID        string `json:"sessionId"`
+	PID       int    `json:"pid"`
+	StartedAt int64  `json:"startedAt"` // ms
+	Status    string `json:"status"`
+}
+
 func (c *claude) parse(out []byte) ([]row, error) {
-	var list []struct {
-		CWD       string `json:"cwd"`
-		Name      string `json:"name"`
-		ID        string `json:"sessionId"`
-		PID       int    `json:"pid"`
-		StartedAt int64  `json:"startedAt"` // ms
-		Status    string `json:"status"`
-	}
+	var list []listing
 	if err := json.Unmarshal(out, &list); err != nil {
 		return nil, errors.New("claude agents --json gave something else than its list of sessions; is Claude Code up to date?")
 	}
+	asleep, parents := c.family(list)
+	list = append(list, asleep...)
 	rows, named, dirs := []row{}, map[string]int{}, map[string]string{}
 	for _, s := range list {
 		if s.ID == "" || s.CWD == "" || c.leftOut(s.Name, s.CWD) {
@@ -157,7 +167,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 		dir := project(real(s.CWD), c.home)
 		dirs[dir] = ""
 		named[name]++
-		rows = append(rows, row{id: s.ID, pid: s.PID, dir: dir, Session: session.Session{Name: name, State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
+		rows = append(rows, row{id: s.ID, pid: s.PID, dir: dir, cwd: real(s.CWD), Session: session.Session{Name: name, State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
 	}
 	c.nameDirs(dirs)
 	for i := range rows {
@@ -169,7 +179,12 @@ func (c *claude) parse(out []byte) ([]row, error) {
 			r.Name += " " + short(r.id)
 		}
 	}
+	names := map[string]string{}
+	for _, r := range rows {
+		names[r.id] = r.Name
+	}
 	for i := range rows {
+		rows[i].Parent = names[parents[rows[i].id]]
 		c.waiting(&rows[i])
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Started.Before(rows[j].Started) })
@@ -201,6 +216,8 @@ func state(status string) string {
 		return string(v1.SessionIdle)
 	case "waiting":
 		return string(v1.SessionNeedsYou)
+	case session.Asleep:
+		return status
 	}
 	return string(v1.SessionRunning)
 }

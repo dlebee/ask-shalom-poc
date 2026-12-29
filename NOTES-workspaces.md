@@ -116,3 +116,12 @@ Merged to main. Checked: all Go tests, `tsc`, and the demo with a made-up Mac ne
 the live pane leave out the computer's sessions until one is picked; the menu has them all.
 `TestToComputer` asks a real model for sessions on the Mac: Haiku found every one. The local Qwen3.5 4B mostly
 finds the session but often picks the wrong action (looks instead of sending): 2 of 8.
+
+**Forks and sleeping sessions (Dec 29).** `claude agents --json` lists only sessions Claude is running, and not where one
+came from. `target/local/family.go` reads that from Claude Desktop's own records (undocumented; without them the
+list is as before): a fork is under the first of its family that isn't archived, and the family's sleeping ones are
+listed while one of it is awake (records written in the last 14 days). They can be read, not written to. The menu folds
+them away, and Shalom's model gets only their number.
+
+**Files of this computer (Dec 29).** `target.Here`: a file opens only when the session mentions it, relative to the folder it
+works in, and never from a folder for settings or sign-ins, also through a link. "Open in browser" opens the file itself.

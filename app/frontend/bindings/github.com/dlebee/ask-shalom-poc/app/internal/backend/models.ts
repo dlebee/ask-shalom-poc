@@ -323,6 +323,11 @@ export interface SessionView {
      * Workspace is the folder it works in, by its name there.
      */
     "workspace"?: string;
+
+    /**
+     * Parent is the session it was forked or started from.
+     */
+    "parent"?: string;
     "state": string;
     "title"?: string;
     "ask"?: string;

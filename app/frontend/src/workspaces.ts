@@ -13,10 +13,15 @@ export function byWorkspace(a: AgentView): Group[] {
     return groups.get(name)!
   }
   for (const w of a.workspaces ?? []) add(w.name, w)
-  for (const s of a.sessions ?? []) add(s.workspace || HOME).sessions.push(s)
+  for (const s of a.sessions ?? []) if (!parentOf(a, s)) add(s.workspace || HOME).sessions.push(s)
   const [home, ...rest] = [...groups.values()]
   return [home, ...rest.sort((x, y) => x.name.localeCompare(y.name))]
 }
+
+// A session's parent is the one it was forked from, if that is listed. Forks are shown under it, also when
+// they work in another folder.
+const parentOf = (a: AgentView, s: SessionView) => s.parent ? a.sessions?.find((x) => x.name === s.parent && x !== s) : undefined
+export const forksOf = (a: AgentView, s: SessionView) => (a.sessions ?? []).filter((x) => parentOf(a, x) === s)
 
 // workspaceOf is what to call a session's workspace: nothing for home.
 export const workspaceOf = (agents: AgentView[], p: { target: string; namespace: string; agent: string; session: string }) => {

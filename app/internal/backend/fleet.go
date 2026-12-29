@@ -86,9 +86,11 @@ type SessionView struct {
 	Name    string           `json:"name"`
 	// Workspace is the folder it works in, by its name there.
 	Workspace string `json:"workspace,omitempty"`
-	State     string `json:"state"`
-	Title     string `json:"title,omitempty"`
-	Ask       string `json:"ask,omitempty"`
+	// Parent is the session it was forked or started from.
+	Parent string `json:"parent,omitempty"`
+	State  string `json:"state"`
+	Title  string `json:"title,omitempty"`
+	Ask    string `json:"ask,omitempty"`
 }
 
 func (f *fleet) agents(ctx context.Context, refs []target.Ref) []AgentView {
@@ -184,7 +186,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, State: s.State, Title: s.Title, Ask: s.Ask, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()

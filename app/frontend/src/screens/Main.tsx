@@ -1,8 +1,8 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
-import type { Settings, AgentView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
+import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, FolderIcon, Logo, SlidersIcon } from '../icons'
-import { HOME, byWorkspace, canStart, isComputer, workspaceOf } from '../workspaces'
+import { HOME, byWorkspace, canStart, forksOf, isComputer, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
@@ -116,20 +116,42 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
                         onClick={() => onStartIn({ target: a.target, namespace: a.namespace, agent: a.name, session: '' }, g.name)}>+</button>}
                 </div>
               )}
-              {g.sessions.map((s) => {
-                const p = { target: a.target, namespace: a.namespace, agent: a.name, session: s.name }
-                return (
-                  <button key={s.name} class={`session-btn${s.state === 'needs-you' ? ' needs' : ''}`} aria-current={same(selected, p)} onClick={() => onSelect(p)} title={s.title}>
-                    <span class={`dot dot-${s.state}`} title={stateLabel[s.state] ?? s.state} /><span class="session-name">{s.name}</span>
-                    <span class="sr-only">{stateLabel[s.state] ?? s.state}</span>
-                  </button>
-                )
-              })}
+              {g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} />)}
             </div>
           ))}
         </div>
       ))}
     </nav>
+  )
+}
+
+// A session, and its forks under it. Those asleep are folded away; the one you have open never is.
+function SessionRow({ agent: a, s, selected, onSelect }: { agent: AgentView; s: SessionView; selected: PaneRef | null; onSelect: (p: PaneRef) => void }) {
+  const [open, setOpen] = useState(false)
+  const at = (x: SessionView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: x.name })
+  const row = (x: SessionView) => (
+    <button key={x.name} class={`session-btn${x.state === 'needs-you' ? ' needs' : ''}${x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} title={x.title || x.name}>
+      <span class={`dot dot-${x.state}`} title={stateLabel[x.state] ?? x.state} /><span class="session-name">{x.name}</span>
+      <span class="sr-only">{stateLabel[x.state] ?? x.state}</span>
+    </button>
+  )
+  const forks = forksOf(a, s)
+  const asleep = forks.filter((x) => x.state === 'asleep')
+  const shown = forks.filter((x) => x.state !== 'asleep' || open || same(selected, at(x)))
+  return (
+    <>
+      {row(s)}
+      {forks.length > 0 && (
+        <div class="forks" role="group" aria-label={`Forks of ${s.name}`}>
+          {shown.map(row)}
+          {asleep.length > 0 && (
+            <button class="more-forks" aria-expanded={open} onClick={() => setOpen(!open)}>
+              <span aria-hidden="true">{open ? '▾' : '▸'}</span> {open ? 'Hide' : asleep.length} asleep
+            </button>
+          )}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -299,7 +321,7 @@ function Live({ agents, focus, file, onFile, onOpen }: {
   const now = (focus && all.find((x) => same(x.p, focus))) || at('needs-you') || at('running') || open[open.length - 1]
   const [many, setMany] = useState(localStorage.getItem('side-by-side') === 'on')
   const [flipped, setFlipped] = useState<string[]>([]) // left out of it, or for a private one, put in
-  const tabs = many ? all : all.filter((x) => !x.own || x === now) // the menu has the others
+  const tabs = many ? all.filter((x) => x.s.state !== 'asleep') : all.filter((x) => !x.own || x === now) // the menu has the others
   const shown = many ? all.filter((x) => flipped.includes(refKey(x.p)) === x.own) : []
   const turn = () => { localStorage.setItem('side-by-side', many ? 'off' : 'on'); setMany(!many) }
   const pick = (p: PaneRef) => {
@@ -358,7 +380,7 @@ function LiveSession({ pane, workspace, own, file, small, onFile, onOpen }: { pa
             <button aria-pressed={onPage} onClick={() => pick('page')}>Page</button>
           </div>
         )}
-        {!own && made.length > 0 && !small && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
+        {made.length > 0 && !small && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
         <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
       </div>}
       {!file && <PaneNote note={talk?.note} progress={talk?.progress} />}
@@ -379,7 +401,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
 }
 
 function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
-  const own = !!agent && isComputer(agent) // only its chat: the rest is in the program on that computer
+  const own = !!agent && isComputer(agent) // its chat and files: the rest is in the program on that computer
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
@@ -414,10 +436,10 @@ function Direct({ info, pane, workspace, agent, onAgent }: { info: AppInfo; pane
         </div>
         <div class="head-tools">
         {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
-        {(!own || page) && <div class="seg" role="group" aria-label="View">
+        {(!own || page || made.length > 0) && <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
           {page && <button aria-pressed={view === 'page'} onClick={() => { setFile(''); setChoice('page') }}>Page</button>}
-          {!own && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
+          {(!own || made.length > 0) && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
           {!own && <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>}
         </div>}
         </div>

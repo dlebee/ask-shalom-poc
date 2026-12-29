@@ -125,7 +125,7 @@ func (t *Target) SetLogin(context.Context, target.AgentRef, string, []byte) erro
 }
 
 func (t *Target) ReadFile(context.Context, target.AgentRef, string, int) ([]byte, error) {
-	return nil, errors.New("Ask Shalom doesn't open files of this computer; open it in Finder or in Claude")
+	return nil, errors.New("a file of this computer is opened from the session that mentions it")
 }
 
 func (t *Target) Sessions(_ context.Context, ref target.AgentRef) (target.SessionClient, error) {

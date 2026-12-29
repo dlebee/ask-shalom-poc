@@ -696,6 +696,7 @@ var meaning = map[string]string{
 	"ready":     "It has finished its last answer and waits for the next message. The session is still open and keeps its conversation.",
 	"running":   "It is working on the last message.",
 	"needs-you": "It waits for the user's yes or no to what it asks.",
+	"asleep":    "Claude isn't running it now. It can be read, but the user has to open it in Claude before it can get a message.",
 	"failed":    "Its program stopped with an error. A new message starts it again with the same conversation.",
 }
 

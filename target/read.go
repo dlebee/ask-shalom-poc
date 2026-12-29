@@ -1,6 +1,7 @@
 package target
 
 import (
+	"context"
 	"errors"
 	"strconv"
 )
@@ -34,4 +35,10 @@ func ReadError(code int) error {
 		return ErrTooBig
 	}
 	return errors.New("reading the file failed (exit " + strconv.Itoa(code) + ")")
+}
+
+// Here is a SessionClient whose sessions work on this computer. ReadHere reads a file one of them mentions,
+// relative to the folder it works in, and says where it is.
+type Here interface {
+	ReadHere(ctx context.Context, session, path string, limit int) (at string, data []byte, err error)
 }

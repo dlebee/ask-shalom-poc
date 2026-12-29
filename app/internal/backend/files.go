@@ -49,24 +49,34 @@ type FileAt struct {
 // fetch reads a file the session shows on its pane or names in its conversation, and no other: the agent's disk also has its
 // login on it.
 func (b *Backend) fetch(p PaneRef, path string) (files.File, []byte, error) {
+	f, _, data, err := b.fetchAt(p, path)
+	return f, data, err
+}
+
+// fetchAt also says where the file is when it is on this computer.
+func (b *Backend) fetchAt(p PaneRef, path string) (files.File, string, []byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	sc, err := b.sessions(p)
 	if err != nil {
-		return files.File{}, nil, err
+		return files.File{}, "", nil, err
 	}
+	defer sc.Close()
 	f, err := named(ctx, sc, p.Session, path)
-	sc.Close()
 	if err != nil {
-		return files.File{}, nil, err
+		return files.File{}, "", nil, err
+	}
+	if here, ok := sc.(target.Here); ok {
+		at, data, err := here.ReadHere(ctx, p.Session, path, maxFile)
+		return f, at, data, err
 	}
 	ref, _ := b.ref(p.Target)
 	t, err := b.fl.get(ctx, ref)
 	if err != nil {
-		return files.File{}, nil, err
+		return files.File{}, "", nil, err
 	}
 	data, err := t.ReadFile(ctx, target.AgentRef{Namespace: p.Namespace, Name: p.Agent}, path, maxFile)
-	return f, data, err
+	return f, "", data, err
 }
 
 // named is the file with that path that the session has on its pane or names in its conversation.
@@ -133,12 +143,15 @@ func inBrowser(f files.File) bool { return f.Kind == "page" || f.Kind == "pdf" |
 
 // OpenFileOutside puts a copy in the app's cache and opens it in the browser.
 func (b *Backend) OpenFileOutside(p PaneRef, path string) error {
-	f, data, err := b.fetch(p, path)
+	f, at, data, err := b.fetchAt(p, path)
 	if err != nil {
 		return err
 	}
 	if !inBrowser(f) {
 		return errors.New("save it to open it with another app")
+	}
+	if at != "" { // the file itself, so that a page finds what is next to it
+		return application.Get().Browser.OpenFile(at)
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {

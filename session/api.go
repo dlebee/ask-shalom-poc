@@ -47,10 +47,12 @@ const (
 type Session struct {
 	Name string `json:"name"`
 	// Workspace is the Name of the workspace it works in; "" is DefaultWorkspace.
-	Workspace string    `json:"workspace,omitempty"`
-	State     string    `json:"state"` // api/v1 SessionState values
-	Title     string    `json:"title,omitempty"`
-	Started   time.Time `json:"started"`
+	Workspace string `json:"workspace,omitempty"`
+	// Parent is the Name of the session it was forked or started from, when that one is listed too.
+	Parent  string    `json:"parent,omitempty"`
+	State   string    `json:"state"` // api/v1 SessionState values
+	Title   string    `json:"title,omitempty"`
+	Started time.Time `json:"started"`
 	// Ask is set when State is needs-you: what the program is asking.
 	Ask string `json:"ask,omitempty"`
 	// Context is how full the model's context is, when known.
@@ -80,6 +82,9 @@ const (
 	WorkspaceCloning = "cloning"
 	WorkspaceFailed  = "failed"
 )
+
+// Asleep is the State of a session on the owner's computer that isn't running: it can be read, not written to.
+const Asleep = "asleep"
 
 // DefaultWorkspace is the folder sessions were started in before there were workspaces.
 const DefaultWorkspace = "home"

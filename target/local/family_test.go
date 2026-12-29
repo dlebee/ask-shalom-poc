@@ -1,0 +1,92 @@
+package local
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestFamily(t *testing.T) {
+	c, list, home := machine(t)
+	dir := filepath.Join(c.c.desktop, "org", "user")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put := func(id, title, from string, more map[string]any) {
+		t.Helper()
+		r := map[string]any{"sessionId": "local_" + id, "cliSessionId": id + "-claude", "title": title, "cwd": home + "/app", "createdAt": 1000}
+		if from != "" {
+			r["forkedFromSessionId"] = "local_" + from
+		}
+		for k, v := range more {
+			r[k] = v
+		}
+		b, _ := json.Marshal(r)
+		if err := os.WriteFile(filepath.Join(dir, "local_"+id+".json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := map[string]any{"isArchived": true}
+	put("main", "Main", "", nil)
+	put("fork", "Awake fork", "main", nil)
+	put("nap", "Asleep fork", "main", nil)
+	put("deep", "Fork of a fork", "nap", nil)
+	put("over", "Fork of an archived fork", "old", nil)
+	put("old", "Archived fork", "main", gone)
+	put("side", "Side chat", "", map[string]any{"spawnedFrom": map[string]any{"sessionId": "local_main", "btw": true}})
+	put("started", "Started from it", "", map[string]any{"spawnedFrom": map[string]any{"sessionId": "local_main"}})
+	put("alone", "Asleep, no family", "", nil)
+	put("head", "Asleep head", "", nil)
+	put("kid", "Its awake fork", "head", nil)
+	put("lost", "Parent archived", "past", nil)
+	put("past", "Archived head", "", gone)
+	put("lost2", "Asleep, parent archived", "past", nil)
+	put("a", "Circle a", "b", nil)
+	put("b", "Circle b", "a", nil)
+	put("stale", "Long ago", "main", nil)
+	long := time.Now().Add(-2 * keepFor)
+	if err := os.Chtimes(filepath.Join(dir, "local_stale.json"), long, long); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "local_broken.json"), []byte(`{"sessionId`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range []string{"main Main", "fork Awake fork", "kid Its awake fork", "lost Parent archived", "terminal In a terminal"} {
+		id, name, _ := strings.Cut(n, " ")
+		*list = append(*list, listed{home + "/app", name, id + "-claude", int64(i), "idle", 0})
+	}
+	check := func(want map[string]string) {
+		t.Helper()
+		ss, err := c.List(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, s := range ss {
+			got[s.Name] = s.State + " " + s.Parent
+		}
+		for n, w := range want {
+			if got[n] != w {
+				t.Errorf("%s: %q, want %q", n, got[n], w)
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("%d sessions: %v", len(got), got)
+		}
+	}
+	want := map[string]string{
+		"Main": "idle ", "Awake fork": "idle Main", "Asleep fork": "asleep Main", "Fork of a fork": "asleep Main",
+		"Fork of an archived fork": "asleep Main", "Started from it": "asleep Main", "Asleep head": "asleep ",
+		"Its awake fork": "idle Asleep head", "Parent archived": "idle ", "In a terminal": "idle ",
+	}
+	check(want)
+	if err := c.Send(t.Context(), "Asleep fork", "hello"); err == nil || !strings.Contains(err.Error(), "is asleep") {
+		t.Errorf("sending to one that is asleep: %v", err)
+	}
+	put("nap", "Asleep fork", "main", gone) // archived meanwhile
+	delete(want, "Asleep fork")
+	check(want)
+}
