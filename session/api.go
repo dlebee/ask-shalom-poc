@@ -53,6 +53,8 @@ type Session struct {
 	State   string    `json:"state"` // api/v1 SessionState values
 	Title   string    `json:"title,omitempty"`
 	Started time.Time `json:"started"`
+	// Active is when something was last said in it, when known.
+	Active time.Time `json:"active,omitzero"`
 	// Ask is set when State is needs-you: what the program is asking.
 	Ask string `json:"ask,omitempty"`
 	// AskThere: it can only be answered in the program itself, not through Ask Shalom.

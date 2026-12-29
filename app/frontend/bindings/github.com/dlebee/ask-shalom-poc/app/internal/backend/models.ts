@@ -331,6 +331,11 @@ export interface SessionView {
     "parent"?: string;
     "state": string;
     "title"?: string;
+
+    /**
+     * when it was last used, ms since 1970; now while it works or needs you
+     */
+    "active": number;
     "ask"?: string;
     "askThere"?: boolean;
 }

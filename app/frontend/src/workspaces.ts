@@ -5,7 +5,13 @@ export const HOME = 'home'
 
 export type Group = { name: string; state: string; message: string; sessions: SessionView[] }
 
-// Home first, then the others by name, also without a session yet. A place that has only home has one group.
+// The last used first. All that work or need you now count as equal, so they keep their places.
+const used = (s: SessionView) => s.state === 'running' || s.state === 'needs-you' ? Infinity : s.active
+const usedWithForks = (a: AgentView, s: SessionView) => Math.max(used(s), ...forksOf(a, s).map(used))
+const usedIn = (a: AgentView, g: Group) => Math.max(-1, ...g.sessions.map((s) => usedWithForks(a, s)))
+const order = (x: number, y: number, a: string, b: string) => x === y ? a.localeCompare(b) : y > x ? 1 : -1
+
+// The folders of a place, also those without a session yet. A place that has only home has one group.
 export function byWorkspace(a: AgentView): Group[] {
   const groups = new Map<string, Group>([[HOME, { name: HOME, state: '', message: '', sessions: [] }]])
   const add = (name: string, w?: Workspace) => {
@@ -14,14 +20,20 @@ export function byWorkspace(a: AgentView): Group[] {
   }
   for (const w of a.workspaces ?? []) add(w.name, w)
   for (const s of a.sessions ?? []) if (!parentOf(a, s)) add(s.workspace || HOME).sessions.push(s)
-  const [home, ...rest] = [...groups.values()]
-  return [home, ...rest.sort((x, y) => x.name.localeCompare(y.name))]
+  for (const g of groups.values()) g.sessions.sort((x, y) => order(usedWithForks(a, x), usedWithForks(a, y), x.name, y.name))
+  return [...groups.values()].sort((x, y) => order(usedIn(a, x), usedIn(a, y), x.name, y.name))
 }
+
+// The folders with sessions of all places together.
+export const recent = (agents: AgentView[]) => agents
+  .flatMap((agent) => byWorkspace(agent).filter((g) => g.sessions.length > 0).map((group) => ({ agent, group })))
+  .sort((x, y) => order(usedIn(x.agent, x.group), usedIn(y.agent, y.group), `${x.group.name} ${x.agent.name}`, `${y.group.name} ${y.agent.name}`))
 
 // A session's parent is the one it was forked from, if that is listed. Forks are shown under it, also when
 // they work in another folder.
 const parentOf = (a: AgentView, s: SessionView) => s.parent ? a.sessions?.find((x) => x.name === s.parent && x !== s) : undefined
 export const forksOf = (a: AgentView, s: SessionView) => (a.sessions ?? []).filter((x) => parentOf(a, x) === s)
+  .sort((x, y) => order(used(x), used(y), x.name, y.name))
 
 // workspaceOf is what to call a session's workspace: nothing for home.
 export const workspaceOf = (agents: AgentView[], p: { target: string; namespace: string; agent: string; session: string }) => {

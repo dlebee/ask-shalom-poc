@@ -23,6 +23,7 @@ type fleet struct {
 	tgts map[string]target.Target // by ref name
 	seen []AgentView
 	work map[string]knownWork // by target/namespace/agent
+	used map[string]time.Time // when a session was last seen at work, by target/namespace/agent/session
 }
 
 // knownWork are an agent's workspaces, asked for less often than its sessions.
@@ -34,7 +35,7 @@ type knownWork struct {
 const workspacesFor = 15 * time.Second
 
 func newFleet(open target.Opener) *fleet {
-	return &fleet{open: open, tgts: map[string]target.Target{}, work: map[string]knownWork{}}
+	return &fleet{open: open, tgts: map[string]target.Target{}, work: map[string]knownWork{}, used: map[string]time.Time{}}
 }
 
 func (f *fleet) get(ctx context.Context, ref target.Ref) (target.Target, error) {
@@ -90,6 +91,7 @@ type SessionView struct {
 	Parent   string `json:"parent,omitempty"`
 	State    string `json:"state"`
 	Title    string `json:"title,omitempty"`
+	Active   int64  `json:"active"` // when it was last used, ms since 1970; now while it works or needs you
 	Ask      string `json:"ask,omitempty"`
 	AskThere bool   `json:"askThere,omitempty"`
 }
@@ -187,7 +189,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, State: s.State, Title: s.Title, Ask: s.Ask, AskThere: s.AskThere, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Ask: s.Ask, AskThere: s.AskThere, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()
@@ -221,6 +223,26 @@ func (f *fleet) workspaces(ctx context.Context, a AgentView, sc target.SessionCl
 	f.work[key] = had
 	f.mu.Unlock()
 	return had.list
+}
+
+// lastUsed is when a session was last at work: now, by what its agent knows, or by when this app last saw it at work.
+func (f *fleet) lastUsed(a AgentView, s session.Session) int64 {
+	key := a.Target + "/" + a.Namespace + "/" + a.Name + "/" + s.Name
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s.State == string(v1.SessionRunning) || s.State == string(v1.SessionNeedsYou) {
+		f.used[key] = time.Now()
+	}
+	at := f.used[key]
+	for _, t := range []time.Time{s.Active, s.Started} {
+		if t.After(at) {
+			at = t
+		}
+	}
+	if at.IsZero() {
+		return 0
+	}
+	return at.UnixMilli()
 }
 
 // forgetWorkspaces has them asked for again.

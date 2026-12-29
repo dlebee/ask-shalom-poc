@@ -28,7 +28,7 @@ func TestThisComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range ss {
-		t.Logf("%-28s %-45s %s", s.Workspace, s.Name, s.State)
+		t.Logf("%s  %-28s %-45s %s", s.Active.Local().Format("01-02 15:04"), s.Workspace, s.Name, s.State)
 	}
 	ws, err := c.Workspaces(t.Context())
 	t.Log(err, ws)

@@ -34,6 +34,7 @@ type chatCache struct {
 	msgs    []session.Message
 	model   atomic.Value // string: the model in use, by the transcript
 	used    atomic.Int64 // tokens in context, by the transcript
+	said    atomic.Int64 // when the last thing in it was said, in ms
 }
 
 func (c *chatCache) stale(now time.Time) bool {
@@ -92,6 +93,11 @@ func (s *Service) Chat(ctx context.Context, name string) (session.Chat, error) {
 			used, _ := s.cfg.Program.ContextUse(nil, out)
 			c.used.Store(int64(used))
 			c.model.Store(s.cfg.Program.ModelOn(nil, out))
+			if n := len(c.msgs); n > 0 {
+				if at, err := time.Parse(time.RFC3339, c.msgs[n-1].At); err == nil {
+					c.said.Store(at.UnixMilli())
+				}
+			}
 			for i := range c.msgs { // a record only grows, so its order makes stable ids
 				c.msgs[i].ID = fmt.Sprintf("m%d", i+1)
 			}

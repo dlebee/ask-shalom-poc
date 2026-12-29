@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, FolderIcon, Logo, SlidersIcon } from '../icons'
-import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, workspaceOf } from '../workspaces'
+import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, recent, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
@@ -84,7 +84,12 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
   agents: AgentView[]; selected: PaneRef | null; onSelect: (p: PaneRef | null) => void
   onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void
 }) {
+  const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
+  const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
   const targets = new Set(agents.map((a) => a.target))
+  const place = (a: AgentView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })
+  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} />)
+  const about = (g: Group) => g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`
   return (
     <nav class="sidebar" aria-label="Shalom and your agents">
       <button class="shalom-item" aria-current={selected === null} onClick={() => onSelect(null)}>
@@ -92,34 +97,44 @@ function Sidebar({ agents, selected, onSelect, onStartIn, onNewAgent }: {
         <b>Shalom</b>
       </button>
       <div class="side-label">
-        <span>Agents</span>
+        <div class="seg" role="group" aria-label="Order of the menu">
+          <button aria-pressed={view === 'agents'} title="Each agent with its folders" onClick={() => show('agents')}>By agent</button>
+          <button aria-pressed={view === 'recent'} title="The folders of all agents, last used first" onClick={() => show('recent')}>Recent</button>
+        </div>
         <button class="icon-btn" aria-label="New agent" title="New agent" onClick={onNewAgent}>+</button>
       </div>
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
-      {agents.map((a, i) => (
+      {view === 'recent' && agents.length > 0 && !agents.some((a) => a.sessions?.length) && <div class="side-empty">No sessions yet.</div>}
+      {view === 'recent' ? recent(agents).map(({ agent: a, group: g }) => (
+        <div key={`${a.target}/${a.namespace}/${a.name}/${g.name}`} class="sessions in-workspace recent" role="group" aria-label={`${g.name}, ${a.name}`}>
+          <div class="workspace-row">
+            <FolderIcon /><span class="session-name" title={about(g)}>{g.name}</span>
+            <button class="of-agent" title={`See all of ${a.name}'s sessions, on ${a.target}`} onClick={() => onSelect(place(a))}>{a.name}</button>
+          </div>
+          {rows(a, g)}
+        </div>
+      )) : agents.map((a, i) => (
         <div key={`${a.target}/${a.namespace}/${a.name}`}>
-          <button class="agent-row" title={`See all of ${a.name}'s sessions`}
-            aria-current={same(selected, { target: a.target, namespace: a.namespace, agent: a.name, session: '' })}
-            onClick={() => onSelect({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })}>
+          <button class="agent-row" title={`See all of ${a.name}'s sessions`} aria-current={same(selected, place(a))} onClick={() => onSelect(place(a))}>
             <Avatar name={a.name} index={i} />
             <span class="agent-name">
               <b>{a.name}</b>
               <span>{a.programLabel}{targets.size > 1 ? ` · ${a.target}` : ''}{a.phase !== 'Ready' ? ` · ${a.phase === 'Pending' ? 'starting…' : a.phase.toLowerCase()}` : ''}</span>
             </span>
           </button>
-          <Folders agent={a} selected={selected}>{(shown, all) => shown.map((g) => (
+          {byWorkspace(a).map((g, _, all) => (
             <div key={g.name} class={`sessions${all.length > 1 ? ' in-workspace' : ''}`} role="group" aria-label={all.length > 1 ? `${a.name}, ${g.name}` : a.name}>
               {all.length > 1 && (g.name !== HOME || g.sessions.length > 0) && (
-                <div class="workspace-row" title={g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`}>
+                <div class="workspace-row" title={about(g)}>
                   <FolderIcon /><span class="session-name">{g.name}</span>
                   {g.state ? <span class={g.state === 'failed' ? 'err' : 'muted'}>{g.state === 'failed' ? 'failed' : 'cloning…'}</span>
                     : canStart(a) && <button class="icon-btn" aria-label={`New session in ${g.name}`} title={`New session in ${g.name}`}
-                        onClick={() => onStartIn({ target: a.target, namespace: a.namespace, agent: a.name, session: '' }, g.name)}>+</button>}
+                        onClick={() => onStartIn(place(a), g.name)}>+</button>}
                 </div>
               )}
-              <Sessions agent={a} list={g.sessions} selected={selected} onSelect={onSelect} />
+              {rows(a, g)}
             </div>
-          ))}</Folders>
+          ))}
         </div>
       ))}
     </nav>
@@ -131,35 +146,6 @@ const inAgent = (a: AgentView, s: SessionView) => ({ target: a.target, namespace
 // Fold is a line that shows or hides what is asleep; it stays above that.
 function Fold({ open, onTurn, children }: { open: boolean; onTurn: () => void; children: ComponentChildren }) {
   return <button class="more-forks" aria-expanded={open} onClick={onTurn}><span aria-hidden="true">{open ? '▾' : '▸'}</span> {children}</button>
-}
-
-// The folders of a place. Those where everything is asleep are folded away together.
-function Folders({ agent: a, selected, children }: { agent: AgentView; selected: PaneRef | null; children: (shown: Group[], all: Group[]) => ComponentChildren }) {
-  const [open, setOpen] = useState(false)
-  const all = byWorkspace(a)
-  const awake = (s: SessionView): boolean => s.state !== 'asleep' || same(selected, inAgent(a, s)) || forksOf(a, s).some((f) => f.state !== 'asleep' || same(selected, inAgent(a, f)))
-  const still = isComputer(a) ? all.filter((g) => g.sessions.length > 0 && !g.sessions.some(awake)) : []
-  return (
-    <>
-      {children(all.filter((g) => !still.includes(g)), all)}
-      {still.length > 0 && <div class="sessions"><Fold open={open} onTurn={() => setOpen(!open)}>{still.length} more {still.length === 1 ? 'folder' : 'folders'}, asleep</Fold></div>}
-      {open && children(still, all)}
-    </>
-  )
-}
-
-// Sessions with their forks under them; those asleep without anybody awake under them are folded away.
-function Sessions({ agent: a, list, selected, onSelect }: { agent: AgentView; list: SessionView[]; selected: PaneRef | null; onSelect: (p: PaneRef) => void }) {
-  const [open, setOpen] = useState(() => list.every((s) => s.state === 'asleep')) // such a folder was unfolded itself
-  const still = list.filter((s) => s.state === 'asleep' && !forksOf(a, s).some((f) => f.state !== 'asleep'))
-  const row = (s: SessionView) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} />
-  return (
-    <>
-      {list.filter((s) => !still.includes(s)).map(row)}
-      {still.length > 0 && <Fold open={open} onTurn={() => setOpen(!open)}>{still.length} asleep</Fold>}
-      {still.filter((s) => open || same(selected, inAgent(a, s)) || forksOf(a, s).some((f) => same(selected, inAgent(a, f)))).map(row)}
-    </>
-  )
 }
 
 // A session, and its forks under it. Those asleep are folded away; the one you have open never is.

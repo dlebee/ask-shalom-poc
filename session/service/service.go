@@ -230,6 +230,9 @@ func (s *Service) read(ctx context.Context, t tmuxSession) session.Session {
 	if c := s.chats[t.Name]; used == 0 && most == 0 && c != nil {
 		used = int(c.used.Load())
 	}
+	if c := s.chats[t.Name]; c != nil && c.said.Load() > 0 {
+		out.Active = time.UnixMilli(c.said.Load()).UTC()
+	}
 	if c := s.chats[t.Name]; out.Model == "" && c != nil {
 		out.Model, _ = c.model.Load().(string)
 	}

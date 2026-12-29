@@ -59,11 +59,15 @@ type claude struct {
 
 	mods string // where sessions with the mod keep their files (send.go)
 	talk talk
+
+	paths   map[string]string // conversations, by session (active.go)
+	pathsAt time.Time
+	last    map[string]lastSaid // by path
 }
 
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
-	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive, start: startClaude, turns: map[string]*turn{},
+	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{},
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }
@@ -189,6 +193,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 			r.Name += " " + short(r.id)
 		}
 	}
+	c.active(rows, recs)
 	names := map[string]string{}
 	for _, r := range rows {
 		names[r.id] = r.Name
