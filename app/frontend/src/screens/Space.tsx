@@ -8,6 +8,7 @@ import { type Doing, doing } from '../doing'
 import { type Bot, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
+import { DoneButton, type SetDone } from './Archive'
 import { Avatar } from './common'
 import { LatelySlider, type useLately } from './Lately'
 
@@ -41,7 +42,7 @@ const calm = (s: SessionView): Doing => {
 }
 
 // agents have only the sessions that the menu shows too.
-export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMenu }: {
+export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMenu, setDone }: { setDone: SetDone;
   byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -151,6 +152,7 @@ export default function SpaceView({ agents, byFolder, time, picked, onOpen, onMe
             <button aria-current={same(x.pane)} class={`bot-name kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={`${x.s.name}\n${x.pane.agent}\n${x.doing.text}`} onClick={() => choose(x)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
               <b>{x.s.name}</b><span>{x.doing.text}</span>
             </button>
+            <DoneButton p={x.pane} s={x.s} setDone={setDone} />
             {x.more > 0 && <button class="bot-more" aria-expanded={!!open[x.key]} title={open[x.key] ? 'Hide what was forked from it' : 'Show what was forked from it'} onClick={() => turn(x.key)}>{open[x.key] ? '−' : `+${x.more}`}</button>}
             </div>
           ))}

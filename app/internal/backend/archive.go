@@ -3,9 +3,11 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"time"
 
+	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -18,11 +20,60 @@ func (b *Backend) agents(ctx context.Context) []AgentView {
 	for _, a := range agents {
 		for i := range a.Sessions {
 			s := &a.Sessions[i]
-			at := st.Archived[PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: s.Name}.key()]
-			s.Archived = at > 0 && s.Active <= at
+			k := PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: s.Name}.key()
+			since := func(at int64) bool { return at > 0 && s.Active <= at }
+			s.Archived = since(st.Archived[k])
+			if s.Done = since(st.Done[k]) && !atWork(s.State); s.Done {
+				s.Waiting = ""
+			}
 		}
 	}
 	return agents
+}
+
+func atWork(state string) bool {
+	return state == string(v1.SessionRunning) || state == string(v1.SessionNeedsYou)
+}
+
+// SetDone says that the user is done with a session for now, or not after all. It is as if it hadn't been used
+// lately, until something happens in it. The session isn't told.
+func (b *Backend) SetDone(p PaneRef, done bool) error {
+	if done {
+		for _, a := range b.agents(context.Background()) {
+			for _, s := range a.Sessions {
+				if p != (PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: s.Name}) {
+					continue
+				}
+				if atWork(s.State) {
+					return fmt.Errorf("%s is still at work, or asks you something", s.Name)
+				}
+				if s.Waiting != "" { // Shalom shouldn't bring it up either
+					if err := b.Handled(p); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	_, err := b.st.update(func(s *Settings) { s.Done = marked(s.Done, p, done) })
+	if err == nil {
+		b.emit(EventAgents, b.agents(context.Background()))
+	}
+	return err
+}
+
+// marked is all with p set to now, or without it. What is long ago makes no difference any more.
+func marked(all map[string]int64, p PaneRef, on bool) map[string]int64 {
+	out, now := map[string]int64{}, time.Now()
+	for k, at := range all {
+		if k != p.key() && now.Sub(time.UnixMilli(at)) < 60*24*time.Hour {
+			out[k] = at
+		}
+	}
+	if on {
+		out[p.key()] = now.UnixMilli()
+	}
+	return out
 }
 
 // Archive puts a session away: in its own program when that has an archive, as Claude Desktop does, else in this

@@ -360,6 +360,11 @@ export interface SessionView {
     "archived"?: boolean;
 
     /**
+     * the user is done with it for now; nothing happened in it since
+     */
+    "done"?: boolean;
+
+    /**
      * it works in a git worktree, which may go when it is archived
      */
     "worktree"?: boolean;
@@ -393,6 +398,11 @@ export interface Settings {
      * that is used after that is shown again.
      */
     "archived"?: { [_ in string]?: number } | null;
+
+    /**
+     * Done are those the user is done with for now, the same way.
+     */
+    "done"?: { [_ in string]?: number } | null;
 }
 
 /**

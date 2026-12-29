@@ -97,6 +97,7 @@ type SessionView struct {
 	Ask      string `json:"ask,omitempty"`
 	AskThere bool   `json:"askThere,omitempty"`
 	Archived bool   `json:"archived,omitempty"` // put away here; the menu keeps it apart
+	Done     bool   `json:"done,omitempty"`     // the user is done with it for now; nothing happened in it since
 	Worktree bool   `json:"worktree,omitempty"` // it works in a git worktree, which may go when it is archived
 }
 

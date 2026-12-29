@@ -292,6 +292,14 @@ export function SendToAgent(p: $models.PaneRef, text: string): $CancellablePromi
     return $Call.ByID(1903738052, p, text);
 }
 
+/**
+ * SetDone says that the user is done with a session for now, or not after all. It is as if it hadn't been used
+ * lately, until something happens in it. The session isn't told.
+ */
+export function SetDone(p: $models.PaneRef, done: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2091443916, p, done);
+}
+
 export function SetFocus(p: $models.PaneRef): $CancellablePromise<void> {
     return $Call.ByID(2713072500, p);
 }

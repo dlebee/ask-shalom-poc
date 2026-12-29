@@ -7,10 +7,19 @@ import { forksOf, isComputer } from '../workspaces'
 import { errText } from './common'
 
 export type OpenMenu = (e: MouseEvent, p: PaneRef, s: SessionView) => void
+export type SetDone = (p: PaneRef, s: SessionView, done: boolean) => void
+
+export const canBeDone = (s: SessionView) => !s.done && s.state !== 'running' && s.state !== 'needs-you'
+
+// DoneButton: you are done with it for now. It comes back by itself.
+export function DoneButton({ p, s, setDone }: { p: PaneRef; s: SessionView; setDone: SetDone }) {
+  if (!canBeDone(s)) return null
+  return <button class="done-btn" aria-label={`Done with ${s.name} for now`} title="Done for now. It comes back when something happens in it" onClick={(e) => { e.stopPropagation(); setDone(p, s, true) }}>✓</button>
+}
 
 type Says = { text: string; bad?: boolean; undo?: () => void }
 
-export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
+export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; setDone: SetDone; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
   const [menu, setMenu] = useState<{ x: number; y: number; p: PaneRef; s: SessionView } | null>(null)
   const [asking, setAsking] = useState<{ p: PaneRef; s: SessionView; more: string[] } | null>(null)
   const [says, setSays] = useState<Says | null>(null)
@@ -45,6 +54,12 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
       setSays({ text: id ? `${s.name} is archived, in Claude too.` : `${s.name} is archived in Ask Shalom.`, undo: () => bringBack(p, id, s.name) })
     } catch (e) { setSays({ text: errText(e), bad: true }) }
   }
+  const setDone: SetDone = async (p, s, done) => {
+    try {
+      await Backend.SetDone(p, done)
+      setSays(done ? { text: `Done with ${s.name} for now. It comes back when something happens in it.`, undo: () => setDone(p, s, false) } : null)
+    } catch (e) { setSays({ text: errText(e), bad: true }) }
+  }
   // What else goes with it in Claude is said before, not after.
   const choose = (p: PaneRef, s: SessionView) => {
     setMenu(null)
@@ -59,12 +74,13 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   }
   const busy = menu && (menu.s.state === 'running' || menu.s.state === 'needs-you')
   return {
-    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 190), y: Math.min(e.clientY, innerHeight - 90), p, s }) },
-    bringBack,
+    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 190), y: Math.min(e.clientY, innerHeight - 125), p, s }) },
+    bringBack, setDone,
     ui: <>
       {menu && (
         <div class="context-menu" role="menu" aria-label={menu.s.name} style={{ left: `${menu.x}px`, top: `${menu.y}px` }} onPointerDown={(e) => e.stopPropagation()}>
           <button role="menuitem" ref={first} onClick={() => { onOpen(menu.p); setMenu(null) }}>Open</button>
+          {!menu.s.archived && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : 'It comes back when something happens in it'} onClick={() => { setDone(menu.p, menu.s, !menu.s.done); setMenu(null) }}>{menu.s.done ? 'Active again' : 'Done for now'}</button>}
           {menu.s.archived
             ? <button role="menuitem" onClick={() => { bringBack(menu.p, '', menu.s.name); setMenu(null) }}>Bring back</button>
             : <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => choose(menu.p, menu.s)}>Archive</button>}

@@ -53,3 +53,39 @@ func TestArchive(t *testing.T) {
 		}
 	}
 }
+
+func TestDoneForNow(t *testing.T) {
+	b, err := backend.New(fake.Wiring(true), filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.AddTarget(backend.ConfigFile{Path: "~/.kevaso/config.yaml", Platform: "kevaso"}, "personal"); err != nil {
+		t.Fatal(err)
+	}
+	p := backend.PaneRef{Target: "personal", Namespace: "kevaso", Agent: "builder", Session: "docs"}
+	is := func() bool {
+		for _, a := range b.Agents() {
+			for _, s := range a.Sessions {
+				if a.Name == p.Agent && s.Name == p.Session {
+					return s.Done
+				}
+			}
+		}
+		t.Fatal("gone")
+		return false
+	}
+	for _, done := range []bool{true, false, true} {
+		if err := b.SetDone(p, done); err != nil || is() != done {
+			t.Fatal(done, err)
+		}
+	}
+	if err := b.SendDirect(p, "one more thing"); err != nil {
+		t.Fatal(err)
+	}
+	if is() {
+		t.Fatal("something happened in it")
+	}
+	if err := b.SetDone(p, true); err == nil {
+		t.Fatal("it is at work")
+	}
+}

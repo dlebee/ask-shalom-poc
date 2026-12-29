@@ -24,6 +24,8 @@ type Settings struct {
 	// Archived are the sessions put away in this app only, by target/namespace/agent/session, and when (ms). One
 	// that is used after that is shown again.
 	Archived map[string]int64 `json:"archived,omitempty"`
+	// Done are those the user is done with for now, the same way.
+	Done map[string]int64 `json:"done,omitempty"`
 }
 
 type VoiceSettings struct {
