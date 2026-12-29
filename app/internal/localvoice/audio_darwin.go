@@ -37,9 +37,9 @@ var engine struct {
 	clip   C.int // which one played is about: a stopped clip reports late
 }
 
-type mic struct{}
+type mic struct{ raw bool }
 
-func (mic) Open(ctx context.Context) (<-chan []float32, error) {
+func (m mic) Open(ctx context.Context) (<-chan []float32, error) {
 	if C.shalom_mic_allow() == 0 { // asks the first time, and waits for the answer
 		return nil, errors.New(micOff)
 	}
@@ -53,7 +53,11 @@ func (mic) Open(ctx context.Context) (<-chan []float32, error) {
 	}
 	ch := make(chan []float32, 1500) // 30 s, for while a sentence is being transcribed
 	engine.on, engine.frames, engine.rest = true, ch, nil
-	if e := C.shalom_engine_start(); e != nil {
+	raw := C.int(0)
+	if m.raw {
+		raw = 1
+	}
+	if e := C.shalom_engine_start(raw); e != nil {
 		defer C.free(unsafe.Pointer(e))
 		engine.on, engine.frames = false, nil
 		return nil, errors.New("can't use the microphone: " + C.GoString(e))

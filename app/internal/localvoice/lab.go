@@ -1,0 +1,29 @@
+package localvoice
+
+import "context"
+
+// What the Voice Lab (cmd/voicelab) needs to compare the app's hearing with others.
+
+// Mic is this Mac's microphone: as the app hears it, or raw, without the system's echo and noise clean-up.
+func Mic(raw bool) Source { return mic{raw: raw} }
+
+func ReadWAV(path string) ([]float32, error) { return readWAV(path) }
+
+func WAV(samples []float32) []byte { return wavBytes(samples, Rate) }
+
+// Whisper writes down whole recordings with one model, with the app's own hints and speech finder.
+type Whisper struct{ w whisper }
+
+// NewWhisper uses the app's model from dir, or the one at path alt.
+func NewWhisper(dir, alt string) *Whisper { return &Whisper{whisper{dir: dir, alt: alt}} }
+
+func (w *Whisper) Warm() error {
+	_, err := w.w.start(context.Background())
+	return err
+}
+
+func (w *Whisper) Text(ctx context.Context, audio []float32) (string, error) {
+	return w.w.transcribe(ctx, audio)
+}
+
+func (w *Whisper) Close() { w.w.close() }

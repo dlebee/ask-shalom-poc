@@ -79,12 +79,12 @@ static BOOL startEngine(BOOL cancelEcho, NSError **err) {
   }
 }
 
-char *shalom_engine_start(void) {
+char *shalom_engine_start(int raw) {
   @try {
     NSError *err = nil;
     // With echo cancelling a call works without headphones. Some devices refuse it: then without.
-    if (!startEngine(YES, &err)) {
-      NSLog(@"voice: no echo cancelling: %@", err);
+    if (raw || !startEngine(YES, &err)) {
+      if (!raw) NSLog(@"voice: no echo cancelling: %@", err);
       shalom_engine_stop();
       err = nil;
       if (!startEngine(NO, &err)) {

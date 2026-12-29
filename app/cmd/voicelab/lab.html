@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Shalom Voice Lab</title>
+<style>
+:root { --bg:#FAF7F0; --fg:#1B2A41; --muted:#4A5A70; --panel:#FFF; --line:#E9DFC8; --border:#C9BFA8; --chip:#EFE7D6; --ok:#4F6128; --warn:#8A5A10; --err:#8A3A2F; --errbg:#F6E0DB; --btn:#1B2A41; --btnfg:#FAF7F0; --hi:#F7EBCF; --dawn:#E0A93B; color-scheme: light }
+@media (prefers-color-scheme: dark) { :root { --bg:#121C2B; --fg:#FAF7F0; --muted:#AEBBCB; --panel:#1A2638; --line:#2A384C; --border:#3A4A60; --chip:#22324B; --ok:#B7CC8A; --warn:#F1D79F; --err:#E79A8F; --errbg:#46282A; --btn:#FAF7F0; --btnfg:#1B2A41; --hi:#3A3220; color-scheme: dark } }
+* { box-sizing: border-box }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif }
+main { max-width:960px; margin:0 auto; padding:24px 24px 64px }
+h1 { font-size:22px; margin:0 } h2 { font-size:16px; margin:32px 0 8px }
+p { margin:4px 0 } .muted { color:var(--muted) } .small { font-size:13px }
+button { font:inherit; border:1px solid var(--border); background:var(--panel); color:var(--fg); border-radius:8px; padding:6px 14px; cursor:pointer }
+button:disabled { opacity:.5; cursor:default } button:focus-visible, textarea:focus-visible, input:focus-visible { outline:2px solid var(--dawn); outline-offset:2px }
+.main { background:var(--btn); color:var(--btnfg); border-color:var(--btn); font-weight:600; padding:10px 24px }
+.stop { background:var(--err); border-color:var(--err); color:var(--bg) }
+.cards { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0 } .cards button[aria-pressed=true] { background:var(--hi); border-color:var(--dawn) }
+.say { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px }
+.say blockquote { margin:8px 0 16px; font-size:21px; line-height:1.45 }
+.row { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+.meter { flex:1; min-width:120px; height:8px; background:var(--chip); border-radius:4px; overflow:hidden } .meter i { display:block; height:100%; width:0; background:var(--ok) }
+table { width:100%; border-collapse:collapse } th { text-align:left; font-weight:600; color:var(--muted); font-size:13px } th,td { padding:8px; border-bottom:1px solid var(--line); vertical-align:top } .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
+tr.best td { background:var(--hi) }
+.take { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin:12px 0 }
+.lane { border-top:1px solid var(--line); padding:10px 0 } .lane .head { display:flex; justify-content:space-between; gap:12px } .lane .text { margin:2px 0 0; overflow-wrap:anywhere }
+.bad { background:var(--errbg); color:var(--err); border-radius:4px; padding:0 3px } .bad s { opacity:.75 }
+textarea { width:100%; font:inherit; background:var(--bg); color:var(--fg); border:1px solid var(--border); border-radius:8px; padding:8px; resize:vertical }
+label { display:block; font-size:13px; color:var(--muted); margin-top:12px } label.check { display:flex; gap:6px; align-items:center; margin:12px 0 0; color:var(--fg) }
+.err { color:var(--err) }
+</style>
+<main>
+  <h1>Voice Lab</h1>
+  <p class="muted">Speak once. Every engine gets the same recording, and you see what each one heard.</p>
+  <div class="cards" id="cards" role="group" aria-label="What to say"></div>
+  <section class="say">
+    <p class="muted" id="how"></p>
+    <blockquote id="text"></blockquote>
+    <div class="row">
+      <button class="main" id="go">Start</button>
+      <div class="meter" role="img" aria-label="Loudness"><i id="level"></i></div>
+      <span class="muted small" id="status"></span>
+    </div>
+    <p class="err" id="problem" role="alert"></p>
+    <label class="check"><input type="checkbox" id="raw"> Plain microphone (without the Mac's noise and echo clean-up the app uses)</label>
+  </section>
+  <section id="score"></section>
+  <section><h2 id="listhead" hidden>Your recordings</h2><div id="takes"></div></section>
+  <p class="muted small">Recordings are kept on this Mac only, until you delete them here.</p>
+</main>
+<script>
+const cards = [
+  { id: 'command', name: '1 · A command', how: 'Say it the way you talk to Shalom.', text: "Hey Shalom, ask the agent to run the tests again, and tell me what failed." },
+  { id: 'words', name: '2 · Your words', how: 'Names and words that went wrong before.', text: "Open the other pane, then check the kubeconfig in that Kevaso silo, and ask Grok to open a pull request." },
+  { id: 'pauses', name: '3 · With pauses', how: 'Stop for a second at each dot, as if you are thinking.', text: "So I was thinking … maybe we should … make the left menu smaller … and move the chat next to the agent." },
+  { id: 'fast', name: '4 · Fast', how: 'As fast as you talk when you are excited.', text: "No wait, that's not what I meant, I want both panes side by side, and I want to resize them however I like." },
+  { id: 'far', name: '5 · From far', how: 'Lean back or walk two steps away, and talk softly.', text: "Why did the session stop, and can you start it again without losing anything?" },
+  { id: 'noise', name: '6 · With noise', how: 'Put on music or the TV, or let the kids talk.', text: "Show me which sessions are still running, and stop the ones I don't need any more." },
+  { id: '', name: 'Say anything', how: 'Say whatever you like. Afterwards, fix the text so it can be scored.', text: '' },
+]
+const $ = (id) => document.getElementById(id)
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+let card = cards[0], state = null, drawn = '', typed = {}
+const call = async (path, q = {}) => {
+  const r = await fetch(path + '?' + new URLSearchParams(q)), b = await r.json()
+  if (!r.ok) throw new Error(b.error)
+  return b
+}
+const act = (path, q) => call(path, q).then(poll, (e) => { $('problem').textContent = e.message })
+function choose(c) {
+  card = c
+  $('how').textContent = c.how
+  $('text').textContent = c.text
+  $('text').hidden = !c.text
+  for (const b of $('cards').children) b.setAttribute('aria-pressed', b.card === c)
+}
+for (const c of cards) { const b = el('button', { textContent: c.name, onclick: () => choose(c) }); b.card = c; $('cards').append(b) }
+choose(card)
+$('go').onclick = () => {
+  if (state?.recording) return act('/stop')
+  $('go').disabled = true
+  act('/start', { card: card.id, truth: card.text.replaceAll('…', ''), raw: $('raw').checked ? 1 : 0 })
+}
+const rate = (r, n) => n ? Math.max(0, Math.round(100 * (1 - r / n))) + '%' : '–'
+function lane(name, r, t) {
+  const right = !r.done ? 'Working…' : r.error ? '' : (t.words ? (r.wrong ? `${r.wrong} of ${t.words} wrong` : 'All right') : '') + (r.id === 'claude' ? '' : ` · ${(r.ms / 1000).toFixed(1)} s`)
+  const d = el('div', { className: 'lane' }, el('div', { className: 'head' }, el('b', { textContent: name }), el('span', { className: 'muted small num', textContent: right })))
+  const p = el('p', { className: 'text' })
+  if (r.error) { p.textContent = r.error; p.className += ' err' }
+  else if (r.done && !r.text) p.append(el('span', { className: 'bad', textContent: 'Heard nothing' }))
+  else p.textContent = r.text
+  d.append(p)
+  const bad = (r.steps || []).filter((s) => s.said !== s.heard)
+  if (bad.length && r.text) {
+    const w = el('p', { className: 'small' })
+    for (const s of bad) w.append(el('span', { className: 'bad' }, ...(s.said ? [el('s', { textContent: s.said })] : []), (s.said ? ' ' : '') + (s.heard ? (s.said ? '→ ' : 'added ') + s.heard : 'missed')), ' ')
+    d.append(w)
+  }
+  if (r.dropped) d.append(el('p', { className: 'small err', textContent: 'Left out as somebody else: ' + r.dropped }))
+  return d
+}
+function box(t, key, label, value, path, rows) {
+  const k = t.id + key, a = el('textarea', { value: typed[k] ?? value, rows })
+  a.oninput = () => { typed[k] = a.value }
+  a.onchange = () => { delete typed[k]; act(path, { id: t.id, text: a.value }) }
+  return el('label', {}, label, a)
+}
+function draw() {
+  const { takes, engines, busy } = state, all = (takes || [])
+  const names = Object.fromEntries(engines.map((e) => [e.id, e.name])); names.claude = 'Claude'
+  const scored = all.filter((t) => t.words && !t.results.some((r) => !r.done))
+  $('score').replaceChildren()
+  if (scored.length) {
+    const rows = [...engines, { id: 'claude', name: 'Claude', note: 'What you pasted from Claude.' }].map((e) => {
+      let wrong = 0, words = 0, ms = 0, n = 0
+      for (const t of scored) { const r = t.results.find((r) => r.id === e.id && !r.error); if (r) { wrong += r.wrong; words += t.words; ms += r.ms; n++ } }
+      return { e, wrong, words, ms: n ? ms / n : 0, n }
+    }).filter((r) => r.n)
+    const full = rows.filter((r) => r.n === scored.length)
+    const best = Math.min(...full.map((r) => r.wrong / r.words))
+    const tb = el('tbody')
+    for (const r of rows) tb.append(el('tr', { className: r.n === scored.length && r.wrong / r.words === best ? 'best' : '' },
+      el('td', {}, el('b', { textContent: r.e.name }), el('div', { className: 'muted small', textContent: r.e.note })),
+      el('td', { className: 'num', textContent: `${r.wrong} of ${r.words}` }), el('td', { className: 'num', textContent: rate(r.wrong, r.words) }),
+      el('td', { className: 'num', textContent: r.e.id === 'claude' ? '–' : (r.ms / 1000).toFixed(1) + ' s' }), el('td', { className: 'num', textContent: r.n })))
+    $('score').append(el('h2', { textContent: 'So far' }), el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Engine' }), ...['Words wrong', 'Right', 'Wait', 'Recordings'].map((x) => el('th', { className: 'num', textContent: x })))), tb))
+  }
+  $('listhead').hidden = !all.length
+  $('takes').replaceChildren(...[...all].reverse().map((t) => {
+    const c = cards.find((c) => c.id === t.card)
+    const play = el('button', { textContent: 'Play it' })
+    play.onclick = async () => { const b = await (await fetch('/wav?id=' + t.id)).blob(); new Audio(URL.createObjectURL(b)).play() }
+    const del = el('button', { textContent: 'Delete', disabled: busy, onclick: () => act('/delete', { id: t.id }) })
+    const d = el('article', { className: 'take' }, el('div', { className: 'row' }, el('b', { textContent: c?.name || 'Recording' }),
+      el('span', { className: 'muted small', style: 'flex:1', textContent: `${t.secs.toFixed(0)} s · ${t.raw ? 'plain microphone' : 'the app’s microphone'} · only my voice ${t.filter ? 'on' : 'off'}` }), play, del))
+    for (const r of t.results) d.append(lane(names[r.id] || r.id, r, t))
+    d.append(box(t, 't', t.words ? 'What you said (fix it if you said something else)' : 'What did you really say? Type it to score this one', t.truth || '', '/truth', 2))
+    d.append(box(t, 'c', 'Said the same to Claude? Paste what it heard', t.results.find((r) => r.id === 'claude')?.text || '', '/claude', 1))
+    return d
+  }))
+}
+async function poll() {
+  state = await call('/state')
+  const { recording, ready, busy, secs, level, problem } = state
+  $('go').textContent = recording ? 'Stop' : 'Start'
+  $('go').className = 'main' + (recording ? ' stop' : '')
+  $('go').disabled = busy || (recording && !ready)
+  $('level').style.width = recording ? Math.min(100, Math.max(0, 100 + 1.7 * 20 * Math.log10(level + 1e-6) + 20)) + '%' : 0
+  $('status').textContent = recording ? (ready ? `Listening… ${secs.toFixed(0)} s` : 'Opening the microphone…') : busy ? 'Comparing…' : ''
+  if (problem || recording || busy) $('problem').textContent = problem || ''
+  const key = JSON.stringify([state.takes, busy])
+  if (key !== drawn && document.activeElement?.tagName !== 'TEXTAREA') { drawn = key; draw() }
+}
+const loop = () => poll().catch(() => {}).finally(() => setTimeout(loop, state?.recording || state?.busy ? 120 : 600))
+loop()
+</script>
+</html>

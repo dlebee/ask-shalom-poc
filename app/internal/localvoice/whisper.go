@@ -103,6 +103,7 @@ func findTool(name string) string {
 // until it has been idle for idleAfter.
 type whisper struct {
 	dir string // models
+	alt string // another speech model than the app's own
 
 	mu    sync.Mutex
 	http  *http.Client
@@ -124,6 +125,10 @@ func (w *whisper) start(ctx context.Context) (*http.Client, error) {
 	if bin == "" {
 		return nil, errors.New(needWhisper)
 	}
+	speech := filepath.Join(w.dir, speechModel.file)
+	if w.alt != "" {
+		speech = w.alt
+	}
 	run, err := os.MkdirTemp("", "shalom")
 	if err != nil {
 		return nil, err
@@ -131,7 +136,7 @@ func (w *whisper) start(ctx context.Context) (*http.Client, error) {
 	sock := filepath.Join(run, "w.sock")
 	// The shell waits on our end of its stdin, so the server dies with the app even if it crashes.
 	cmd := exec.Command("/bin/sh", "-c", `"$@" </dev/null >/dev/null 2>&1 & p=$!; read _; kill $p`, "sh",
-		bin, "-m", filepath.Join(w.dir, speechModel.file), "--host", sock, "--vad", "-vm", filepath.Join(w.dir, vadModel.file), "-sns", "-t", "4")
+		bin, "-m", speech, "--host", sock, "--vad", "-vm", filepath.Join(w.dir, vadModel.file), "-sns", "-t", "4")
 	hold, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
