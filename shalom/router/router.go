@@ -202,6 +202,7 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 		asked.Content = fmt.Sprintf(looking, r.now[0], r.now[1], text)
 	}
 	msgs = append(msgs, asked)
+	said := len(msgs)
 	rep.Prep = time.Since(start)
 
 	acted, nudged := false, false
@@ -245,6 +246,11 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 				err = fmt.Errorf("no tool named %s", tc.Name)
 			} else {
 				tc.Arguments = r.fill(t, fixArgs(tc.Arguments))
+				if tc.Name == "create_agent" && !sized(msgs[1:said], text) { // the size is the user's to decide
+					for _, k := range []string{"useDefaults", "cpu", "memory", "disk"} {
+						delete(tc.Arguments, k)
+					}
+				}
 				st.Args = tc.Arguments
 				out, err = t.Call(ctx, tc.Arguments)
 			}
@@ -288,6 +294,24 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 		}
 	}
 	return rep, nil
+}
+
+var sizing = regexp.MustCompile(`(?i)default|standard|\b(cpus?|cores?|memory|ram|disk|storage|gi?b?|gigs?)\b|\d\s*g`)
+
+// sized: the user spoke of the new agent's size, or was asked about it lately. A small model says they did
+// when they did not.
+func sized(before []shalom.Message, text string) bool {
+	if sizing.MatchString(text) {
+		return true
+	}
+	for i, n := len(before)-1, 0; i >= 0 && n < 6; i-- {
+		if m := before[i]; m.Role == "assistant" {
+			if n++; strings.Contains(strings.ToLower(m.Content), "default") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // fixArgs smooths what small models send: "true"/"false" strings for booleans, numbers as strings.

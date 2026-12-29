@@ -444,9 +444,7 @@ func chatCmd(ctx context.Context, args []string) error {
 		fmt.Printf("  [pane %s/%s/%s: %s, %s]\n", t, a.Name, p.Name, p.State, p.Message)
 	}
 	r := router.New(model, set, mem)
-	if w, ok := model.(interface{ Warm(context.Context) error }); ok {
-		go w.Warm(ctx)
-	}
+	r.Warm()
 	askOne := func(text string) {
 		rep, err := r.Ask(ctx, text)
 		if err != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/program"
@@ -23,6 +24,11 @@ func (b *Backend) shalom() shalom.Model {
 // firstModel takes the model from the settings; one that can't be had now leaves the default.
 func (b *Backend) firstModel() {
 	p := b.st.get().Shalom
+	if at := b.st.get().Ollama; at != "" && b.w.Ollama != nil {
+		if err := b.w.Ollama(context.Background(), at, false); err != nil {
+			log.Printf("Ollama: %v; using this Mac's", err)
+		}
+	}
 	if p.Model == "" || b.w.NewModel == nil {
 		b.roomToRemember()
 		return
@@ -79,6 +85,24 @@ func (b *Backend) SetShalomModel(p session.ModelPick) (AppInfo, error) {
 	old()
 	b.router()
 	b.emit(EventContext, b.ShalomContext())
+	return b.Info(), nil
+}
+
+// SetOllama has the local models run on another machine; empty: this Mac.
+func (b *Backend) SetOllama(addr string) (AppInfo, error) {
+	if b.w.Ollama == nil {
+		return b.Info(), errors.New("this can't be changed here")
+	}
+	addr = strings.TrimSpace(addr)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if err := b.w.Ollama(ctx, addr, true); err != nil {
+		return b.Info(), err
+	}
+	if _, err := b.st.update(func(s *Settings) { s.Ollama = addr }); err != nil {
+		return b.Info(), err
+	}
+	b.router().Warm()
 	return b.Info(), nil
 }
 

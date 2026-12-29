@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
 )
@@ -20,7 +23,7 @@ import (
 const DefaultModel = "qwen3.5:4b"
 
 type Model struct {
-	URL       string // default $OLLAMA_HOST or http://127.0.0.1:11434
+	URL       string // empty: Server()
 	Tag       string // e.g. qwen3.5:4b
 	KeepAlive string // how long Ollama keeps it loaded; default 30m
 	// Context is how many tokens the model gets to work with; 0: DefaultContext. More takes more memory.
@@ -35,13 +38,70 @@ func New(tag string) *Model {
 	if tag == "" {
 		tag = DefaultModel
 	}
-	u := os.Getenv("OLLAMA_HOST")
-	if u == "" {
-		u = "http://127.0.0.1:11434"
-	} else if !strings.HasPrefix(u, "http") {
-		u = "http://" + u
+	return &Model{Tag: tag, KeepAlive: "30m", HTTP: http.DefaultClient}
+}
+
+var server atomic.Value // the address set with Use
+
+// Use has every Model without its own URL ask the Ollama at addr, such as spark.local or
+// http://10.0.0.5:11434. Empty: $OLLAMA_HOST, else this machine.
+func Use(addr string) error {
+	u, err := address(addr)
+	if err != nil {
+		return err
 	}
-	return &Model{URL: strings.TrimRight(u, "/"), Tag: tag, KeepAlive: "30m", HTTP: http.DefaultClient}
+	server.Store(u)
+	return nil
+}
+
+func address(a string) (string, error) {
+	a = strings.TrimSpace(a)
+	if a == "" {
+		return "", nil
+	}
+	if !strings.Contains(a, "://") {
+		a = "http://" + a
+	}
+	u, err := url.Parse(a)
+	if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" || u.User != nil {
+		return "", fmt.Errorf("%q isn't an address like spark.local or http://10.0.0.5:11434", a)
+	}
+	if u.Port() == "" && u.Scheme == "http" {
+		u.Host += ":11434"
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// Server is the Ollama in use.
+func Server() string {
+	if u, _ := server.Load().(string); u != "" {
+		return u
+	}
+	if u, err := address(os.Getenv("OLLAMA_HOST")); err == nil && u != "" {
+		return u
+	}
+	return "http://127.0.0.1:11434"
+}
+
+// Where is the machine Server is on; empty: this one.
+func Where() string {
+	u, err := url.Parse(Server())
+	if err != nil {
+		return ""
+	}
+	switch h := u.Hostname(); h {
+	case "localhost", "127.0.0.1", "::1", "0.0.0.0":
+		return ""
+	default:
+		return h
+	}
+}
+
+func (m *Model) url() string {
+	if m.URL != "" {
+		return m.URL
+	}
+	return Server()
 }
 
 func (m *Model) Name() string { return "ollama:" + m.Tag }
@@ -93,7 +153,15 @@ type request struct {
 }
 
 func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.Tool) (shalom.Message, error) {
+	return m.chat(ctx, msgs, tools, 0)
+}
+
+// chat answers in at most most tokens; 0: as many as it takes.
+func (m *Model) chat(ctx context.Context, msgs []shalom.Message, tools []shalom.Tool, most int) (shalom.Message, error) {
 	req := request{Model: m.Tag, Stream: false, Think: false, KeepAlive: m.KeepAlive, Options: map[string]any{"temperature": 0, "num_ctx": m.context()}}
+	if most > 0 {
+		req.Options["num_predict"] = most
+	}
 	names := map[string]string{} // tool call id -> tool name
 	for _, x := range msgs {
 		o := msg{Role: x.Role, Content: x.Content}
@@ -118,14 +186,14 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 	if err != nil {
 		return shalom.Message{}, err
 	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, m.URL+"/api/chat", bytes.NewReader(body))
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, m.url()+"/api/chat", bytes.NewReader(body))
 	if err != nil {
 		return shalom.Message{}, err
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	resp, err := m.HTTP.Do(hr)
 	if err != nil {
-		return shalom.Message{}, fmt.Errorf("ollama at %s: %w (is `ollama serve` running?)", m.URL, err)
+		return shalom.Message{}, fmt.Errorf("ollama at %s: %w (is `ollama serve` running?)", m.url(), err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
@@ -151,19 +219,21 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 	return res, nil
 }
 
-// Warm loads the model so the first real request isn't a cold start.
-func (m *Model) Warm(ctx context.Context) error {
-	body, _ := json.Marshal(map[string]any{"model": m.Tag, "keep_alive": m.KeepAlive, "options": map[string]any{"num_ctx": m.context()}})
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, m.URL+"/api/generate", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	resp, err := m.HTTP.Do(hr)
-	if err != nil {
-		return err
-	}
-	io.Copy(io.Discard, resp.Body)
-	return resp.Body.Close()
+// Warm has the model read the instructions and tools before the first request. That is most of what it reads,
+// and Ollama goes on from there in later ones. It keeps a point to go on from only where two requests part
+// ways, so it takes two, which part right after the instructions, as real ones do: some go on with a note,
+// some with the user. Without, each of the first few messages waits for all of it again.
+func (m *Model) Warm(system string, tools []shalom.Tool) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		hello := shalom.Message{Role: "user", Content: "Hello."}
+		for _, rest := range [][]shalom.Message{{hello}, {{Role: "system", Content: "Note."}, hello}} {
+			if _, err := m.chat(ctx, append([]shalom.Message{{Role: "system", Content: system}}, rest...), tools, 1); err != nil {
+				return
+			}
+		}
+	}()
 }
 
 // Installed are the models on this machine's Ollama that can call tools, with how much context each can
@@ -205,7 +275,7 @@ func (m *Model) ask(ctx context.Context, method, path string, in, out any) error
 		}
 		body = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, m.URL+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, m.url()+path, body)
 	if err != nil {
 		return err
 	}

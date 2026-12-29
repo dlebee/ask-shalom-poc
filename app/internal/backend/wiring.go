@@ -33,6 +33,8 @@ type Wiring struct {
 	// Choices are what Shalom's model can be now; NewModel makes one, and a function that releases it.
 	Choices  func(ctx context.Context) []session.Model
 	NewModel func(session.ModelPick) (shalom.Model, func(), error)
+	// Ollama sets where local models run; with check, it has to answer.
+	Ollama func(ctx context.Context, addr string, check bool) error
 }
 
 // VaultKeeper is credential-vault.

@@ -249,6 +249,13 @@ export function SetFocus(p: $models.PaneRef): $CancellablePromise<void> {
 }
 
 /**
+ * SetOllama has the local models run on another machine; empty: this Mac.
+ */
+export function SetOllama(addr: string): $CancellablePromise<$models.AppInfo> {
+    return $Call.ByID(62911258, addr);
+}
+
+/**
  * SetSessionModel goes on with one session on another model.
  */
 export function SetSessionModel(p: $models.PaneRef, pick: session$0.ModelPick): $CancellablePromise<void> {

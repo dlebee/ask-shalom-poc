@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
-import type { AgentView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
+import type { Settings, AgentView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
 import { Brand, Logo, SlidersIcon } from '../icons'
 import { AgentScreen } from './Agent'
 import { SessionChat, useConversation } from './Chat'
@@ -12,12 +12,12 @@ import { Divider, useSize } from './Divider'
 import { FileList, FileViewer, Files, LivePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
 
-type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onNewAgent: () => void }
+type Props = { info: AppInfo; agents: AgentView[]; onSettings: () => void; onChanged: (s: Settings) => void; onNewAgent: () => void }
 
 const same = (a?: PaneRef | null, b?: PaneRef | null) =>
   !!a && !!b && a.target === b.target && a.namespace === b.namespace && a.agent === b.agent && a.session === b.session
 
-export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
+export function MainScreen({ info, agents, onSettings, onChanged, onNewAgent }: Props) {
   const [selected, setSelected] = useState<PaneRef | null>(null) // null = Shalom; no session = the agent's overview
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
@@ -66,7 +66,7 @@ export function MainScreen({ info, agents, onSettings, onNewAgent }: Props) {
           <Direct info={info} agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
         ) : (
           <>
-            <ShalomChat info={info} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
+            <ShalomChat info={info} onChanged={onChanged} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
             <Divider label="Shalom and agent width" of={half} step={3} at={(x, row) => ((x - row.left - side.size) / (row.width - side.size)) * 100} />
             <Live agents={agents} focus={focus} file={file} onFile={setFile} onOpen={setSelected} />
           </>
@@ -119,8 +119,8 @@ function Sidebar({ agents, selected, onSelect, onNewAgent }: {
   )
 }
 
-function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
-  info: AppInfo; chat: ChatEntry[]; merge: (e: ChatEntry[] | null) => void; hasAgents: boolean; onNewAgent: () => void; onAgent: (p: PaneRef) => void
+function ShalomChat({ info, onChanged, chat, merge, hasAgents, onNewAgent, onAgent }: {
+  onChanged: (s: Settings) => void; info: AppInfo; chat: ChatEntry[]; merge: (e: ChatEntry[] | null) => void; hasAgents: boolean; onNewAgent: () => void; onAgent: (p: PaneRef) => void
 }) {
   const voice = useContext(Voice)
   const [text, setText] = useState('')
@@ -165,7 +165,7 @@ function ShalomChat({ info, chat, merge, hasAgents, onNewAgent, onAgent }: {
         <div class="middle-head">
           <h1 title="Say or type anything. It goes to the right agent.">Shalom</h1>
         </div>
-        <ShalomModel context={context} gpt={voice.mode === 'call' && info.settings.voice.engine === 'gpt-live'} />
+        <ShalomModel context={context} voice={info.settings.voice} onChanged={onChanged} gpt={voice.mode === 'call' && info.settings.voice.engine === 'gpt-live'} />
       </div>
       <div class="chat selectable" aria-live="polite">
         {chat.length === 0 && (

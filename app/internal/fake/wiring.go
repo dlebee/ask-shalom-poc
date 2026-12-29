@@ -28,6 +28,7 @@ func Wiring(seed bool) backend.Wiring {
 		Memory:   &Memory{},
 		Voice:    &Voice{},
 		Vault:    &keeper{},
+		Ollama:   func(context.Context, string, bool) error { return nil },
 		Programs: Programs,
 		Choices:  func(context.Context) []session.Model { return models },
 		NewModel: func(p session.ModelPick) (shalom.Model, func(), error) {

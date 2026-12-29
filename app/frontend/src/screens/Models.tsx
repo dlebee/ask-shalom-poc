@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
 import { Backend } from '../api'
-import type { Model, ModelPick, PaneRef } from '../api'
+import type { Model, ModelPick, PaneRef, Settings, VoiceSettings } from '../api'
 import { ModelUse, errText, modelName, useText } from './common'
 import type { Use } from './common'
 
@@ -42,7 +43,8 @@ export function ModelFields({ id, models, pick, onPick, none }: { id: string; mo
   )
 }
 
-function ModelDialog({ title, note, context, load, now, save, onClose }: {
+function ModelDialog({ title, note, context, load, now, save, onClose, children }: {
+  children?: ComponentChildren
   title: string; note: string; context?: Use | null; load: () => Promise<Model[] | null>; now: (ms: Model[]) => ModelPick; save: (p: ModelPick) => Promise<void>; onClose: () => void
 }) {
   const [models, setModels] = useState<Model[] | null>(null)
@@ -71,10 +73,11 @@ function ModelDialog({ title, note, context, load, now, save, onClose }: {
           {!models ? <p class="note">Reading the models…</p>
             : models.length > 0 ? <ModelFields id="md" models={models} pick={pick} onPick={setPick} />
             : !error && <p class="note">It lists no models. Is it signed in?</p>}
+          {children}
           {error && <p class="form-error" role="alert">{error}</p>}
           <div class="actions">
             <button type="button" class="btn btn-outline" onClick={onClose}>Cancel</button>
-            <button type="submit" class="btn btn-primary" disabled={busy || !pick.model}>{busy ? 'Switching…' : 'Use this model'}</button>
+            <button type="submit" class="btn btn-primary" disabled={busy || !pick.model}>{busy ? 'Switching…' : children ? 'Save' : 'Use this model'}</button>
           </div>
         </form>
       </div>
@@ -116,7 +119,14 @@ export function SessionModel({ pane, model, context }: { pane: PaneRef; model?: 
 }
 
 // Shalom's own model. On a call with GPT, that one hears and speaks, and this one still picks the agent.
-export function ShalomModel({ context, gpt }: { context?: Use | null; gpt?: boolean }) {
+export function ShalomModel({ context, gpt, voice, onChanged }: { context?: Use | null; gpt?: boolean; voice: VoiceSettings; onChanged: (s: Settings) => void }) {
+  const [engine, setEngine] = useState('')
+  const [noGPT, setNoGPT] = useState('')
+  const show = () => {
+    setEngine(voice.engine === 'gpt-live' ? voice.engine : 'local-parts')
+    Backend.LiveProblem().then(setNoGPT)
+    setOpen(true)
+  }
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [pick, setPick] = useState<ModelPick>({ model: '' })
@@ -124,10 +134,22 @@ export function ShalomModel({ context, gpt }: { context?: Use | null; gpt?: bool
   const now = (ms: Model[]) => ms.some((m) => m.id === pick.model) ? pick : { model: ms.find((m) => m.id === name)?.id ?? '' }
   return (
     <>
-      <ModelButton model={name} context={context} gpt={gpt} what="Shalom's model" onClick={() => setOpen(true)} />
-      {open && <ModelDialog title="Shalom's model" context={context} note={(gpt ? 'On this call GPT Live hears you and speaks. The model you pick here decides which agent gets what you said. ' : '') + "Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."}
+      <ModelButton model={name} context={context} gpt={gpt} what="Shalom's model, or who you talk to on a call" onClick={show} />
+      {open && <ModelDialog title="Shalom's model and call" context={context} note={(gpt ? 'On this call GPT Live hears you and speaks. The model you pick here decides which agent gets what you said. ' : '') + "Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."}
         load={() => Backend.ShalomModels()} now={now} onClose={() => setOpen(false)}
-        save={async (p) => { const i = await Backend.SetShalomModel(p); setName(i.modelName); setPick(i.settings.shalom) }} />}
+        save={async (p) => {
+          if (p.model !== name || p.window !== pick.window || p.effort !== pick.effort) { const i = await Backend.SetShalomModel(p); setName(i.modelName); setPick(i.settings.shalom) }
+          if (engine !== voice.engine) onChanged(await Backend.SetVoice({ ...voice, engine }))
+        }}>
+        <div class="field">
+          <label for="md-engine">On a call you talk to</label>
+          <select id="md-engine" class="select" value={engine} onChange={(e) => setEngine(e.currentTarget.value)}>
+            <option value="local-parts">This Mac: private, free, a little slower</option>
+            <option value="gpt-live" disabled={!!noGPT && engine !== 'gpt-live'}>GPT Live: quicker, uses your ChatGPT plan</option>
+          </select>
+          {noGPT ? <p class="note small">GPT Live: {noGPT}</p> : <p class="note small">Counts from the next call.</p>}
+        </div>
+      </ModelDialog>}
     </>
   )
 }
@@ -138,14 +160,25 @@ export function ShalomModelFields() {
   const [pick, setPick] = useState<ModelPick>({ model: '' })
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  const [at, setAt] = useState('')
   const last = useRef(0)
-  useEffect(() => {
-    Promise.all([Backend.Info(), Backend.ShalomModels()]).then(([i, ms]) => {
+  const load = () => Promise.all([Backend.Info(), Backend.ShalomModels()]).then(([i, ms]) => {
       const had = i.settings.shalom
       setModels(ms ?? [])
+      setAt(i.settings.ollama ?? '')
       setPick(ms?.some((m) => m.id === had.model) ? had : { model: ms?.find((m) => m.id === i.modelName)?.id ?? '' })
     }).catch((e) => { setModels([]); setError(errText(e)) })
-  }, [])
+  useEffect(() => { load() }, [])
+  const move = async (e: Event) => {
+    e.preventDefault()
+    setError('')
+    setNote('Looking for it…')
+    try {
+      await Backend.SetOllama(at)
+      await load()
+      setNote(at.trim() ? 'Saved. Pick one of its models above.' : 'Saved. Local models run on this Mac.')
+    } catch (err) { setNote(''); setError(errText(err)) }
+  }
   const change = async (p: ModelPick) => {
     if (!p.model) return
     const before = pick, n = ++last.current
@@ -166,6 +199,14 @@ export function ShalomModelFields() {
   return (
     <>
       <div class="model-fields"><ModelFields id="vm" models={models} pick={pick} onPick={change} /></div>
+      <form class="field" onSubmit={move}>
+        <label for="vm-ollama">Ollama address</label>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <input id="vm-ollama" class="input" style={{ flex: 1 }} value={at} placeholder="This Mac" spellcheck={false} autoComplete="off" onInput={(e) => setAt(e.currentTarget.value)} />
+          <button type="submit" class="btn btn-outline">Use</button>
+        </div>
+        <p class="note small">To run local models on a stronger machine, such as spark.local or 10.0.0.5:11434. What you say to Shalom then goes to it over your network, unencrypted unless the address starts with https.</p>
+      </form>
       {note && <p class="note" role="status">{note}</p>}
       {error && <p class="form-error" role="alert">{error}</p>}
     </>

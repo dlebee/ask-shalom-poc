@@ -324,6 +324,11 @@ export interface Settings {
      * Shalom is the model picked for Shalom itself; empty: the default.
      */
     "shalom": session$0.ModelPick;
+
+    /**
+     * Ollama is where the local models run; empty: this Mac.
+     */
+    "ollama"?: string;
 }
 
 /**

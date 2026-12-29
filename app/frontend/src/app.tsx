@@ -93,6 +93,7 @@ export function App() {
           info={info}
           agents={agents}
           onSettings={() => setRoute('targets')}
+          onChanged={updateSettings}
           onNewAgent={() => setCreateOpen(true)}
         />
       )}

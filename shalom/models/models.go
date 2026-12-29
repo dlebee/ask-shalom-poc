@@ -20,6 +20,23 @@ import (
 // New returns the model for spec and a function that releases it.
 func New(spec string) (shalom.Model, func(), error) { return Pick(session.ModelPick{Model: spec}) }
 
+// Ollama has the local models come from the Ollama at addr; empty: this Mac's. With check it has to answer.
+func Ollama(ctx context.Context, addr string, check bool) error {
+	before := ollama.Server()
+	if err := ollama.Use(addr); err != nil {
+		return err
+	}
+	if !check || addr == "" {
+		return nil
+	}
+	if _, err := ollama.Installed(ctx); err != nil {
+		at := ollama.Server()
+		_ = ollama.Use(before)
+		return fmt.Errorf("no Ollama answers at %s. On that machine it has to listen on the network: OLLAMA_HOST=0.0.0.0 (%w)", at, err)
+	}
+	return nil
+}
+
 // Pick is New with a context size, such as 64k, for a local model.
 func Pick(p session.ModelPick) (shalom.Model, func(), error) {
 	spec := p.Model
@@ -72,8 +89,12 @@ func tokens(size string) (int, error) {
 func List(ctx context.Context) []session.Model {
 	out := []session.Model{}
 	local, _ := ollama.Installed(ctx) // Ollama not running: none
+	where := "on this Mac"
+	if h := ollama.Where(); h != "" {
+		where = "on " + h
+	}
 	for _, name := range slices.Sorted(maps.Keys(local)) {
-		m := session.Model{ID: "ollama:" + name, Name: name + ", on this Mac"}
+		m := session.Model{ID: "ollama:" + name, Name: name + ", " + where}
 		for _, s := range sizes {
 			if n, _ := tokens(s); n <= local[name] {
 				m.Windows = append(m.Windows, session.Window{Size: s})

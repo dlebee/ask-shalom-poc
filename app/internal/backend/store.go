@@ -19,6 +19,8 @@ type Settings struct {
 	Voice   VoiceSettings `json:"voice"`
 	// Shalom is the model picked for Shalom itself; empty: the default.
 	Shalom session.ModelPick `json:"shalom"`
+	// Ollama is where the local models run; empty: this Mac.
+	Ollama string `json:"ollama,omitempty"`
 }
 
 type VoiceSettings struct {
