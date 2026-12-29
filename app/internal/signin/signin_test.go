@@ -1,6 +1,8 @@
 package signin
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -38,5 +40,29 @@ func TestClaudeToken(t *testing.T) {
 	tok := "sk-ant-oat01-abcdefghijABCDEFGHIJ0123456789_-abcdefghijABCDEFGHIJ"
 	if got := claudeToken.FindString("\x1b[33m" + tok + "\x1b[39m\r\n"); got != tok {
 		t.Fatal(got)
+	}
+}
+
+// The page opens once: by us, with Grok told not to.
+func TestGrokOpensOnce(t *testing.T) {
+	tools := t.TempDir()
+	bin := filepath.Join(tools, "grok", ".grok", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+[ "$NO_OPEN_BROWSER" = 1 ] || exit 3
+echo "Open this URL in a browser to sign in:"
+echo "  https://cursor.com/api/auth/login?a=b"
+echo "  https://cursor.com/api/auth/login?a=b"
+mkdir -p "$GROK_HOME" && echo '{}' > "$GROK_HOME/auth.json"
+`
+	if err := os.WriteFile(filepath.Join(bin, "grok"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	login, err := Run(t.Context(), "grok", Options{Tools: tools, Phase: func(string) {}, Open: func(u string) error { opened = append(opened, u); return nil }})
+	if err != nil || string(login) != "{}\n" || !slices.Equal(opened, []string{"https://cursor.com/api/auth/login?a=b"}) {
+		t.Fatal(string(login), opened, err)
 	}
 }

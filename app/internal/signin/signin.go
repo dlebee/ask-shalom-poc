@@ -68,7 +68,8 @@ func grok(ctx context.Context, home string, o Options) ([]byte, error) {
 		}
 	}
 	cmd := exec.CommandContext(ctx, bin, "login")
-	cmd.Env = env("HOME="+home, "GROK_HOME="+filepath.Join(home, ".grok"), "GROK_REMOTE_CONTROL=0")
+	// It opens the page itself too, unless told not to: that made two tabs.
+	cmd.Env = env("HOME="+home, "GROK_HOME="+filepath.Join(home, ".grok"), "GROK_REMOTE_CONTROL=0", "NO_OPEN_BROWSER=1")
 	group(cmd)
 	out, w := io.Pipe()
 	cmd.Stdout, cmd.Stderr = w, w
