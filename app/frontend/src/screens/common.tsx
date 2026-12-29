@@ -64,13 +64,23 @@ export function Clock({ at }: { at?: string }) {
   return <time class="clock" dateTime={at} title={d.toLocaleString()}>{today ? time : `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`}</time>
 }
 
+// What the routing time is made of.
+function routing(t: Timing, sent: boolean) {
+  const parts = [
+    t.look && `${took(t.look)} seeing which agents are there`,
+    t.think && `${took(t.think)} the model ${sent ? 'deciding who gets it' : 'answering'}`,
+    t.pass && `${took(t.pass)} ${sent ? 'passing it on' : 'looking things up'}`,
+  ].filter((x) => !!x)
+  return parts.length ? parts.join('\n') : sent ? 'Shalom deciding who gets it, and passing it on' : 'Shalom thinking and answering'
+}
+
 // What an answer took, part by part: hearing you, deciding and passing it on, and the agent's own work.
 export function Times({ t, sent }: { t?: Timing | null; sent: boolean }) {
   if (!t) return null
   const parts = [
     t.heard && { k: t.live ? 'Heard and understood' : 'Heard', ms: t.heard, why: t.live ? 'From when you stopped talking until GPT had worked out what you want' : 'From when you stopped talking until your words were there' },
     t.held && { k: 'held', ms: t.held, why: 'Your words were shown first, so you could take them back' },
-    t.route && { k: sent ? 'routed' : 'answered', ms: t.route, why: sent ? 'Shalom deciding who gets it, and passing it on' : 'Shalom thinking and answering' },
+    t.route && { k: sent ? 'routed' : 'answered', ms: t.route, why: routing(t, sent) },
     t.agent && { k: 'worked', ms: t.agent, why: 'From when the agent got it until it was done, with any wait for you' },
   ].filter((x) => !!x)
   if (!parts.length) return null

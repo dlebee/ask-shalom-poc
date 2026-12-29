@@ -387,3 +387,20 @@ func TestNewsTogether(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// A message that went to an agent says what its routing was made of.
+func TestRoutingSplit(t *testing.T) {
+	b, _, _ := setup(t)
+	b.Agents()
+	es, err := b.Send("ask builder to tidy the docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := es[len(es)-1]
+	if e.Route == nil || e.Route.Dir != "to" || e.Route.Agent != "builder" || e.Timing == nil {
+		t.Fatalf("%+v", e)
+	}
+	if tm := e.Timing; tm.Look+tm.Think+tm.Pass > tm.Route+2 {
+		t.Fatalf("%+v", tm)
+	}
+}

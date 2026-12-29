@@ -13,12 +13,13 @@ import (
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
-// fleet holds the open targets for the refs in the settings. It never stores agents or sessions:
-// those are read live from each target.
+// fleet holds the open targets for the refs in the settings. Agents and sessions are read live from
+// each target; it only remembers which agents it saw last, to say where something went.
 type fleet struct {
 	open target.Opener
 	mu   sync.Mutex
 	tgts map[string]target.Target // by ref name
+	seen []AgentView
 }
 
 func newFleet(open target.Opener) *fleet {
@@ -93,7 +94,43 @@ func (f *fleet) agents(ctx context.Context, refs []target.Ref) []AgentView {
 		}
 		return out[i].Name < out[j].Name
 	})
+	f.mu.Lock()
+	f.seen = out
+	f.mu.Unlock()
 	return out
+}
+
+// known is find among the agents seen last, without asking the targets.
+func (f *fleet) known(id string) (AgentView, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := matching(f.seen, id)
+	if len(m) != 1 {
+		return AgentView{}, false
+	}
+	return m[0], true
+}
+
+// matching are the agents that "name", "namespace/name" or "target/namespace/name" can mean.
+func matching(agents []AgentView, id string) (matches []AgentView) {
+	parts := strings.Split(id, "/")
+	for _, a := range agents {
+		switch len(parts) {
+		case 1:
+			if a.Name == parts[0] {
+				matches = append(matches, a)
+			}
+		case 2:
+			if a.Namespace == parts[0] && a.Name == parts[1] {
+				matches = append(matches, a)
+			}
+		case 3:
+			if a.Target == parts[0] && a.Namespace == parts[1] && a.Name == parts[2] {
+				matches = append(matches, a)
+			}
+		}
+	}
+	return matches
 }
 
 func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
@@ -140,24 +177,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 
 // find resolves an agent by "name", "namespace/name" or "target/namespace/name".
 func (f *fleet) find(ctx context.Context, refs []target.Ref, id string) (AgentView, target.Target, error) {
-	parts := strings.Split(id, "/")
-	var matches []AgentView
-	for _, a := range f.agents(ctx, refs) {
-		switch len(parts) {
-		case 1:
-			if a.Name == parts[0] {
-				matches = append(matches, a)
-			}
-		case 2:
-			if a.Namespace == parts[0] && a.Name == parts[1] {
-				matches = append(matches, a)
-			}
-		case 3:
-			if a.Target == parts[0] && a.Namespace == parts[1] && a.Name == parts[2] {
-				matches = append(matches, a)
-			}
-		}
-	}
+	matches := matching(f.agents(ctx, refs), id)
 	if len(matches) == 0 {
 		return AgentView{}, nil, fmt.Errorf("no agent %q", id)
 	}

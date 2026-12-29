@@ -452,7 +452,7 @@ func (b *Backend) send(text string, tm Timing) ([]ChatEntry, error) {
 	b.mu.Unlock()
 	b.emit(EventThinking, true)
 	t0 := time.Now()
-	reply, err := b.runTurn(ctx, text)
+	reply, err := b.runTurn(ctx, text, &tm)
 	tm.Route = time.Since(t0).Milliseconds()
 	b.mu.Lock()
 	delete(b.asking, n)

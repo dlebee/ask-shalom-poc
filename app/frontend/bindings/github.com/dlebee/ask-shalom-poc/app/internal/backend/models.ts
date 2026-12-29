@@ -379,6 +379,22 @@ export interface Timing {
     "route"?: number;
 
     /**
+     * What Route is made of; the rest of it is the app's own.
+     * seeing which agents and sessions there are
+     */
+    "look"?: number;
+
+    /**
+     * the model
+     */
+    "think"?: number;
+
+    /**
+     * its tools: passing your words on, or looking something up
+     */
+    "pass"?: number;
+
+    /**
      * the agent's own work
      */
     "agent"?: number;

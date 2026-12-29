@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -35,6 +36,10 @@ type Timing struct {
 	Live  bool  `json:"live,omitempty"`  // GPT heard you: working out what you want is in Heard
 	Held  int64 `json:"held,omitempty"`  // on a call, your words shown before they went
 	Route int64 `json:"route,omitempty"` // Shalom making up its mind, and passing it on
+	// What Route is made of; the rest of it is the app's own.
+	Look  int64 `json:"look,omitempty"`  // seeing which agents and sessions there are
+	Think int64 `json:"think,omitempty"` // the model
+	Pass  int64 `json:"pass,omitempty"`  // its tools: passing your words on, or looking something up
 	Agent int64 `json:"agent,omitempty"` // the agent's own work
 }
 
@@ -105,7 +110,7 @@ func (b *Backend) router() *router.Router {
 
 // runTurn asks Shalom, then reads its steps for the chat's "→ agent · session" tag, the live pane
 // and, when the session it touched needs you, the approve/decline card.
-func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
+func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEntry, error) {
 	r := b.router()
 	rep, err := r.Ask(ctx, text)
 	if err != nil {
@@ -116,6 +121,11 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 		b.tokens = rep.Tokens
 		b.mu.Unlock()
 		b.emit(EventContext, b.ShalomContext())
+	}
+	tm.Look = rep.Prep.Milliseconds()
+	for _, st := range rep.Steps {
+		tm.Think += st.ModelTime.Milliseconds()
+		tm.Pass += st.ToolTime.Milliseconds()
 	}
 	var res turnResult
 	refs := b.st.get().Targets
@@ -128,9 +138,15 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 		default:
 			continue
 		}
-		a, _, err := b.fl.find(ctx, refs, argOf(st.Args, "agent"))
-		if err != nil {
-			continue
+		// Where it went is known already: asking every target again would only keep you waiting. What a session
+		// asks right now is not.
+		sent := strings.HasPrefix(st.Result, "Sent to ") || strings.HasPrefix(st.Result, "Started session ")
+		a, known := b.fl.known(argOf(st.Args, "agent"))
+		if !sent || !known {
+			var err error
+			if a, _, err = b.fl.find(ctx, refs, argOf(st.Args, "agent")); err != nil {
+				continue
+			}
 		}
 		name := argOf(st.Args, "session")
 		if st.Tool == "send_to_session" || st.Tool == "start_session" {
@@ -152,7 +168,7 @@ func (b *Backend) runTurn(ctx context.Context, text string) (ChatEntry, error) {
 		}
 		res.focus = &PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}
 		for _, s := range a.Sessions {
-			if s.Name == name && s.State == "needs-you" && st.Tool != "answer" {
+			if s.Name == name && s.State == "needs-you" && st.Tool != "answer" && !sent {
 				r := *route
 				r.Dir = "from"
 				res.ask = &AskView{Route: r, Question: s.Ask}
