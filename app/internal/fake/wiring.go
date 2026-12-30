@@ -69,9 +69,16 @@ func Programs() []backend.ProgramChoice {
 
 // models are the kinds of choice there are for Shalom's model.
 var models = []session.Model{
-	{ID: "ollama:qwen3.5:4b", Name: "qwen3.5:4b, on this Mac", Default: true, Windows: []session.Window{{Size: "32k"}, {Size: "8k"}, {Size: "16k"}, {Size: "64k"}, {Size: "128k"}, {Size: "256k"}}},
-	{ID: "claude:haiku", Name: "Claude Haiku, your Claude account"},
-	{ID: "claude:sonnet", Name: "Claude Sonnet, your Claude account"},
+	{ID: "ollama:qwen3.5:4b", Name: "qwen3.5:4b", Group: "Ollama · on this Mac", Default: true, Windows: []session.Window{{Size: "32k"}, {Size: "8k"}, {Size: "16k"}, {Size: "64k"}, {Size: "128k"}, {Size: "256k"}}},
+	{ID: "claude:opus", Name: "Claude Opus 5.6", Group: "Claude Code · your Claude account"},
+	{ID: "claude:sonnet", Name: "Claude Sonnet 5.6", Group: "Claude Code · your Claude account"},
+	{ID: "claude:haiku", Name: "Claude Haiku 5.5", Group: "Claude Code · your Claude account"},
+	{ID: "claude:claude-opus-5-5", Name: "Claude Opus 5.5", Group: "Claude Code · your Claude account", Older: true},
+	{ID: "claude:claude-haiku-4-5", Name: "Claude Haiku 4.5", Group: "Claude Code · your Claude account", Older: true},
+	{ID: "cursor", Name: "Cursor's own choice", Group: "Cursor · your Cursor account"},
+	{ID: "cursor:composer", Name: "Composer", Group: "Cursor · your Cursor account"},
+	{ID: "cursor:grok", Name: "Grok", Group: "Cursor · your Cursor account"},
+	{ID: "cursor:opus", Name: "Claude Opus", Group: "Cursor · your Cursor account"},
 }
 
 type discover struct{}

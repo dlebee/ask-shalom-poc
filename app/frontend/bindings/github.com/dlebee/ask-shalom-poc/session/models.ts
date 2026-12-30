@@ -102,6 +102,11 @@ export interface Model {
      * a newer one of its kind is listed too
      */
     "older"?: boolean;
+
+    /**
+     * the software that runs it, in a list of several
+     */
+    "group"?: string;
 }
 
 /**

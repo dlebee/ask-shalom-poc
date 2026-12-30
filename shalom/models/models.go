@@ -91,12 +91,12 @@ func tokens(size string) (int, error) {
 func List(ctx context.Context) []session.Model {
 	out := []session.Model{}
 	local, _ := ollama.Installed(ctx) // Ollama not running: none
-	where := "on this Mac"
+	where := "Ollama · on this Mac"
 	if h := ollama.Where(); h != "" {
-		where = "on " + h
+		where = "Ollama · on " + h
 	}
 	for _, name := range slices.Sorted(maps.Keys(local)) {
-		m := session.Model{ID: "ollama:" + name, Name: name + ", " + where}
+		m := session.Model{ID: "ollama:" + name, Name: name, Group: where}
 		for _, s := range sizes {
 			if n, _ := tokens(s); n <= local[name] {
 				m.Windows = append(m.Windows, session.Window{Size: s})
@@ -107,14 +107,15 @@ func List(ctx context.Context) []session.Model {
 	if _, err := cli.Find("claude"); err == nil {
 		for _, m := range cli.ClaudeModels(ctx) {
 			if !m.Default {
-				out = append(out, session.Model{ID: "claude:" + m.ID, Name: "Claude " + m.Name + ", your Claude account", Older: m.Older})
+				out = append(out, session.Model{ID: "claude:" + m.ID, Name: "Claude " + m.Name, Group: "Claude Code · your Claude account", Older: m.Older})
 			}
 		}
 	}
 	if _, err := cli.Find("cursor-agent"); err == nil {
-		out = append(out, session.Model{ID: "cursor", Name: "Cursor's own choice, your Cursor account"})
+		const cursors = "Cursor · your Cursor account"
+		out = append(out, session.Model{ID: "cursor", Name: "Cursor's own choice", Group: cursors})
 		for _, m := range cli.CursorModels(ctx) { // signed out: none
-			m.ID, m.Name = "cursor:"+m.ID, m.Name+", your Cursor account"
+			m.ID, m.Group = "cursor:"+m.ID, cursors
 			out = append(out, m)
 		}
 	}

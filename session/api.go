@@ -202,6 +202,7 @@ type Model struct {
 	Efforts []string `json:"efforts,omitempty"`
 	Is      string   `json:"is,omitempty"`    // the very model behind a name such as opus
 	Older   bool     `json:"older,omitempty"` // a newer one of its kind is listed too
+	Group   string   `json:"group,omitempty"` // the software that runs it, in a list of several
 }
 
 // Window is a context size. The first of a model is what it takes by itself.

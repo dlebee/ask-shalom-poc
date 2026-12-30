@@ -10,6 +10,70 @@ import { elsewhere } from './Console'
 
 const own = 'standard'
 
+type Item = Pick<Model, 'id' | 'name' | 'group' | 'older' | 'default'>
+const MANY = 8 // more than these get a field to search in
+
+// ModelList is the models under the software that runs each, with a field to find one. The arrows go through it from the
+// field, Enter takes the first found, and typing always goes to the field.
+function ModelList({ items, now, onPick }: { items: Item[]; now: string; onPick: (id: string) => void }) {
+  const [find, setFind] = useState('')
+  const box = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null)
+  const many = items.length > MANY
+  useEffect(() => {
+    const on = box.current?.querySelector<HTMLElement>('[aria-checked="true"]')
+    if (many) { field.current?.focus(); on?.scrollIntoView({ block: 'center' }) } else (on ?? box.current?.querySelector<HTMLElement>('button'))?.focus()
+  }, [])
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean)
+  const found = items.filter((x) => { const all = `${x.name} ${x.id} ${x.group ?? ''}`.toLowerCase(); return words.every((w) => all.includes(w)) })
+  const groups = [...new Set(found.map((x) => x.group ?? ''))]
+  const key = (e: KeyboardEvent) => {
+    const all = [...box.current!.querySelectorAll<HTMLElement>('button')], i = all.indexOf(document.activeElement as HTMLElement)
+    const by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (by) {
+      e.preventDefault()
+      if (many && i === 0 && by < 0) field.current?.focus()
+      else (i < 0 ? all[by > 0 ? 0 : all.length - 1] : all[(i + by + all.length) % all.length])?.focus()
+    } else if (e.key === 'Enter' && i < 0) { e.preventDefault(); if (words.length && found[0]) onPick(found[0].id) }
+    else if (many && i >= 0 && e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) field.current?.focus() // the letter lands there
+  }
+  return (
+    <div class="pop-models" onKeyDown={key}>
+      {many && <input ref={field} class="pop-find" type="search" placeholder="Search models" aria-label="Search models" value={find} spellcheck={false} autoComplete="off"
+        onInput={(e) => { setFind(e.currentTarget.value); box.current?.scrollTo({ top: 0 }) }} />}
+      <div class="pop-list" ref={box} role="radiogroup" aria-label="Model">
+        {groups.map((g) => {
+          const [what, more] = g.split(' · '), mine = found.filter((x) => (x.group ?? '') === g)
+          return (
+            <div key={g} role="group" aria-label={g || undefined}>
+              {g && <div class="pop-group"><b>{what}</b>{more && <span>{more}</span>}</div>}
+              {mine.map((x, i) => <Fragment key={x.id}>{x.older && !mine[i - 1]?.older && <span class="pop-older">Older</span>}<button type="button" role="radio" aria-checked={x.id === now} onClick={() => onPick(x.id)}><span>{x.name}</span>{x.default && !/default/i.test(x.name) && <small>default</small>}<i aria-hidden="true">✓</i></button></Fragment>)}
+            </div>
+          )
+        })}
+        {!found.length && <p class="note small">No model has “{find.trim()}” in its name.</p>}
+      </div>
+    </div>
+  )
+}
+
+// ModelSelect is a field that opens that list.
+function ModelSelect({ id, items, now, empty, onPick }: { id: string; items: Item[]; now: string; empty?: string; onPick: (id: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const of = useRef<HTMLButtonElement>(null)
+  const x = items.find((i) => i.id === now)
+  return (
+    <>
+      <button ref={of} id={id} type="button" class="select model-select" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown' && !open) { e.preventDefault(); setOpen(true) } }}>
+        <span>{x?.name ?? empty ?? 'Pick a model'}</span>
+        {x?.group && <small>{x.group.split(' · ')[0]}</small>}
+        <svg class="model-more" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
+      </button>
+      {open && <Popover label="Model" by={of} wide onClose={() => setOpen(false)}><ModelList items={items} now={now} onPick={(to) => { setOpen(false); of.current?.focus(); if (to !== now) onPick(to) }} /></Popover>}
+    </>
+  )
+}
+
 // Which model, how much context, how much effort. An empty pick is the program's own choice.
 export function ModelFields({ id, models, pick, onPick, none }: { id: string; models: Model[]; pick: ModelPick; onPick: (p: ModelPick) => void; none?: string }) {
   const m = models.find((x) => x.id === pick.model)
@@ -19,11 +83,7 @@ export function ModelFields({ id, models, pick, onPick, none }: { id: string; mo
     <>
       <div class="field">
         <label for={`${id}-model`}>Model</label>
-        <select id={`${id}-model`} class="select" value={pick.model} onChange={(e) => onPick({ model: e.currentTarget.value })}>
-          {none !== undefined && <option value="">{none}</option>}
-          {none === undefined && !m && <option value="">Pick a model</option>}
-          {models.map((x) => <option value={x.id} key={x.id}>{x.name}{x.default ? ' · default' : ''}</option>)}
-        </select>
+        <ModelSelect id={`${id}-model`} items={none === undefined ? models : [{ id: '', name: none }, ...models]} now={pick.model} onPick={(model) => onPick({ model })} />
       </div>
       {windows.length > 0 && (
         <div class="field">
@@ -53,7 +113,7 @@ addEventListener('pointerdown', (e) => { pressed = { left: e.clientX, right: e.c
 type By = { current: HTMLElement | null }
 
 // Popover stands next to what opened it, all of it in the window. A press beside it, or Escape, closes it.
-export function Popover({ label, by, onClose, children }: { label: string; by?: By; onClose: () => void; children: ComponentChildren }) {
+export function Popover({ label, by, wide, onClose, children }: { label: string; by?: By; wide?: boolean; onClose: () => void; children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState<{ left: number; top: number } | null>(null)
   const from = useRef(pressed)
@@ -75,7 +135,7 @@ export function Popover({ label, by, onClose, children }: { label: string; by?: 
     addEventListener('resize', place)
     return () => { o.disconnect(); removeEventListener('pointerdown', out, true); removeEventListener('keydown', esc, true); removeEventListener('resize', place) }
   }, [])
-  return createPortal(<div ref={box} class="popover" role="dialog" aria-label={label} style={at ?? { visibility: 'hidden' }}>{children}</div>, document.body)
+  return createPortal(<div ref={box} class={`popover ${wide ? 'as-wide' : ''}`} role="dialog" aria-label={label} style={{ ...(at ?? { visibility: 'hidden' }), ...(wide && by?.current ? { '--by': `${by.current.offsetWidth}px` } : {}) }}>{children}</div>, document.body)
 }
 
 function Choice({ name, all, now, onPick }: { name: string; all: { id: string; label: string; more?: string }[]; now: string; onPick: (id: string) => void }) {
@@ -96,12 +156,10 @@ function ModelPopover({ title, by, note, context, load, now, save, onClose, chil
   const [pick, setPick] = useState<ModelPick>({ model: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const list = useRef<HTMLDivElement>(null)
   const saved = useRef<ModelPick>({ model: '' }), last = useRef(0), line = useRef(Promise.resolve())
   useEffect(() => {
     load().then((ms) => { const p = now(ms ?? []); saved.current = p; setModels(ms ?? []); setPick(p) }).catch((e) => { setModels([]); setError(errText(e)) })
   }, [])
-  useEffect(() => { if (models) (list.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? list.current?.querySelector<HTMLElement>('button'))?.focus() }, [!models])
   const change = (p: ModelPick) => {
     const n = ++last.current
     setPick(p)
@@ -115,19 +173,10 @@ function ModelPopover({ title, by, note, context, load, now, save, onClose, chil
   }
   const m = models?.find((x) => x.id === pick.model), windows = m?.windows ?? [], efforts = m?.efforts ?? []
   const choose = (x: Model) => { if (x.id !== pick.model) change({ model: x.id, effort: x.efforts?.includes(pick.effort ?? '') ? pick.effort : undefined }) }
-  const move = (e: KeyboardEvent) => {
-    const by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
-    if (!by) return
-    e.preventDefault()
-    const all = [...list.current!.querySelectorAll('button')], i = all.indexOf(document.activeElement as HTMLButtonElement)
-    all[(i + by + all.length) % all.length]?.focus()
-  }
   return (
     <Popover label={title} by={by} onClose={onClose}>
       {!models ? <p class="note">Reading the models…</p>
-        : models.length > 0 ? <div class="pop-list" ref={list} role="radiogroup" aria-label="Model" onKeyDown={move}>
-          {models.map((x, i) => <Fragment key={x.id}>{x.older && !models[i - 1]?.older && <span class="pop-older">Older</span>}<button type="button" role="radio" aria-checked={x.id === pick.model} onClick={() => choose(x)}><span>{x.name}</span>{x.default && !/default/i.test(x.name) && <small>default</small>}<i aria-hidden="true">✓</i></button></Fragment>)}
-        </div>
+        : models.length > 0 ? <ModelList items={models} now={pick.model} onPick={(id) => { const x = models.find((o) => o.id === id); if (x) choose(x) }} />
         : !error && <p class="note">It lists no models. Is it signed in?</p>}
       {efforts.length > 0 && <Choice name="Effort" now={pick.effort ?? ''} all={[{ id: '', label: own }, ...efforts.map((x) => ({ id: x, label: x }))]} onPick={(effort) => change({ ...pick, effort })} />}
       {windows.length > 1 && <Choice name="Context" now={pick.window || windows[0].size} onPick={(window) => change({ ...pick, window })}
@@ -343,18 +392,17 @@ export function BackgroundModelFields({ onSettings }: { onSettings: (s: Settings
     try { onSettings(await Backend.SetBackground(next)) } catch (e) { setNow(before); setError(errText(e)) }
   }
   if (!models) return <p class="note">Reading the models…</p>
-  const choices = (had: string) => (
-    <>
-      <option value="">The small one on this Mac (free)</option>
-      {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-      {had && had !== 'off' && !models.some((m) => m.id === had) && <option value={had}>{had} (not there now)</option>}
-    </>
-  )
+  const items = (had: string | undefined, none: string): Item[] => [
+    { id: 'off', name: none },
+    { id: '', name: 'The small one on this Mac (free)', default: true },
+    ...models.map((m) => ({ ...m, default: false })),
+    ...(had && had !== 'off' && had !== SAME && !models.some((m) => m.id === had) ? [{ id: had, name: `${had} (not there now)` }] : []),
+  ]
   return (
     <>
       <div class="field">
         <label for="bg-all">{each ? 'All others' : 'For all of them'}</label>
-        <select class="select" id="bg-all" value={now.model.model} onChange={(e) => void save({ ...now, model: { model: e.currentTarget.value } })}>{choices(now.model.model)}<option value="off">None</option></select>
+        <ModelSelect id="bg-all" items={items(now.model.model, 'None')} now={now.model.model} onPick={(model) => void save({ ...now, model: { model } })} />
       </div>
       <label class="choice small-choice">
         <input type="checkbox" checked={each} onChange={(e) => { const on = e.currentTarget.checked; setEach(on); if (!on) void save({ ...now, each: {} }) }} />
@@ -365,11 +413,11 @@ export function BackgroundModelFields({ onSettings }: { onSettings: (s: Settings
         return (
           <div class="field" key={j.id}>
             <label for={`bg-${j.id}`}>{j.title}</label>
-            <select class="select" id={`bg-${j.id}`} value={own ?? SAME} onChange={(e) => {
-              const v = e.currentTarget.value, rest = { ...now.each }
+            <ModelSelect id={`bg-${j.id}`} items={[{ id: SAME, name: 'As above' }, ...items(own, `None: ${j.off}`)]} now={own ?? SAME} onPick={(v) => {
+              const rest = { ...now.each }
               delete rest[j.id]
               void save({ ...now, each: v === SAME ? rest : { ...rest, [j.id]: { model: v } } })
-            }}><option value={SAME}>As above</option>{choices(own ?? '')}<option value="off">None: {j.off}</option></select>
+            }} />
           </div>
         )
       })}
