@@ -116,6 +116,16 @@ func TestHandover(t *testing.T) {
 	*list, c.c.turns = []listed{{home, "x", "abcd-1", 6, "busy", 7}}, map[string]*turn{}
 	is("running", session.HandedOver)
 	fails(c.Send(t.Context(), "Docs", "and this"), "before Ask Shalom was restarted")
+	for _, l := range [][]listed{{{home, "Docs", "abcd-1", 5, "idle", 9}, {home, "x", "abcd-1", 6, "busy", 7}}, {{home, "x", "abcd-1", 6, "busy", 7}, {home, "Docs", "abcd-1", 8, "idle", 9}}} {
+		*list = l // also with Claude's own process for it
+		is("running", session.HandedOver)
+	}
+	if err := c.SetModel(t.Context(), "Docs", session.ModelPick{Model: "sonnet"}); err != nil {
+		t.Fatal(err)
+	}
+	if ss, _ := c.List(t.Context()); !strings.HasPrefix(ss[0].Model, "sonnet") {
+		t.Fatalf("%+v", ss)
+	}
 	if len(jobs) != 1 {
 		t.Fatal("started twice")
 	}

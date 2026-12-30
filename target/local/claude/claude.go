@@ -262,7 +262,7 @@ func (c *claude) once(list []listing) (out []listing) {
 			continue
 		}
 		if first := out[i]; away {
-			if mine {
+			if mine || c.leftRunning(s.ID, s.PID) {
 				out[i] = s
 			}
 		} else if here || (first.PID == 0 || first.PID != c.console(s.ID)) && !mine && (t.atWork() && first.PID == t.run.pid || s.StartedAt > first.StartedAt) {
