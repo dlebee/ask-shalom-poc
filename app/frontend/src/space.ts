@@ -331,6 +331,7 @@ export class Space {
   private bots = new Map<string, { o: THREE.Object3D; move: Pose; room: number; over?: string; at?: THREE.Vector3 }>() // over: whom it flies over. at: its place
   private floors: { x: number; z: number; y: number; r?: number; w?: number; d?: number }[] = []
   private readonly crowd = new Stroll()
+  private ties: { l: THREE.Object3D; a: THREE.Object3D; b: THREE.Object3D }[] = [] // the lines on the floor from a fork to the one it is from
   hover = '' // the robot the mouse is on stands still, to be clicked
   private had = ''
   private frame = 0
@@ -489,6 +490,17 @@ export class Space {
     }
   }
 
+  // tie lays each line between its two robots, wherever they are now.
+  private tie() {
+    for (const { l, a, b } of this.ties) {
+      const dx = b.position.x - a.position.x, dz = b.position.z - a.position.z, long = Math.hypot(dx, dz) - 1.1
+      l.visible = long > 0.05
+      l.position.set((a.position.x + b.position.x) / 2, 0.03, (a.position.z + b.position.z) / 2)
+      l.rotation.y = Math.atan2(dx, dz)
+      l.scale.z = Math.max(0.05, long)
+    }
+  }
+
   private early: { areas: Area[]; waits: [string, string][] } | null = null
   private waits: [string, string][] = []
   private arcs = new THREE.Group() // apart from the world: they are not clicked, and take no room
@@ -585,10 +597,9 @@ export class Space {
       this.bots.set(x.b.key, { ...r, room: WIDE - 0.25 })
       this.drones(x.b, color, o, r.o.position, scale)
       if (x.of < 0) return
-      const up = p.at[x.of], dx = at.x - up.x, dz = at.z - up.z
-      const l = box(0.07, 0.03, Math.max(0.1, Math.hypot(dx, dz) - 1.1), paint(color, 0.35), (at.x + up.x) / 2, 0.03, (at.z + up.z) / 2 - 0.45)
-      l.rotation.y = Math.atan2(dx, dz)
+      const l = box(0.07, 0.03, 1, paint(color, 0.35))
       o.add(l)
+      this.ties.push({ l, a: this.bots.get(all[x.of].b.key)!.o, b: r.o })
     })
     return { o, size: { w: p.w, d: p.d }, r: all.length > 1 ? Math.max(...p.at.map((a) => Math.hypot(a.x, a.z))) + ROOM : ROOM }
   }
@@ -844,6 +855,7 @@ export class Space {
 
   private draw(t: number) {
     if (moving) this.walk(t)
+    this.tie()
     for (const [key, b] of this.bots) b.move(moving ? t : 1.3, this.crowd.all.get(key))
     for (const f of this.flow) f(moving ? t : 0)
     this.renderer.render(this.scene, this.camera)
@@ -879,6 +891,7 @@ export class Space {
     this.world = new THREE.Group()
     this.scene.add(this.world)
     this.bots.clear()
+    this.ties = []
     this.doors.clear()
     this.dropArcs()
   }

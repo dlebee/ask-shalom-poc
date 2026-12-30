@@ -2,6 +2,7 @@
 // Who has nothing to do strolls about; who thinks or reads paces a bit; who types, builds or waits for you stays at its
 // place, so that you find it there, and so does who sleeps.
 // Nobody leaves its folder: each folder has one path, along the inside of its rim, and only those next to it use it.
+// When one with nothing to do goes for a walk, its forks with nothing to do fall in behind it, one after the other.
 import { banter } from './banter'
 import type { Kind } from './doing'
 
@@ -15,6 +16,7 @@ export type Walker = {
   v: number; step: number // how fast it goes, and how far it has come: its feet go by that
   goal: { way: { x: number; z: number }[]; to?: string; by: number; tx: number; tz: number } | null // tx, tz: where the one it goes to was
   wait: number // until then it stands
+  block: number // until then somebody is in its way
   act: Act; began: number; ends: number
   jolt: number; kx: number; kz: number // of a bump
   say: string
@@ -25,6 +27,7 @@ type Talk = { who: [string, string]; lines: string[]; i: number; next: number }
 
 const LONG: Record<Exclude<Act, ''>, number> = { hop: 1.3, spin: 1.1, dance: 3.2, stretch: 2, look: 2.4, wave: 1.8 }
 const NEAR = 1.42 // they touch
+const APART = 4 // points of the path between two that walk in a line
 const OUT = 3.4 // no further from the path, or it would have to walk between the others
 const free = (k: Kind) => k === 'idle' || k === 'news'
 const paces = (k: Kind) => k === 'think' || k === 'read' || k === 'web' || k === 'work'
@@ -37,6 +40,7 @@ export class Stroll {
   private quiet = 0 // no bump before that
   private t = 0
   private paths = new Map<string, Path>()
+  private lines = new Map<string, { by: number; who: string[] }>() // behind whom, which way along the path, and who, the first right behind it
   private readonly roll: () => number
 
   constructor(roll = Math.random) { this.roll = roll; this.quiet = 5 }
@@ -50,7 +54,7 @@ export class Stroll {
     for (const k of this.all.keys()) if (!keys.has(k)) this.all.delete(k)
     for (const a of actors) {
       const w = this.all.get(a.key)
-      if (!w) { this.all.set(a.key, { a, x: a.x, z: a.z, h: 0, v: 0, step: 0, goal: null, wait: this.t + this.some(1, 9), act: '', began: 0, ends: 0, jolt: 0, kx: 0, kz: 0, say: '', back: false, now: this.t }); continue }
+      if (!w) { this.all.set(a.key, { a, x: a.x, z: a.z, h: 0, v: 0, step: 0, goal: null, wait: this.t + this.some(1, 9), block: 0, act: '', began: 0, ends: 0, jolt: 0, kx: 0, kz: 0, say: '', back: false, now: this.t }); continue }
       if (w.a.x !== a.x || w.a.z !== a.z) { w.x += a.x - w.a.x; w.z += a.z - w.a.z; w.goal = null; w.back = false } // the floor was laid anew
       if (w.a.kind !== a.kind) { w.goal = null; w.back = false; w.act = ''; w.wait = this.t + this.some(0.3, 3) }
       w.a = a
@@ -109,7 +113,43 @@ export class Stroll {
     return ![...this.all.values()].some((o) => o !== w && o.a.home === w.a.home && !o.goal && way.some((p) => Math.hypot(o.x - p.x, o.z - p.z) < 1.15))
   }
 
+  // forks are all that came from it, also over others.
+  private forks(w: Walker): Walker[] { return [...this.all.values()].filter((o) => o !== w && o.a.from === w.a.key).flatMap((o) => [o, ...this.forks(o)]) }
+  private inLine(w: Walker, o: Walker) { return [...this.lines].some(([k, l]) => [w, o].every((x) => x.a.key === k || l.who.includes(x.a.key))) }
+  private leave(w: Walker) { for (const l of this.lines.values()) l.who = l.who.filter((k) => k !== w.a.key) }
+
+  // lead has its forks walk behind it. Each falls in once it has passed them, so nobody has to get by anybody.
+  private lead(w: Walker) {
+    const at = this.paths.get(w.a.home)?.at ?? [], end = w.goal?.way[w.goal.way.length - 1]
+    if (!end || !at.length || !free(w.a.kind) || [...this.lines.values()].some((l) => l.who.includes(w.a.key))) return
+    const can = (o: Walker) => free(o.a.kind) && !o.a.pinned && o.a.home === w.a.home && !this.held.has(o.a.key) && !this.talk?.who.includes(o.a.key) && this.near(o, o.a.x, o.a.z).d < OUT
+    const forks = this.forks(w).filter(can)
+    if (!forks.length) { this.lines.delete(w.a.key); return }
+    const i = this.near(w, w.x, w.z).i, by = Math.sign(this.near(w, end.x, end.z).i - i), old = this.lines.get(w.a.key)
+    const line = old ?? { by, who: [] }
+    line.who = line.who.filter((k) => forks.some((f) => f.a.key === k))
+    if (by && by !== line.by) { // it turns round: they are in its way, so they go home first
+      this.lines.delete(w.a.key)
+      if (line.who.length) { for (const f of forks) if (line.who.includes(f.a.key)) this.home(f); w.goal = null; w.wait = this.t + 3; return }
+      line.by = by
+    }
+    if (!line.by) return
+    this.lines.set(w.a.key, line)
+    const spot = (o: Walker) => line.by * this.near(o, o.x, o.z).i
+    const more = forks.filter((f) => !line.who.includes(f.a.key) && line.by * i - spot(f) >= APART - 1)
+    if (more.length) { for (const f of more) { f.goal = null; f.act = ''; this.lines.forEach((l, k) => { if (k !== w.a.key) l.who = l.who.filter((x) => x !== f.a.key) }) }
+      line.who = [...line.who, ...more.map((f) => f.a.key)].sort((a, b) => spot(this.all.get(b)!) - spot(this.all.get(a)!)) }
+    line.who.forEach((k, n) => {
+      const f = this.all.get(k)!, to = i - line.by * APART * (n + 1)
+      if (this.t < f.block || !at[to] || line.by * to <= spot(f)) return
+      if ([...this.all.values()].some((o) => o !== f && Math.hypot(o.x - at[to].x, o.z - at[to].z) < 1.2)) return
+      this.send(f, this.along(f, to))
+      f.wait = this.t + this.some(2, 5)
+    })
+  }
+
   private choose(w: Walker) {
+    this.leave(w)
     const k = w.a.kind, dice = this.roll()
     if (paces(k)) {
       w.wait = this.t + this.some(3, 9)
@@ -158,6 +198,7 @@ export class Stroll {
     dt = Math.min(dt, 0.1)
     const t = (this.t += dt)
     if (this.still && this.talk) this.hush()
+    if (this.still) this.lines.clear()
     this.converse()
     const all = [...this.all.values()]
     for (const w of all) {
@@ -180,7 +221,7 @@ export class Stroll {
       else {
         if (!roams) { if (this.away(w) > 0.03 && !w.back) { this.home(w); w.back = true } w.act = '' } // back to work
         else if (!w.goal && !w.act && t > w.wait) this.choose(w)
-        if (roams) w.back = false
+        if (roams) { w.back = false; this.lead(w) }
         if (w.goal) {
           const to = w.goal.to ? this.all.get(w.goal.to) : undefined
           if (to && Math.hypot(to.x - w.goal.tx, to.z - w.goal.tz) > 0.6) this.visit(w, to) // that one walks too
@@ -191,7 +232,7 @@ export class Stroll {
           else if (left < 0.06) { w.x = way[0].x; w.z = way[0].z; w.goal = null; w.back = false; w.wait = Math.max(w.wait, t + this.some(1, 5)) }
           else {
             face = Math.atan2(dx, dz)
-            const top = !roams ? 3.6 : paces(w.a.kind) ? 0.7 : 1.05
+            const top = !roams ? 3.6 : paces(w.a.kind) ? 0.7 : [...this.lines.values()].some((l) => l.who.includes(w.a.key)) ? 1.7 : 1.05 // who is behind catches up
             fast = Math.min(top, left * 3)
             const turn = Math.abs(Math.atan2(Math.sin(face - w.h), Math.cos(face - w.h)))
             const go = Math.min(d, fast * Math.max(0.15, 1 - turn / 1.6) * dt)
@@ -211,9 +252,16 @@ export class Stroll {
       if (a.a.home !== b.a.home || Math.hypot(b.x - a.x, b.z - a.z) >= NEAR * (a.a.size + b.a.size) / 2) continue
       const into = (w: Walker, o: Walker) => { const p = w.goal?.way[0]; return !!p && w.v > 0.2 && !w.back && (p.x - w.x) * (o.x - w.x) + (p.z - w.z) * (o.z - w.z) > 0 }
       const first = into(a, b) ? a : into(b, a) ? b : null
-      if (!first) continue
-      if (!this.talk && !this.still && t > this.quiet && this.chats(a) && this.chats(b)) { this.bump(first, first === a ? b : a); continue }
-      for (const [w, o] of [[a, b], [b, a]]) if (into(w, o)) { w.goal = null; w.wait = t + this.some(0.4, 2) }
+      if (!first) {
+        const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 1
+        if (d < 1.1 && !this.still && !a.goal && !b.goal) for (const [w, k] of [[a, -1], [b, 1]] as const) { // they came to stand in each other: they step apart
+          const x = w.x + (dx / d) * k * dt * 0.8, z = w.z + (dz / d) * k * dt * 0.8
+          if (free(w.a.kind) && !w.a.pinned && !this.held.has(w.a.key) && this.on(w, x, z, 0.6)) { w.x = x; w.z = z }
+        }
+        continue
+      }
+      if (!this.talk && !this.still && t > this.quiet && !this.inLine(a, b) && this.chats(a) && this.chats(b)) { this.bump(first, first === a ? b : a); continue }
+      for (const [w, o] of [[a, b], [b, a]]) if (into(w, o)) { w.goal = null; w.wait = t + this.some(0.4, 2); w.block = t + 0.7 }
     }
   }
 }
