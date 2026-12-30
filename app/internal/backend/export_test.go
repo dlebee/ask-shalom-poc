@@ -27,3 +27,11 @@ func (b *Backend) Manage(p PaneRef, act string) (string, error) { return b.manag
 
 // SayVoice is what its set_voice does.
 func (b *Backend) SayVoice(speaker, pace string) (string, error) { return b.setVoice(speaker, pace) }
+
+// Named is the session that words mention.
+func (b *Backend) Named(text string) string {
+	if p := b.named(text); p != nil {
+		return p.Session
+	}
+	return ""
+}

@@ -145,3 +145,29 @@ func TestTurnedTo(t *testing.T) {
 		t.Fatal(b.Current())
 	}
 }
+
+func TestNamed(t *testing.T) {
+	b, _, _ := setup(t)
+	if _, err := b.AddComputer(); err != nil {
+		t.Fatal(err)
+	}
+	b.Agents()
+	for text, want := range map[string]string{
+		"What is the Checkout bug session doing?":        "Checkout bug",
+		"how's the storefrunt redesign going":            "Storefront redesign",
+		"And in checkout fix take two?":                  "Checkout fix, take two",
+		"Is the docs session done?":                      "docs",
+		"Are the docs up to date?":                       "",
+		"Compare Checkout bug and Holiday photos":        "",
+		"Is everyone at work?":                           "",
+		"Did the checkout go through, or is there a bug": "",
+	} {
+		if got := b.Named(text); got != want {
+			t.Errorf("%q is %q, want %q", text, got, want)
+		}
+	}
+	// Answered without looking at it, it is still what the user goes on about.
+	if _, err := b.Send("What is going on in Holiday photos?"); err != nil || b.Current() == nil || b.Current().Session != "Holiday photos" {
+		t.Fatal(err, b.Current())
+	}
+}

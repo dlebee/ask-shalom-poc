@@ -203,7 +203,14 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 	if slices.ContainsFunc(res.routes, to) { // what it looked at on the way doesn't matter then
 		res.routes = slices.DeleteFunc(res.routes, func(r Route) bool { return !to(r) })
 	}
-	if len(res.routes) == 1 { // the user goes on about that one. Of several, none is meant more than the others
+	// The user goes on about the one session this was about: where it went, else the one they named (Shalom may know the
+	// answer without looking), else the only one it looked at.
+	away := slices.ContainsFunc(rep.Steps, func(st router.Step) bool {
+		return st.Tool == "manage_session" && slices.Contains([]string{"archive", "done", "give_back"}, argOf(st.Args, "action"))
+	})
+	if p := b.named(text); p != nil && !away && !slices.ContainsFunc(res.routes, to) {
+		b.turnedTo(*p)
+	} else if len(res.routes) == 1 {
 		r := res.routes[0]
 		b.turnedTo(PaneRef{Target: r.Target, Namespace: r.Namespace, Agent: r.Agent, Session: r.Session})
 	}
