@@ -123,7 +123,7 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
   const eye = kind === 'wait' ? GOLD : kind === 'failed' ? EMBER : off ? OLIVE : SKY
   const paints: Record<string, THREE.Material> = {
     Shell: shell, Dark: paint(INK), Light: paint(PAPER), Lit: paint(asleep ? 0x4a5563 : eye, asleep ? 0 : 1.1),
-    Gold: paint(asleep ? 0x8a7a55 : GOLD, asleep ? 0 : 0.45),
+    Gold: paint(asleep ? 0x8a7a55 : GOLD, asleep ? 0 : 0.45), Blush: paint(asleep ? 0x7a6a70 : 0xf08a8a, asleep ? 0 : 0.35), Spark: paint(0xffffff, asleep ? 0 : 0.9),
   }
   own.traverse((x) => {
     if (!(x instanceof THREE.Mesh)) return
@@ -135,9 +135,10 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
   const open = eyes[0].scale.y
   o.add(own)
   const above = sign(kind)
-  above.o.position.set(0, 2.45, 0)
+  above.o.position.set(0, 2.3, 0)
   o.add(above.o)
-  if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.15 }
+  if (kind === 'wait') arms[1].scale.setScalar(1.55) // to be seen beside that head
+  if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.12 }
   return {
     o, move: (t) => {
       t += at * 1.7 // not all in step
@@ -147,7 +148,7 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
       const blink = t % 4.3 < 0.12 ? 0.1 : 1
       for (const e of eyes) e.scale.y = open * blink
       if (kind === 'idle') { head.rotation.y = Math.sin(t * 0.6) * 0.3; return }
-      if (kind === 'wait') { arms[1].rotation.z = 2.3 + Math.sin(t * 6) * 0.25; return }
+      if (kind === 'wait') { arms[1].rotation.z = 1.95 + Math.sin(t * 6) * 0.3; return }
       if (kind === 'failed') { head.rotation.z = 0.16; return }
       arms.forEach((a, i) => { a.rotation.x = -1.1 + Math.sin(t * 7 + i * Math.PI) * 0.25 })
       head.rotation.y = Math.sin(t * 1.3) * 0.14
@@ -301,7 +302,12 @@ export class Space {
     this.look.zoomToCursor = true
     this.look.minDistance = 5
     this.look.maxDistance = 90
-    this.look.addEventListener('start', () => { this.back = null; this.moved = true; this.goal = null; this.before = null })
+    // A click alone moves nothing: it may be the one that ends lean, and then the view goes back.
+    const el = this.renderer.domElement, by = { x: 0, y: 0 }
+    const moves = () => { this.back = null; this.moved = true; this.goal = null; this.before = null }
+    el.addEventListener('pointerdown', (e) => { by.x = e.clientX; by.y = e.clientY })
+    el.addEventListener('pointermove', (e) => { if (e.buttons && Math.hypot(e.clientX - by.x, e.clientY - by.y) > 4) moves() })
+    el.addEventListener('wheel', moves, { passive: true })
     this.sizes = new ResizeObserver(() => this.resize())
     this.sizes.observe(host)
     this.resize()
@@ -354,7 +360,7 @@ export class Space {
     }
     this.world.updateMatrixWorld(true)
     this.arch()
-    for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.7, 0)))
+    for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.55, 0)))
     this.bounds.setFromObject(this.world)
     if (this.back && this.bots.size) { // as you left it, once those are there that you looked at
       this.camera.position.fromArray(this.back.from)
@@ -715,11 +721,11 @@ export class Space {
     for (const [key, b] of this.bots) {
       const size = b.o.scale.z
       b.o.getWorldPosition(v)
-      const top = v.clone().setY(v.y + 1.97 * size).project(this.camera)
+      const top = v.clone().setY(v.y + 1.85 * size).project(this.camera)
       v.z += size * 0.5
       const far = v.distanceTo(this.camera.position)
       v.project(this.camera)
-      const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, half = (tall / far) * 0.58 * size, mid = ((top.x + 1) / 2) * w
+      const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, half = (tall / far) * 0.68 * size, mid = ((top.x + 1) / 2) * w
       spots.push({ key, x, y, far: v.z > 1 ? Infinity : far, room: (tall / far) * b.room, body: { l: Math.min(x, mid) - half, r: Math.max(x, mid) + half, t: ((1 - top.y) / 2) * h, b: y - 3 } })
     }
     this.place(spots)
