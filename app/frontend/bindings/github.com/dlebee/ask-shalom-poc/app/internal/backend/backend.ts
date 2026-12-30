@@ -225,6 +225,13 @@ export function OpenFileOutside(p: $models.PaneRef, path: string): $CancellableP
 }
 
 /**
+ * OpenThere shows a session in its own program.
+ */
+export function OpenThere(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(169176846, p);
+}
+
+/**
  * OpenVault has the owner asked to open a vault, to reach target ("" for no one in particular).
  */
 export function OpenVault(name: string, target: string): $CancellablePromise<vault$0.State> {

@@ -7,7 +7,7 @@ import { HOME, canStart, shownState } from '../workspaces'
 import { FolderIcon } from '../icons'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
-import { Avatar, ModelUse, PaneNote, StateText, ago, errText, stateLabel, useText } from './common'
+import { Avatar, ModelUse, OpenThere, PaneNote, StateText, ago, errText, stateLabel, useText } from './common'
 import { ModelFields } from './Models'
 import { ResizeForm, sizeText } from './Size'
 import { Composer } from './Composer'
@@ -109,7 +109,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
                 {c.error ? <span class="err">{c.error}</span> : c.lines?.length ? c.lines.join('\n') : 'Nothing on its screen yet.'}
               </span>}
             </button>
-            {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (c.askThere ? <div class="session-ask"><span>{c.ask}</span></div> : (
+            {c.state === 'needs-you' && !c.ask?.startsWith('sign in:') && (c.askThere ? <div class="session-ask"><span>{c.ask}</span><OpenThere pane={{ ...ref, session: c.name }} /></div> : (
               <div class="session-ask">
                 <Ask text={c.ask || 'It is waiting for your answer.'} />
                 <div class="ask-actions">

@@ -32,7 +32,7 @@ export function Stopped({ pane, id, what, open }: { pane: PaneRef; id: string; w
       {shown && <>
         {what.command && <pre class="ask-code"><code><Shell text={what.command} /></code></pre>}
         {what.reason && <span class="muted">Claude's reason: {what.reason}</span>}
-        {!what.allowed && rules.length === 0 && <span>This one can't be put in a rule. Approve it in Claude, by naming what it may do.</span>}
+        {!what.allowed && rules.length === 0 && <span>This one can't be put in a rule. You can allow it once, in Claude.</span>}
         {!what.allowed && rules.length > 0 && <>
           <div class="ask-actions">
             {only.length > 0 && <button class="btn btn-dawn" disabled={busy} title={only.join('\n')} onClick={() => allow(false)}>Allow this command</button>}

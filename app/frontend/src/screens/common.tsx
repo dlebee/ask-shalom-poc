@@ -1,6 +1,8 @@
 // Small pieces shared by the screens.
+import { useState } from 'preact/hooks'
 import { agentColor } from '../agentColor'
-import type { Timing } from '../api'
+import { Backend } from '../api'
+import type { PaneRef, Timing } from '../api'
 
 export function ModeBadge({ mode }: { mode: string }) {
   if (mode === 'real') return null
@@ -124,5 +126,16 @@ export function ModelUse({ model, context }: { model?: string; context?: Use | n
       {effort && <span class="use-more">{effort}</span>}
       {!!context?.used && <span class="use-more">{short(context.used)}</span>}
     </>
+  )
+}
+
+// OpenThere is for what only the user can answer, and only in the program the session is open in.
+export function OpenThere({ pane }: { pane: PaneRef }) {
+  const [error, setError] = useState('')
+  return (
+    <div class="ask-actions there">
+      <button type="button" class="btn btn-dawn" onClick={() => { setError(''); Backend.OpenThere(pane).catch((e) => setError(errText(e))) }}>Answer in Claude</button>
+      <span class="muted small">{error ? <span class="err" role="alert">{error}</span> : 'Claude takes this answer only from you, in its own window.'}</span>
+    </div>
   )
 }

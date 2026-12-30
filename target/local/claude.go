@@ -51,6 +51,7 @@ type claude struct {
 	sent map[string]sent   // by session: words given to it that it hasn't answered yet
 
 	alive func(pid int) bool
+	show  func(url string) error // open.go
 
 	start func(job) (run, error) // wake.go
 	turns map[string]*turn       // by session
@@ -70,7 +71,7 @@ type claude struct {
 
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
-	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
+	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive, show: show, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }

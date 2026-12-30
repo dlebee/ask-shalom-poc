@@ -16,6 +16,7 @@ type Conversation struct {
 	Messages  []session.Message `json:"messages"`
 	State     string            `json:"state"`
 	Ask       string            `json:"ask,omitempty"`
+	AskThere  bool              `json:"askThere,omitempty"` // only its program can take the answer (OpenThere)
 	Error     string            `json:"error,omitempty"`
 	// Files are the ones the session made or names (files.Find).
 	Files []files.File `json:"files"`
@@ -44,7 +45,7 @@ func (b *Backend) Conversation(p PaneRef) Conversation {
 	}
 	for _, s := range ss {
 		if s.Name == p.Session {
-			out.State, out.Ask, out.Context, out.Model = s.State, s.Ask, s.Context, s.Model
+			out.State, out.Ask, out.AskThere, out.Context, out.Model = s.State, s.Ask, s.AskThere, s.Context, s.Model
 			out.Note, out.Progress, out.Page = s.Note, s.Progress, s.Page
 		}
 	}

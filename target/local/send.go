@@ -198,7 +198,11 @@ func (c *claude) waiting(r *row) {
 		r.Note = CantReceive
 	}
 	if r.State == string(v1.SessionNeedsYou) {
-		r.Ask, r.AskThere = "It is asking you something. Answer it in Claude.", true
+		var said []session.Message
+		if chat, err := c.talk.read(transcript(c.home, r.id)); err == nil {
+			said = chat.Messages
+		}
+		r.Ask, r.AskThere = question(said), true
 	}
 	s, ok := c.sent[r.id]
 	if !ok {

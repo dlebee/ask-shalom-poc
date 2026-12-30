@@ -116,6 +116,11 @@ type Allower interface {
 	Allow(ctx context.Context, name, message string, alike bool) (rules []string, err error)
 }
 
+// Window is a SessionClient of a program with a window of its own on this computer. Open shows a session there.
+type Window interface {
+	Open(ctx context.Context, name string) error
+}
+
 // Folders is a SessionClient whose sessions work in folders of this computer. Folder is a session's.
 type Folders interface {
 	Folder(ctx context.Context, name string) (string, error)

@@ -148,9 +148,23 @@ func (b *Backend) Allow(p PaneRef, message string, alike bool) error {
 	said := "I pressed Allow in Ask Shalom, so this project's Claude settings now have the rule " + strings.Join(rules, ", ") +
 		". If it's still needed, try again what auto mode stopped."
 	if err := b.SendDirect(p, said); err != nil {
-		return fmt.Errorf("it's allowed now, but the session couldn't be told: %w", err)
+		return fmt.Errorf("the rule is added, but the session couldn't be told: %w", err)
 	}
 	return nil
+}
+
+// OpenThere shows a session in its own program.
+func (b *Backend) OpenThere(p PaneRef) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	o, ok := sc.(target.Window)
+	if !ok {
+		return errors.New("that session has no program on this computer")
+	}
+	return o.Open(context.Background(), p.Session)
 }
 
 // AnswerSession approves or declines what a session asks, from the agent overview. An open card for

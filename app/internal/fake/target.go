@@ -91,7 +91,7 @@ func NewWorld(seed bool) *World {
 				fs.WaitsOn = []string{"Checkout fix, take two"}
 			}
 			if s[2] == "needs-you" {
-				fs.Ask, fs.AskThere = "It is asking you something. Answer it in Claude.", true
+				fs.Ask, fs.AskThere = "Auto mode stopped something, and Claude asks if it may go ahead this once.", true
 			}
 			if s[0] == "Checkout fix, take two" || s[0] == "Compare two payment libraries" || s[2] == session.Asleep && s[3] != "" {
 				fs.Parent = "Checkout bug"
@@ -588,6 +588,14 @@ func (s *sessions) Chat(_ context.Context, name string) (session.Chat, error) {
 		return session.Chat{Messages: []session.Message{}}, nil
 	}
 	return session.Chat{Available: true, Messages: basefake.Number(append(append([]session.Message{}, fs.said...), basefake.Conversation(fs.lines)...))}, nil
+}
+
+// Open opens nothing: the demo has no Claude.
+func (s *sessions) Open(_ context.Context, name string) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	_, err := s.get(name)
+	return err
 }
 
 func (s *sessions) Allow(_ context.Context, name, message string, alike bool) ([]string, error) {

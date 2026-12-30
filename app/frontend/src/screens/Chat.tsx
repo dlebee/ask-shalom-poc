@@ -9,7 +9,7 @@ import { FileCard } from './Files'
 import { Stopped } from './Stopped'
 import { RunIn } from './Run'
 import { said } from './Pictures'
-import { Clock, errText, took } from './common'
+import { Clock, OpenThere, errText, took } from './common'
 
 export function useConversation(p: PaneRef, every = 1000): Conversation | null {
   const [talk, setTalk] = useState<Conversation | null>(null)
@@ -75,10 +75,10 @@ export function SessionChat({ pane, own, talk, agent, sent, onSeen, onAnswer }: 
       {talk?.state === 'needs-you' && !talk.ask?.startsWith('sign in:') && (
         <div class="ask-card">
           <Ask text={talk.ask || `${agent} is waiting for your answer.`} />
-          <div class="ask-actions">
+          {talk.askThere ? <OpenThere pane={pane} /> : <div class="ask-actions">
             <button class="btn btn-dawn" onClick={() => onAnswer(true)}>Approve</button>
             <button class="btn btn-outline" onClick={() => onAnswer(false)}>Not yet</button>
-          </div>
+          </div>}
         </div>
       )}
       {talk?.state === 'failed' && <span class="err">{talk.ask || 'This session failed.'}</span>}

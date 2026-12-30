@@ -205,6 +205,17 @@ func entry(line []byte, calls map[string]call) []session.Message {
 
 // used is the one input of a tool that says best what it was used for.
 func used(in map[string]any) string {
+	if qs, ok := in["questions"].([]any); ok { // AskUserQuestion
+		var out []string
+		for _, q := range qs {
+			if q, ok := q.(map[string]any); ok {
+				if s, ok := q["question"].(string); ok {
+					out = append(out, s)
+				}
+			}
+		}
+		return strings.Join(out, " ")
+	}
 	for _, k := range []string{"command", "file_path", "pattern", "url", "query", "description"} {
 		if s, ok := in[k].(string); ok && s != "" {
 			r := []rune(s)

@@ -140,6 +140,11 @@ export interface Conversation {
     "messages": session$0.Message[] | null;
     "state": string;
     "ask"?: string;
+
+    /**
+     * only its program can take the answer (OpenThere)
+     */
+    "askThere"?: boolean;
     "error"?: string;
 
     /**
