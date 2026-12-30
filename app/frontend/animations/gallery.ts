@@ -10,19 +10,17 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 type Item = { id: string; name: string; when: string; moves: string; kind?: Kind; color?: string; near?: boolean; bare?: boolean; scene?: string; fixed?: boolean; none?: boolean; idea?: string }
 const parts: { title: string; text: string; items: Item[] }[] = [
-  { title: 'Your ideas, to try', text: 'These aren’t in the app yet. Compare them with what is there now, just below.', items: [
-    { id: 'idea-boxes', name: 'Checkboxes filling', when: 'Running tests, in place of the four lamps', moves: 'Three boxes fill and get their tick, one after the other. 4 seconds. Not the real test progress either.', kind: 'test', color: BLUE, idea: 'boxes' },
-    { id: 'idea-bulb', name: 'Light bulb', when: 'Thinking, in place of the three dots', moves: 'It flickers, then lights up with rays. 3 seconds.', kind: 'think', color: VIOLET, idea: 'bulb' },
-    { id: 'idea-face', name: 'Thinking face', when: 'Thinking, in place of the three dots', moves: 'It tilts its head, its eyes wander and a brow goes up. A hand is at its chin.', kind: 'think', color: TEAL, idea: 'face' },
+  { title: 'An idea, to try', text: 'This isn’t in the app yet.', items: [
+    { id: 'idea-bulb', name: 'Light bulb', when: 'When a session finishes, which has no animation today', moves: 'It flickers, then lights up with rays. 3 seconds.', kind: 'idle', color: VIOLET, idea: 'bulb' },
   ] },
   { title: 'What a session is doing', text: 'A sign floats over the robot while it works. It follows the last tool the session used.', items: [
     { id: 'write', name: 'Lines filling up', when: 'Writing or editing a file', moves: 'Three lines grow one after the other, then start over. 5 seconds.', kind: 'write', color: TEAL },
     { id: 'read', name: 'Magnifying glass', when: 'Reading files, searching the code', moves: 'It drifts in a flat figure of eight. 4.5 seconds.', kind: 'read', color: PINK },
     { id: 'run', name: 'Gear', when: 'Any command: building, installing, working on a server', moves: 'It turns steadily. 4 seconds a turn.', kind: 'run', color: VIOLET },
-    { id: 'test', name: 'Four lamps', when: 'Running tests', moves: 'Four cubes light up in turn, then go dark. 2.5 seconds. It isn’t the real test progress.', kind: 'test', color: BLUE },
+    { id: 'test', name: 'Checkboxes filling', when: 'Running tests', moves: 'Three boxes fill and get their tick, one after the other. 4 seconds. It isn’t the real test progress.', kind: 'test', color: BLUE },
     { id: 'push', name: 'Parcel taking off', when: 'Committing, pushing, working on GitHub', moves: 'A parcel rises, turns and shrinks. 2 seconds.', kind: 'push', color: TEAL },
     { id: 'web', name: 'Globe', when: 'Searching the web, reading a page, using a browser', moves: 'It turns. 8 seconds a turn.', kind: 'web', color: PINK },
-    { id: 'think', name: 'Three dots', when: 'Thinking, planning, working with helpers', moves: 'The dots hop one after the other. 2 seconds.', kind: 'think', color: VIOLET },
+    { id: 'think', name: 'Thinking face', when: 'Thinking, planning, working with helpers', moves: 'It tilts its head, its eyes wander and a brow goes up. A hand is at its chin.', kind: 'think', color: VIOLET },
   ] },
   { title: 'How the robot stands', text: 'Its body and eyes tell the state from afar, also without the sign.', items: [
     { id: 'body', name: 'Working', when: 'Under every sign above', moves: 'Both arms type, the head turns a little, the light on its chest beats. Blue eyes.', kind: 'think', color: BLUE, bare: true },
@@ -124,7 +122,7 @@ const flat = (key: string, name: string, color: string, bots: Bot[]): Area => ({
 
 function stage() {
   const host = $('#stage'), names = $('#names'), ring = $('#ring')
-  const says: Record<string, string> = { a: 'Writing', b: 'Running tests', c: 'Needs you', d: 'Pushing', e: 'Waits for “Running tests”', f: 'Asleep', g: 'Searching the web', h: 'Fork, reading', i: 'Failed', j: 'Ready' }
+  const says: Record<string, string> = { a: 'Writing', b: 'Running tests', c: 'Needs you', d: 'Pushing', e: 'Waits for “Running tests”', f: 'Asleep', g: 'Searching the web', h: 'Fork, reading', i: 'Failed', j: 'Thinking' }
   names.innerHTML = Object.entries(says).map(([k, t]) => `<span data-k="${k}">${t}</span>`).join('')
   let near = ''
   const s = view(host, (spots) => {
@@ -137,7 +135,7 @@ function stage() {
   s.show([
     flat('web', 'storefront', TEAL, [bot('a', TEAL, 'write', { helpers: ['a1', 'a2'], forks: [bot('h', TEAL, 'read')] }), bot('b', TEAL, 'test')]),
     flat('api', 'payments', PINK, [bot('c', PINK, 'wait'), bot('e', PINK, 'idle'), bot('d', PINK, 'push')]),
-    flat('ops', 'servers', VIOLET, [bot('g', VIOLET, 'web'), bot('i', VIOLET, 'failed'), bot('f', VIOLET, 'asleep'), bot('j', VIOLET, 'idle')]),
+    flat('ops', 'servers', VIOLET, [bot('g', VIOLET, 'web'), bot('i', VIOLET, 'failed'), bot('f', VIOLET, 'asleep'), bot('j', VIOLET, 'think')]),
   ], [['e', 'b']])
   const back = () => { if (!near) return; near = ''; ring.hidden = true; s.leave() }
   const go = (k: string) => { near = k; ring.hidden = true; void ring.offsetWidth; ring.hidden = false; s.lean(k) }

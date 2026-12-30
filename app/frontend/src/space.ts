@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import glb from './shalom-robot.glb?url&inline'
 import type { Kind } from './doing'
+import { boxes, face } from './signs'
 
 export type Bot = { key: string; color: string; kind: Kind; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
 export type Folder = { key: string; name: string; bots: Bot[] }
@@ -38,11 +39,6 @@ type Move = (t: number) => void
 // What floats above the desk, and how it moves. t is in seconds.
 function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
   const o = new THREE.Group()
-  const dots = (color: number, n = 3) => Array.from({ length: n }, (_, i) => {
-    const d = mesh(new THREE.SphereGeometry(0.09, 16, 12), paint(color, 0.5), (i - (n - 1) / 2) * 0.3)
-    o.add(d)
-    return d
-  })
   switch (kind) {
     case 'write': { // lines that fill up
       const lines = [0, 1, 2].map((i) => {
@@ -74,10 +70,7 @@ function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
       o.add(g)
       return { o, move: (t) => { g.rotation.z = -t * 1.6 } }
     }
-    case 'test': { // checks that light up one by one
-      const cubes = [0, 1, 2, 3].map((i) => { const c = box(0.18, 0.18, 0.18, paint(OLIVE, 0.1), (i - 1.5) * 0.27); o.add(c); return c })
-      return { o, move: (t) => cubes.forEach((c, i) => { (c.material as THREE.MeshStandardMaterial).emissiveIntensity = (t * 2) % 5 > i ? 0.9 : 0.05 }) }
-    }
+    case 'test': return boxes()
     case 'push': { // a parcel that takes off
       const p = new THREE.Group()
       p.add(box(0.34, 0.3, 0.34, paint(GOLD, 0.25)), box(0.36, 0.06, 0.36, paint(PAPER, 0.2)))
@@ -92,10 +85,7 @@ function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
       o.add(g)
       return { o, move: (t) => { g.rotation.y = t * 0.8 } }
     }
-    case 'think': {
-      const d = dots(SKY)
-      return { o, move: (t) => d.forEach((x, i) => { x.position.y = Math.max(0, Math.sin(t * 3 - i * 0.7)) * 0.2 }) }
-    }
+    case 'think': return face()
     case 'wait': { // an exclamation mark
       o.add(mesh(new THREE.CylinderGeometry(0.1, 0.05, 0.42, 16), paint(GOLD, 0.7), 0, 0.16), mesh(new THREE.SphereGeometry(0.075, 16, 12), paint(GOLD, 0.7), 0, -0.2))
       return { o, move: (t) => { o.children.forEach((c, i) => { c.position.y = (i ? -0.2 : 0.16) + Math.abs(Math.sin(t * 2.4)) * 0.18 }) } }
@@ -137,7 +127,7 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
   const open = eyes[0].scale.y
   o.add(own)
   const above = sign(kind)
-  above.o.position.set(0, 2.3, 0)
+  above.o.position.set(0, kind === 'think' ? 2.42 : 2.3, 0)
   o.add(above.o)
   if (kind === 'wait') arms[1].scale.setScalar(1.45) // to be seen beside that head
   if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.12 }
