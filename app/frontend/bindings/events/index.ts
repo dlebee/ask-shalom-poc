@@ -69,6 +69,11 @@ export const SignIn = "sign-in";
 export const Speaking = "speaking";
 
 /**
+ * Name of the custom event "terminals".
+ */
+export const Terminals = "terminals";
+
+/**
  * Name of the custom event "thinking".
  */
 export const Thinking = "thinking";

@@ -6,6 +6,7 @@ import { SettingsScreen } from './screens/Settings'
 import { MainScreen } from './screens/Main'
 import { CreateAgent } from './screens/CreateAgent'
 import { Voice } from './screens/Composer'
+import { Terminals } from './screens/Terminals'
 import { follow } from './livecall'
 
 export type Route = 'empty' | 'targets' | 'voice' | 'integrations' | 'main'
@@ -97,6 +98,7 @@ export function App() {
           onNewAgent={() => setCreateOpen(true)}
         />
       )}
+      <Terminals />
       {createOpen && (
         <CreateAgent
           onClose={() => setCreateOpen(false)}

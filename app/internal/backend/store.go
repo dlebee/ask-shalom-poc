@@ -43,6 +43,7 @@ type Settings struct {
 type BackgroundModels struct {
 	Model session.ModelPick            `json:"model"`
 	Each  map[string]session.ModelPick `json:"each,omitempty"`
+	Every int                          `json:"every"` // seconds between two rounds of reading new answers; 0: as soon as there is one
 }
 
 const OffModel = "off"

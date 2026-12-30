@@ -10,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
+	"github.com/dlebee/ask-shalom-poc/app/internal/door"
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
 	"github.com/dlebee/ask-shalom-poc/app/internal/gptlive"
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
@@ -105,7 +106,21 @@ func settingsPath(mode string) string {
 }
 
 func main() {
+	home, _ := door.Dir()
+	if len(os.Args) > 1 && os.Args[1] == "terminal" { // a session wants one: the app that is open has it
+		os.Exit(door.Call(home, os.Args[2:], os.Stdout, os.Stderr))
+	}
 	w := wiring()
+	var window *application.WebviewWindow
+	if w.Door = os.Getenv("ASKSHALOM_DOOR"); w.Mode == "real" {
+		w.Door = home
+	}
+	w.Front = func() {
+		if window != nil {
+			window.UnMinimise()
+			window.Focus()
+		}
+	}
 	be, err := backend.New(w, settingsPath(w.Mode))
 	if err != nil {
 		log.Fatal(err)
@@ -117,7 +132,7 @@ func main() {
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 	})
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "Ask Shalom",
 		Width:     1384,
 		Height:    844,

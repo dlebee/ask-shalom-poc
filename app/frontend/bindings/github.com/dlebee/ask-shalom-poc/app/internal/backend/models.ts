@@ -94,6 +94,11 @@ export interface AskView {
 export interface BackgroundModels {
     "model": session$0.ModelPick;
     "each"?: { [_ in string]?: session$0.ModelPick } | null;
+
+    /**
+     * seconds between two rounds of reading new answers; 0: as soon as there is one
+     */
+    "every": number;
 }
 
 /**
@@ -525,6 +530,18 @@ export interface TargetView {
      * Vault is the closed vault its access is kept in, when that is why it can't be reached.
      */
     "vault"?: string;
+}
+
+/**
+ * Terminal is one of them.
+ */
+export interface Terminal {
+    /**
+     * for RunRead and the others
+     */
+    "id": string;
+    "session": string;
+    "command": string;
 }
 
 /**

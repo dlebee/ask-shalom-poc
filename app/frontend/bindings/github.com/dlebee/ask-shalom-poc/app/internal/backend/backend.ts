@@ -105,6 +105,13 @@ export function Chat(): $CancellablePromise<$models.ChatEntry[] | null> {
     return $Call.ByID(3526563330);
 }
 
+/**
+ * CloseTerminal puts one away, and stops what still runs in it.
+ */
+export function CloseTerminal(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3140320672, id);
+}
+
 export function ConfigFiles(): $CancellablePromise<$models.ConfigFile[] | null> {
     return $Call.ByID(2811579221);
 }
@@ -573,6 +580,10 @@ export function TakeOverAll(p: $models.PaneRef): $CancellablePromise<string> {
 
 export function Targets(): $CancellablePromise<$models.TargetView[] | null> {
     return $Call.ByID(3763900730);
+}
+
+export function Terminals(): $CancellablePromise<$models.Terminal[] | null> {
+    return $Call.ByID(14742037);
 }
 
 /**

@@ -27,6 +27,7 @@ declare module "@wailsio/runtime" {
             "settings": backend$0.Settings;
             "sign-in": backend$0.SignInState;
             "speaking": string;
+            "terminals": backend$0.Terminal[] | null;
             "thinking": boolean;
             "transcript": backend$0.Transcript;
             "voice": backend$0.VoiceState;

@@ -66,11 +66,11 @@ type ask struct {
 
 // job is what Claude Code is started with. asks gets what is still open whenever that changes.
 type job struct {
-	id, dir, model, effort, text string
-	mode                         string             // how much it asks (--permission-mode)
-	folders                      []string           // it may work in these too
-	look                         []pictures.Picture // sent along
-	asks                         func([]ask)
+	id, name, dir, model, effort, text string
+	mode                               string             // how much it asks (--permission-mode)
+	folders                            []string           // it may work in these too
+	look                               []pictures.Picture // sent along
+	asks                               func([]ask)
 }
 
 // ending is how long Claude Code may take to end once it is done.
@@ -134,7 +134,7 @@ func (c *claude) wake(r row, text string, later bool) error {
 	}
 	text, look := pictures.Attach(c.pictures(), text)
 	t := &turn{}
-	run, err := c.start(job{id: r.id, dir: r.cwd, model: r.model, effort: r.effort, text: text, look: look, mode: rec.Mode, folders: folders, asks: func(open []ask) {
+	run, err := c.start(job{id: r.id, name: r.Name, dir: r.cwd, model: r.model, effort: r.effort, text: text, look: look, mode: rec.Mode, folders: folders, asks: func(open []ask) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		t.asks, c.at = open, time.Time{}
@@ -182,12 +182,20 @@ func (c *claude) answer(r row, yes bool, words string) error {
 	return a.reply(yes, words)
 }
 
+// inApp tells it about the terminal in the app (app/internal/door), so that it doesn't open windows of its own.
+const inApp = `You run inside Ask Shalom, an app on the user's Mac. When a command needs the user or a real terminal, run it with:
+
+~/.shalom/terminal '<command>'
+
+It opens a terminal inside the app, in front of the user, waits until the command is over, prints its output and gives its exit code. Use it for a password, a sign-in, an interactive program, and for anything that needs the user's Touch ID or 1Password approval, such as the first SSH login or git push with a key kept there: 1Password only shows its prompt for the app in front, and a login from your own shell times out unseen. Say what they are about to approve before you run it. Something that stays open, like shared SSH logins, runs with it in the background. Never open Terminal, iTerm or another terminal app, or a .command file. Everything else runs in your own shell as usual, and all the permission rules hold for commands run this way too.`
+
 // args has it ask as much as it does in Claude Desktop, so also when the user picked auto mode there. Only
 // "never ask" isn't taken over: that becomes auto, where Claude still looks at what it is about to do. A session
 // Claude Desktop doesn't know goes by the user's own settings.
 func (j job) args() []string {
 	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
 		"--permission-prompt-tool", "stdio", "--chrome"} // the user's own browser, as Claude Desktop gives it
+	args = append(args, "--append-system-prompt", inApp)
 	mode := j.mode
 	switch mode {
 	case "bypassPermissions":
@@ -230,7 +238,7 @@ func startClaude(j job) (r run, err error) {
 	}
 	cmd := exec.Command(bin, j.args()...)
 	cmd.Dir, cmd.SysProcAttr = j.dir, &syscall.SysProcAttr{Setsid: true}
-	cmd.Env = ownEnv()
+	cmd.Env = append(ownEnv(), "ASK_SHALOM_SESSION="+j.name)
 	out, err := os.CreateTemp("", "ask-shalom-*") // private to the owner
 	if err != nil {
 		return r, err

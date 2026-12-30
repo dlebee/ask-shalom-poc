@@ -28,6 +28,7 @@ export type {
     Settings,
     SignInState,
     TargetView,
+    Terminal,
     Timing,
     Transcript,
     VoiceExtras,

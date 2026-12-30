@@ -250,7 +250,7 @@ const SAME = '='
 // One model for all small jobs, or one for each.
 export function BackgroundModelFields({ onSettings }: { onSettings: (s: Settings) => void }) {
   const [models, setModels] = useState<Model[] | null>(null)
-  const [now, setNow] = useState<Settings['background']>({ model: { model: '' } })
+  const [now, setNow] = useState<Settings['background']>({ model: { model: '' }, every: 0 })
   const [each, setEach] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -281,7 +281,7 @@ export function BackgroundModelFields({ onSettings }: { onSettings: (s: Settings
         <select class="select" id="bg-all" value={now.model.model} onChange={(e) => void save({ ...now, model: { model: e.currentTarget.value } })}>{choices(now.model.model)}<option value="off">None</option></select>
       </div>
       <label class="choice small-choice">
-        <input type="checkbox" checked={each} onChange={(e) => { const on = e.currentTarget.checked; setEach(on); if (!on) void save({ model: now.model }) }} />
+        <input type="checkbox" checked={each} onChange={(e) => { const on = e.currentTarget.checked; setEach(on); if (!on) void save({ ...now, each: {} }) }} />
         <span class="choice-text"><b>Pick one for each job</b></span>
       </label>
       {each && jobs.map((j) => {
@@ -297,6 +297,13 @@ export function BackgroundModelFields({ onSettings }: { onSettings: (s: Settings
           </div>
         )
       })}
+      <div class="field">
+        <label for="bg-every">Read new answers</label>
+        <select class="select" id="bg-every" value={String(now.every)} onChange={(e) => void save({ ...now, every: Number(e.currentTarget.value) })}>
+          {[...new Set([0, 10, 30, 60, 300, 900, now.every])].sort((a, b) => a - b).map((n) => <option key={n} value={String(n)}>{n === 0 ? 'As soon as a session stops (default)' : n < 60 ? `Every ${n} seconds` : n === 60 ? 'Every minute' : `Every ${n / 60} minutes`}</option>)}
+        </select>
+        <p class="note">To find out whether a session waits for you. Each answer is read once, and nothing runs when there is no new one. Until it is read, a session that stopped may show as finished.</p>
+      </div>
       {error && <p class="form-error" role="alert">{error}</p>}
     </>
   )

@@ -41,6 +41,10 @@ type Wiring struct {
 	Background func(pick, shaloms session.ModelPick) (shalom.Model, error)
 	// Elsewhere: the user isn't at this computer, or is talking to somebody through it. nil: never.
 	Elsewhere func(onCall bool) bool
+	// Door is the folder where sessions of this computer find the script for a terminal in the app (package door); empty: none.
+	Door string
+	// Front brings the app before the user.
+	Front func()
 }
 
 // VaultKeeper is credential-vault.

@@ -45,6 +45,7 @@ const (
 	EventContext    = "context"    // session.Context, of Shalom's own model
 	EventVoice      = "voice"      // VoiceState
 	EventVoiceSetup = "voiceSetup" // VoiceSetup, while its model downloads
+	EventTerminals  = "terminals"  // []Terminal, that sessions opened in the app
 	EventSpeaking   = "speaking"   // string: the key given to ReadAloud, "" when it is quiet
 )
 
@@ -67,6 +68,7 @@ func init() {
 	application.RegisterEvent[VoiceState](EventVoice)
 	application.RegisterEvent[VoiceSetup](EventVoiceSetup)
 	application.RegisterEvent[string](EventSpeaking)
+	application.RegisterEvent[[]Terminal](EventTerminals)
 }
 
 type Backend struct {
@@ -110,10 +112,13 @@ type Backend struct {
 	taking bool     // Claude is asking the user whether sessions may be taken over
 
 	judging  atomic.Bool        // waits.go
+	round    time.Time          // when it last began, while judging is held
 	verdicts map[string]verdict // the same -> what its last answer was found to wait for
 	reminded reminder
 
-	runs runs.All // what Run was pressed on
+	runs      runs.All // what Run was pressed on, and what sessions had run
+	terminals []Terminal
+	door      io.Closer
 }
 
 func New(w Wiring, settingsPath string) (*Backend, error) {
@@ -133,6 +138,9 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 }
 
 func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
+	if b.w.Door != "" {
+		b.openDoor(b.w.Door)
+	}
 	if app := application.Get(); app != nil {
 		b.emit = func(name string, data any) { app.Event.Emit(name, data) }
 	}
@@ -150,6 +158,11 @@ func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 }
 
 func (b *Backend) ServiceShutdown() error {
+	b.mu.Lock()
+	if b.door != nil {
+		_ = b.door.Close()
+	}
+	b.mu.Unlock()
 	b.runs.Close()
 	if b.cancel != nil {
 		b.cancel()

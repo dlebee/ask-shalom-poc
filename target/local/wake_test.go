@@ -206,7 +206,7 @@ func TestAsksAsMuchAsClaude(t *testing.T) {
 		if i := slices.Index(args, "--permission-mode"); i >= 0 {
 			got = args[i+1]
 		}
-		if got != want || !slices.Contains(args, "--add-dir=/other") {
+		if got != want || !slices.Contains(args, "--add-dir=/other") || !slices.Contains(args, inApp) {
 			t.Errorf("%q: %q", mode, args)
 		}
 	}

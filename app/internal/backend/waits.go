@@ -114,10 +114,13 @@ func (b *Backend) SetBackground(m BackgroundModels) (Settings, error) {
 			return b.st.get(), fmt.Errorf("no such job: %s", job)
 		}
 	}
+	if m.Every < 0 || m.Every > 3600 {
+		return b.st.get(), fmt.Errorf("every %d seconds: it can be up to an hour", m.Every)
+	}
 	return b.st.update(func(s *Settings) { s.Background = m })
 }
 
-// judge has the background model read the last answers that nobody has judged yet, one after another.
+// judge has the background model read the last answers that nobody has judged yet, one after another, as often as the settings say.
 func (b *Backend) judge(ctx context.Context, agents []AgentView) {
 	type job struct {
 		p  PaneRef
@@ -141,6 +144,11 @@ func (b *Backend) judge(ctx context.Context, agents []AgentView) {
 	if len(jobs) == 0 || !b.judging.CompareAndSwap(false, true) {
 		return
 	}
+	if time.Since(b.round) < time.Duration(b.st.get().Background.Every)*time.Second {
+		b.judging.Store(false)
+		return
+	}
+	b.round = time.Now()
 	go func() {
 		defer b.judging.Store(false)
 		for _, j := range jobs {

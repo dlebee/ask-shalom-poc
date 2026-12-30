@@ -143,3 +143,42 @@ func TestBackgroundModels(t *testing.T) {
 		t.Fatal("no such job")
 	}
 }
+
+func TestBackgroundEvery(t *testing.T) {
+	w := fake.Wiring(true)
+	var read atomic.Int32
+	was := w.Background
+	w.Background = func(p, s session.ModelPick) (shalom.Model, error) { read.Add(1); return was(p, s) }
+	b, err := backend.New(w, filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.AddTarget(backend.ConfigFile{Path: "fake", Platform: "kevaso"}, "personal"); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{-1, 3601} {
+		if _, err := b.SetBackground(backend.BackgroundModels{Every: n}); err == nil {
+			t.Fatal(n)
+		}
+	}
+	if _, err := b.SetBackground(backend.BackgroundModels{Every: 3600}); err != nil {
+		t.Fatal(err)
+	}
+	docs := *ref(t, b, "builder", "docs")
+	b.Watch(t.Context())
+	until(t, "no first round", func() bool { return read.Load() > 0 })
+	time.Sleep(time.Second)
+	first := read.Load()
+	if err := b.SendDirect(docs, "again"); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "never done", func() bool { return of(b, docs).Unseen })
+	time.Sleep(6 * time.Second)
+	if n := read.Load(); n != first {
+		t.Fatalf("read %d more within the hour", n-first)
+	}
+	if _, err := b.SetBackground(backend.BackgroundModels{}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "not read as soon as it could", func() bool { return read.Load() > first })
+}
