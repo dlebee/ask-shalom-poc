@@ -172,6 +172,9 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 				name = m[1]
 			}
 		}
+		if sent {
+			b.wroteTo(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name})
+		}
 		route := &Route{Dir: "to", Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}
 		if st.Tool == "show_pane" || st.Tool == "show_file" || st.Tool == "session_status" || st.Tool == "read_output" {
 			route.Dir = "from"

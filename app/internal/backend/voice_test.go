@@ -403,6 +403,9 @@ func TestRoutingSplit(t *testing.T) {
 	if e.Route == nil || e.Route.Dir != "to" || e.Route.Agent != "builder" || e.Timing == nil {
 		t.Fatalf("%+v", e)
 	}
+	if now := b.Current(); now == nil || now.Agent != "builder" || now.Session != e.Route.Session {
+		t.Fatalf("the current session is %+v", now)
+	}
 	if tm := e.Timing; tm.Look+tm.Think+tm.Pass > tm.Route+2 {
 		t.Fatalf("%+v", tm)
 	}

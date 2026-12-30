@@ -80,7 +80,7 @@ func TestManage(t *testing.T) {
 	told("Tax letters is archived.")
 }
 
-// The current session is the first one used, and then only what the user picks.
+// The current session is the one written to last or picked, not one that is only looked at.
 func TestCurrent(t *testing.T) {
 	b, _, _ := setup(t)
 	if _, err := b.AddComputer(); err != nil {
@@ -108,7 +108,17 @@ func TestCurrent(t *testing.T) {
 			}
 		}
 	}
+	docs := *ref(t, b, "this-mac", "Storefront redesign")
+	if err := b.SendDirect(docs, "hi"); err != nil || *b.Current() != docs {
+		t.Fatal(err, b.Current())
+	}
+	if err := b.SendLater(to, "hi"); err != nil || *b.Current() != to {
+		t.Fatal(err, b.Current())
+	}
 	b.SetCurrent(backend.PaneRef{})
+	if err := b.SendDirect(docs, "hi"); err != nil {
+		t.Fatal(err)
+	}
 	if b.SetFocus(photos); b.Current().Session != "" {
 		t.Fatal("picked by itself", b.Current())
 	}

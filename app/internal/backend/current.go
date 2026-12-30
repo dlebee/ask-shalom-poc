@@ -17,6 +17,13 @@ func (b *Backend) SetCurrent(p PaneRef) {
 	}
 }
 
+// wroteTo makes the session that the user has just written to the current one. Not when they chose to have none.
+func (b *Backend) wroteTo(p PaneRef) {
+	if now := b.Current(); p.Session != "" && (now == nil || now.Session != "" && *now != p) {
+		b.SetCurrent(p)
+	}
+}
+
 // called is what to call a session: one of this computer goes by its name, any other by its agent's.
 func (b *Backend) called(p PaneRef) string {
 	if ref, _ := b.ref(p.Target); isComputer(ref) && p.Session != "" {

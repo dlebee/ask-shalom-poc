@@ -1,4 +1,4 @@
-// The session Shalom takes "it" for, in the top bar. It stays the same until you pick another here, or ask Shalom to switch.
+// The session Shalom takes "it" for, in the top bar. It is the one you wrote to last, until you pick another here or ask Shalom to switch.
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { AgentView, PaneRef } from '../api'
@@ -31,7 +31,7 @@ export function CurrentSession({ agents }: { agents: AgentView[] }) {
   const pick = (to: PaneRef) => { setOpen(false); void Backend.SetCurrent(to) }
   return (
     <div class="current" ref={box}>
-      <button type="button" class="current-btn" aria-haspopup="dialog" aria-expanded={open} title="The session Shalom thinks you mean when you don't name one. It only changes when you change it" onClick={() => setOpen(!open)}>
+      <button type="button" class="current-btn" aria-haspopup="dialog" aria-expanded={open} title="The session Shalom thinks you mean when you don't name one. It is the one you wrote to last, or the one you pick here" onClick={() => setOpen(!open)}>
         <span class="muted">About</span>
         {now ? <><span class={`dot dot-${shownState(now.s)}`} /><b>{refName(now.p)}</b></> : <b>{p?.session ? `${p.session} (not there now)` : 'no session'}</b>}
         <span aria-hidden="true">▾</span>
