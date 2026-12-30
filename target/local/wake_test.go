@@ -242,7 +242,7 @@ func TestMore(t *testing.T) {
 // What the user says while it is at work is kept as an attachment. Not everything there is theirs.
 func TestSaidMidway(t *testing.T) {
 	line := func(rest string) []session.Message {
-		return entry([]byte(`{"type":"attachment","uuid":"a","attachment":{"type":"queued_command","commandMode":"prompt",`+rest+`}}`), map[string]call{})
+		return entry([]byte(`{"type":"attachment","uuid":"a","attachment":{"type":"queued_command","commandMode":"prompt",`+rest+`}}`), &calls{})
 	}
 	for rest, want := range map[string]string{
 		`"prompt":"go left","origin":{"kind":"human"}`: "go left",
@@ -264,7 +264,7 @@ func TestSaidMidway(t *testing.T) {
 			t.Errorf("%s: %q", rest, got)
 		}
 	}
-	if m := entry([]byte(`{"type":"attachment","uuid":"a","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"done"}}`), map[string]call{}); len(m) != 0 {
+	if m := entry([]byte(`{"type":"attachment","uuid":"a","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"done"}}`), &calls{}); len(m) != 0 {
 		t.Error(m)
 	}
 }

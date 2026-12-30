@@ -140,6 +140,11 @@ export interface Conversation {
     "messages": session$0.Message[] | null;
 
     /**
+     * session.Chat
+     */
+    "steps"?: string[] | null;
+
+    /**
      * on their way, also those said on a call
      */
     "sent"?: session$0.Sent[] | null;

@@ -14,7 +14,8 @@ type Conversation struct {
 	Context   *session.Context  `json:"context,omitempty"`
 	Available bool              `json:"available"` // false: only its terminal can be shown
 	Messages  []session.Message `json:"messages"`
-	Sent      []session.Sent    `json:"sent,omitempty"` // on their way, also those said on a call
+	Steps     []string          `json:"steps,omitempty"` // session.Chat
+	Sent      []session.Sent    `json:"sent,omitempty"`  // on their way, also those said on a call
 	State     string            `json:"state"`
 	Ask       string            `json:"ask,omitempty"`
 	AskThere  bool              `json:"askThere,omitempty"` // only its program can take the answer (OpenThere)
@@ -55,7 +56,7 @@ func (b *Backend) Conversation(p PaneRef) Conversation {
 		out.Error = err.Error()
 		return out
 	}
-	out.Available, out.Sent = c.Available, c.Sent
+	out.Available, out.Sent, out.Steps = c.Available, c.Sent, c.Steps
 	if c.Messages != nil {
 		out.Messages = c.Messages
 		out.Files = append(out.Files, files.Find(c.Messages)...)

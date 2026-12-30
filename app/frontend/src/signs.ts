@@ -108,32 +108,37 @@ export function terminal(): Sign {
   } }
 }
 
-// A hammer that drives a nail in, three blows, and then the next one.
-export function hammer(): Sign {
-  const o = new THREE.Group(), arm = new THREE.Group(), nail = new THREE.Group(), sparks = new THREE.Group(), steel = paint(0xb9c3cf, 0.25)
-  part(o, new THREE.BoxGeometry(0.9, 0.16, 0.34), paint(0xb98249, 0.2), -0.08, -0.24)
-  part(nail, new THREE.CylinderGeometry(0.03, 0.03, 0.3, 10), steel)
-  part(nail, new THREE.CylinderGeometry(0.08, 0.08, 0.04, 14), steel, 0, 0.15)
-  nail.position.x = -0.25
-  part(arm, new THREE.BoxGeometry(0.72, 0.085, 0.085), paint(0xe0a93b, 0.3), -0.36)
-  part(arm, new THREE.BoxGeometry(0.19, 0.42, 0.19), steel, -0.72)
-  part(arm, new THREE.BoxGeometry(0.22, 0.09, 0.22), paint(INK, 0.1), -0.72, -0.2)
-  arm.position.set(0.47, 0.2, 0)
-  for (const [x, y] of [[-0.2, 0.1], [0.2, 0.1], [-0.27, 0], [0.27, 0]]) part(sparks, new THREE.BoxGeometry(0.1, 0.03, 0.03), paint(0xe0a93b, 1), x, y, 0.12, Math.atan2(y, x))
-  o.add(arm, nail, sparks)
-  return { o, move: (t) => {
-    const at = t * 1.5, k = at % 1, hits = Math.floor(at) % 4 // up slowly, down fast; the fourth beat brings a new nail
-    const deep = Math.min(3, hits + (hits < 3 && k > 0.72 ? 1 : 0)), rests = hits === 3
-    const top = 0.17 - deep * 0.075
-    nail.position.y = rests && k > 0.6 ? 0.02 : top - 0.15
-    nail.scale.setScalar(rests ? (k > 0.6 ? ease((k - 0.6) / 0.3) || 0.001 : Math.max(0.001, 1 - ease((k - 0.2) / 0.3))) : 1)
-    const low = Math.atan2(0.2 - 0.24 - top, 0.72), high = -0.95 // the angle at which it touches the nail
-    const swing = rests ? 1 : k < 0.5 ? ease(k / 0.5) : k < 0.72 ? 1 - ((k - 0.5) / 0.22) ** 2 : 0
-    arm.rotation.z = -low + (high + low) * swing
-    if (rests) arm.rotation.z = -low + (high + low) * ease(k / 0.4) * (k > 0.8 ? 1 - ease((k - 0.8) / 0.2) : 1)
-    const f = (k - 0.72) / 0.2
-    sparks.visible = !rests && f > 0 && f < 1
-    sparks.position.set(-0.25, top, 0)
-    sparks.scale.setScalar(0.7 + f)
-  } }
+// What it does when it builds: a hammer for its right hand, and on the floor before it a plank with a nail. swing is how far
+// its arm is raised, from the arm hanging down. Three blows drive the nail in, then comes the next one.
+export function hammering(): Sign & { tool: THREE.Object3D; swing: (t: number) => number } {
+  const o = new THREE.Group(), tool = new THREE.Group(), nail = new THREE.Group(), sparks = new THREE.Group(), steel = paint(0xb9c3cf, 0.25)
+  part(o, new THREE.BoxGeometry(0.95, 0.13, 0.36), paint(0xb98249, 0.2), 0.3, 0.07, 0.86)
+  part(nail, new THREE.CylinderGeometry(0.028, 0.028, 0.22, 10), steel, 0, -0.11)
+  part(nail, new THREE.CylinderGeometry(0.075, 0.075, 0.035, 14), steel)
+  for (const [x, y] of [[-0.22, 0.1], [0.22, 0.1], [-0.3, 0.02], [0.3, 0.02]]) part(sparks, new THREE.BoxGeometry(0.13, 0.04, 0.04), paint(0xe0a93b, 1), x, y, 0.08, Math.atan2(y, x))
+  o.add(nail, sparks)
+  // From the hand on, bent up a bit against the arm.
+  part(tool, new THREE.BoxGeometry(0.08, 0.86, 0.08), paint(0xe0a93b, 0.3), 0, -0.27)
+  part(tool, new THREE.BoxGeometry(0.21, 0.2, 0.42), steel, 0, -0.65)
+  part(tool, new THREE.BoxGeometry(0.24, 0.23, 0.09), paint(INK, 0.1), 0, -0.65, -0.19)
+  tool.position.set(0.195, -0.3, 0.08)
+  tool.rotation.x = -0.6
+  const beat = (t: number) => ({ k: (t * 1.5) % 1, n: Math.floor(t * 1.5) % 4 }) // the fourth brings a new nail
+  return {
+    o, tool,
+    swing: (t) => {
+      const { k, n } = beat(t), low = 0.84 - n * 0.05, high = 1.9
+      if (n === 3) return 0.7 + (high - 0.7) * ease(k / 0.8) * 0.5
+      const from = n === 0 ? 0.7 + (high - 0.7) * 0.5 : low + 0.05 // where the beat before ended
+      return k < 0.5 ? from + (high - from) * ease(k / 0.5) : k < 0.7 ? high - (high - low) * ((k - 0.5) / 0.2) ** 2 : low
+    },
+    move: (t) => {
+      const { k, n } = beat(t), deep = Math.min(3, n + (n < 3 && k > 0.7 ? 1 : 0)), f = (k - 0.7) / 0.25
+      nail.position.set(0.455, n === 3 && k > 0.5 ? 0.31 : 0.31 - deep * 0.05, 0.86)
+      nail.scale.setScalar(n === 3 ? Math.max(0.001, k > 0.5 ? ease((k - 0.5) / 0.3) : 1 - ease((k - 0.15) / 0.25)) : 1)
+      sparks.visible = n < 3 && f > 0 && f < 1
+      sparks.position.copy(nail.position)
+      sparks.scale.setScalar(0.7 + f)
+    },
+  }
 }

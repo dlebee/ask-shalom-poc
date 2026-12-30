@@ -52,6 +52,7 @@ type claude struct {
 	given map[string][]given // on their way, by session
 
 	alive func(pid int) bool
+	above func() map[int]int     // each process, and the one that started it
 	show  func(url string) error // open.go
 
 	start func(job) (run, error) // wake.go
@@ -72,7 +73,7 @@ type claude struct {
 
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
-	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, show: show, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
+	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, above: above, show: show, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }
@@ -173,6 +174,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 			list[i].Name = recs[s.ID].Title
 		}
 	}
+	list, runs := c.runs(list, recs)
 	list = append(list, asleep...)
 	rows, named, dirs := []row{}, map[string]int{}, map[string]string{}
 	for _, s := range list {
@@ -208,7 +210,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 		rows[i].Parent, rows[i].From = names[parents[rows[i].id]], names[from[rows[i].id]]
 		c.waiting(&rows[i])
 		if rows[i].State != session.Asleep {
-			rows[i].Helpers = c.helpers(c.paths[rows[i].id], rows[i].Started)
+			rows[i].Helpers = append(c.helpers(c.paths[rows[i].id], rows[i].Started), runs[rows[i].id]...)
 		}
 	}
 	c.waitsOn(rows, recs)

@@ -1,9 +1,12 @@
 package local
 
 import (
+	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,4 +47,50 @@ func (c *claude) helpers(path string, started time.Time) (out []session.Helper) 
 		out = append(out, session.Helper{ID: strings.TrimPrefix(filepath.Base(base), "agent-"), Task: task})
 	}
 	return out
+}
+
+// runs takes out what a session has started by a command, such as claude -p in a script: Claude lists it like a session.
+// It is a helper of that session. by is their sessions' ids.
+func (c *claude) runs(list []listing, recs map[string]record) (rest []listing, by map[string][]session.Helper) {
+	ids := map[int]string{}
+	for _, l := range list {
+		if l.PID > 0 {
+			ids[l.PID] = l.ID
+		}
+	}
+	var up map[int]int
+	by = map[string][]session.Helper{}
+	for _, l := range list {
+		of := ""
+		if recs[l.ID].ID == "" && l.PID > 0 && c.above != nil {
+			if up == nil {
+				up = c.above()
+			}
+			for p, n := up[l.PID], 0; p > 1 && n < 20; p, n = up[p], n+1 {
+				if ids[p] != "" { // the outermost: that is the one the user knows
+					of = ids[p]
+				}
+			}
+		}
+		if of == "" || of == l.ID {
+			rest = append(rest, l)
+			continue
+		}
+		by[of] = append(by[of], session.Helper{ID: "run-" + short(l.ID), Task: "Claude in " + filepath.Base(l.CWD)})
+	}
+	return rest, by
+}
+
+func above() map[int]int {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "/bin/ps", "-axo", "pid=,ppid=").Output()
+	up := map[int]int{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if f := strings.Fields(l); len(f) == 2 {
+			pid, _ := strconv.Atoi(f[0])
+			up[pid], _ = strconv.Atoi(f[1])
+		}
+	}
+	return up
 }

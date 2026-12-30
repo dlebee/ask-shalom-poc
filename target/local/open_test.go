@@ -12,7 +12,7 @@ func TestQuestion(t *testing.T) {
 	line := `{"type":"assistant","uuid":"u","message":{"content":[{"type":"tool_use","id":"1","name":"AskUserQuestion","input":{"questions":[{"question":"Which one?"},{"question":"When?"}]}}]}}`
 	for want, msgs := range map[string][]session.Message{
 		"Auto mode stopped something, and Claude asks if it may go ahead this once.": {{Role: session.RoleYou, Text: "go"}, {Role: session.RoleBlocked, Text: "x"}, agent},
-		"Which one? When?":                 entry([]byte(line), map[string]call{}),
+		"Which one? When?":                 entry([]byte(line), &calls{}),
 		"Claude asks for your permission.": {{Role: session.RoleTool, Text: "Bash: ls"}},
 		"Claude is asking you something.":  {{Role: session.RoleYou, Text: "go"}, agent},
 	} {

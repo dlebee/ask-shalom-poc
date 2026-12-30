@@ -92,7 +92,7 @@ func TestHandled(t *testing.T) {
 }
 
 func TestSpoken(t *testing.T) {
-	m := entry([]byte(`{"type":"user","uuid":"a","message":{"content":"<system-reminder>\nx\n</system-reminder>\n\nSpoken on a voice call, by a caller who may not know of the latest messages above: I will send it: now."}}`), map[string]call{})
+	m := entry([]byte(`{"type":"user","uuid":"a","message":{"content":"<system-reminder>\nx\n</system-reminder>\n\nSpoken on a voice call, by a caller who may not know of the latest messages above: I will send it: now."}}`), &calls{})
 	if len(m) != 1 || m[0].Text != "I will send it: now." {
 		t.Fatalf("%+v", m)
 	}

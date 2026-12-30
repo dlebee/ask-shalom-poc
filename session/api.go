@@ -205,6 +205,9 @@ type Output struct {
 // Chat is a session's conversation. Where it comes from (a program's record, a structured engine) is
 // the service's business; what the session is doing and asks is in Session.
 type Chat struct {
+	// Steps are the tools at work right now ("Bash: go build ./..."), with more of a command than its message has. When
+	// none is, those used last, unless something was said since. Only for sessions of this computer.
+	Steps []string `json:"steps,omitempty"`
 	// Available is false when this session has no conversation to show, only its terminal.
 	Available bool      `json:"available"`
 	Messages  []Message `json:"messages"`

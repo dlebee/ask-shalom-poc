@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import glb from './shalom-robot.glb?url&inline'
 import type { Kind } from './doing'
-import { boxes, face, hammer, keyboard, terminal } from './signs'
+import { boxes, face, hammering, keyboard, terminal } from './signs'
 
 export type Bot = { key: string; color: string; kind: Kind; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
 export type Folder = { key: string; name: string; bots: Bot[] }
@@ -41,8 +41,18 @@ function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
   const o = new THREE.Group()
   switch (kind) {
     case 'write': return keyboard()
-    case 'build': return hammer()
     case 'run': return terminal()
+    case 'work': { // a gear
+      const g = new THREE.Group()
+      g.add(mesh(new THREE.TorusGeometry(0.2, 0.08, 10, 28), paint(SKY, 0.35)))
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2, tooth = box(0.12, 0.12, 0.12, paint(SKY, 0.35), Math.cos(a) * 0.32, Math.sin(a) * 0.32)
+        tooth.rotation.z = a
+        g.add(tooth)
+      }
+      o.add(g)
+      return { o, move: (t) => { g.rotation.z = -t * 1.6 } }
+    }
     case 'read': { // a magnifying glass
       const g = new THREE.Group()
       g.add(mesh(new THREE.TorusGeometry(0.22, 0.05, 12, 32), paint(SKY, 0.4)))
@@ -108,8 +118,9 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
   const body = part('Body'), head = part('Head'), chest = part('Chest'), eyes = [part('EyeL'), part('EyeR')], arms = [part('ArmL'), part('ArmR')]
   const open = eyes[0].scale.y
   o.add(own)
-  const above = sign(kind)
-  above.o.position.y += kind === 'write' ? 0 : kind === 'think' || kind === 'run' ? 2.42 : 2.3 // the keyboard is in its hands
+  const builds = kind === 'build' ? hammering() : null, above = builds ?? sign(kind)
+  if (builds) { arms[1].add(builds.tool); own.rotation.y = builds.o.rotation.y = -0.85 } // from the side its blows are seen
+  above.o.position.y += kind === 'write' || builds ? 0 : kind === 'think' || kind === 'run' ? 2.42 : 2.3 // the keyboard is in its hands
   o.add(above.o)
   if (kind === 'wait') arms[1].scale.setScalar(1.45) // to be seen beside that head
   if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.12 }
@@ -124,6 +135,15 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
       if (kind === 'idle') { head.rotation.y = Math.sin(t * 0.6) * 0.3; return }
       if (kind === 'wait') { arms[1].rotation.z = 1.35 + Math.sin(t * 6) * 0.25; return }
       if (kind === 'failed') { head.rotation.z = 0.16; return }
+      if (builds) {
+        const up = builds.swing(t)
+        body.position.y = 0.06 // it stands firm, or it would miss
+        arms[1].rotation.x = -up
+        arms[0].rotation.x = -0.7
+        head.rotation.x = 0.16 - up * 0.07 // its eyes on the nail
+        head.rotation.y = 0.12
+        return
+      }
       arms.forEach((a, i) => { a.rotation.x = -1.1 + Math.sin(t * 7 + i * Math.PI) * 0.25 })
       head.rotation.y = Math.sin(t * 1.3) * 0.14
       chest.scale.setScalar(0.75 + Math.abs(Math.sin(t * 2.2)) * 0.35)

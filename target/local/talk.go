@@ -92,12 +92,12 @@ func (t *talk) read(path string) (session.Chat, error) {
 	if from > 0 {
 		_, _ = in.ReadBytes('\n') // the rest of a line cut in two
 	}
-	msgs, err := said(in)
+	msgs, steps, err := said(in)
 	if err != nil {
 		return none, err
 	}
 	t.path, t.size, t.mod = path, st.Size(), st.ModTime()
-	t.chat = session.Chat{Available: true, Messages: msgs}
+	t.chat = session.Chat{Available: true, Messages: msgs, Steps: steps}
 	return t.chat, nil
 }
 
@@ -114,13 +114,13 @@ var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*|
 
 // said does what program/claude does with jq inside an agent: keeps what was said and the names of the
 // tools used, and leaves out results, thinking, subagents and Claude Code's own notes.
-func said(in *bufio.Reader) ([]session.Message, error) {
+func said(in *bufio.Reader) ([]session.Message, []string, error) {
 	var kept []string
-	calls := map[string]call{}
+	calls := &calls{open: map[string]call{}}
 	for {
 		line, err := in.ReadBytes('\n')
 		if err != nil && err != io.EOF {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, m := range entry(line, calls) {
 			b, _ := json.Marshal(m)
@@ -131,7 +131,11 @@ func said(in *bufio.Reader) ([]session.Message, error) {
 		}
 	}
 	msgs := prog.Program{}.ParseTranscript(strings.Join(kept, "\n"))
-	return append([]session.Message{}, msgs[max(0, len(msgs)-mostSaid):]...), nil
+	steps := calls.steps()
+	if len(calls.open) == 0 && len(msgs) > 0 && msgs[len(msgs)-1].Role != session.RoleTool {
+		steps = nil
+	}
+	return append([]session.Message{}, msgs[max(0, len(msgs)-mostSaid):]...), steps, nil
 }
 
 // call is a tool that was used, until its result comes.
@@ -140,8 +144,61 @@ type call struct {
 	in   map[string]any
 }
 
-// entry is what one line of the file holds. calls are those before it without a result yet.
-func entry(line []byte, calls map[string]call) []session.Message {
+// calls are the tools used so far without a result yet, and those of the last answer: Claude uses several at once.
+type calls struct {
+	open map[string]call
+	of   string // the answer
+	last []string
+	step map[string]string // of those in last
+}
+
+func (c *calls) use(answer, id string, u call) {
+	if answer != c.of || c.step == nil { // what is still open of an earlier answer was cut short
+		c.open, c.of, c.last, c.step = map[string]call{}, answer, nil, map[string]string{}
+	}
+	c.open[id] = u
+	c.last = append(c.last, id)
+	c.step[id] = u.name + ": " + most(u.in)
+}
+
+func (c *calls) steps() []string {
+	var out []string
+	for _, id := range c.last {
+		if _, open := c.open[id]; open || len(c.open) == 0 {
+			out = append(out, c.step[id])
+		}
+	}
+	return out
+}
+
+// most is used with nearly all of a long command, but not the files that are written out in it.
+func most(in map[string]any) string {
+	s, ok := in["command"].(string)
+	if !ok {
+		return used(in)
+	}
+	var out []string
+	end := ""
+	for _, l := range strings.Split(s, "\n") {
+		if end != "" {
+			if strings.TrimSpace(l) == end {
+				end = ""
+			}
+			continue
+		}
+		if m := hereDoc.FindStringSubmatch(l); m != nil {
+			end = m[1]
+		}
+		out = append(out, l)
+	}
+	r := []rune(strings.Join(out, "\n"))
+	return string(r[:min(4000, len(r))])
+}
+
+var hereDoc = regexp.MustCompile(`<<-?\s*['"\\]?(\w+)`)
+
+// entry is what one line of the file holds. calls are those before it.
+func entry(line []byte, calls *calls) []session.Message {
 	var l struct {
 		Type      string `json:"type"`
 		UUID      string `json:"uuid"`
@@ -151,6 +208,7 @@ func entry(line []byte, calls map[string]call) []session.Message {
 		Compacted bool   `json:"isCompactSummary"`
 		Denial    string `json:"toolDenialKind"`
 		Message   struct {
+			ID      string          `json:"id"`
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 		Attachment struct { // what the user said while it was at work
@@ -212,10 +270,10 @@ func entry(line []byte, calls map[string]call) []session.Message {
 			}
 		case "tool_use":
 			m.Role, m.Text = session.RoleTool, p.Name+": "+used(p.Input)
-			calls[p.ID] = call{p.Name, p.Input}
+			calls.use(l.Message.ID, p.ID, call{p.Name, p.Input})
 		case "tool_result":
-			of, ok := calls[p.Of]
-			delete(calls, p.Of)
+			of, ok := calls.open[p.Of]
+			delete(calls.open, p.Of)
 			if s, isText := p.Said.(string); ok && isText && l.Denial == "automode-blocked" {
 				m.Role, m.Text, m.Blocked = session.RoleBlocked, "Stopped by auto mode: "+of.name+" "+used(of.in), blocked(of.name, of.in, s)
 			}

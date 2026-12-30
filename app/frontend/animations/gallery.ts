@@ -16,12 +16,13 @@ const parts: { title: string; text: string; items: Item[] }[] = [
   { title: 'What a session is doing', text: 'A sign floats over the robot while it works. It follows the last tool the session used.', items: [
     { id: 'write', name: 'Keyboard', when: 'Writing or editing a file', moves: 'A keyboard in its hands. Keys go down and light up as it types. Nothing above its head.', kind: 'write', color: TEAL },
     { id: 'read', name: 'Magnifying glass', when: 'Reading files, searching the code', moves: 'It drifts in a flat figure of eight. 4.5 seconds.', kind: 'read', color: PINK },
-    { id: 'run', name: 'Console', when: 'Any other command, or working on a server', moves: 'A command is typed, then its output comes line by line. 3.6 seconds.', kind: 'run', color: VIOLET },
-    { id: 'build', name: 'Hammer and nail', when: 'Building or installing', moves: 'Three blows drive a nail in, with sparks, then comes the next one. 2.7 seconds.', kind: 'build', color: PINK },
+    { id: 'run', name: 'Console', when: 'Any other command, also on a server', moves: 'A command is typed, then its output comes line by line. 3.6 seconds.', kind: 'run', color: VIOLET },
+    { id: 'build', name: 'Hammer and nail', when: 'Building or installing', moves: 'The hammer is in its right hand. Three blows drive a nail into a plank on the floor, with sparks, then comes the next one. 2.7 seconds.', kind: 'build', color: PINK },
+    { id: 'work', name: 'Gear', when: 'Any other tool, or when it isn’t known yet', moves: 'It turns steadily. 4 seconds a turn.', kind: 'work', color: BLUE },
     { id: 'test', name: 'Checkboxes filling', when: 'Running tests', moves: 'Three boxes fill and get their tick, one after the other. 4 seconds. It isn’t the real test progress.', kind: 'test', color: BLUE },
     { id: 'push', name: 'Parcel taking off', when: 'Committing, pushing, working on GitHub', moves: 'A parcel rises, turns and shrinks. 2 seconds.', kind: 'push', color: TEAL },
     { id: 'web', name: 'Globe', when: 'Searching the web, reading a page, using a browser', moves: 'It turns. 8 seconds a turn.', kind: 'web', color: PINK },
-    { id: 'think', name: 'Thinking face', when: 'Thinking, planning, working with helpers', moves: 'It tilts its head, its eyes wander and a brow goes up. A hand is at its chin.', kind: 'think', color: VIOLET },
+    { id: 'think', name: 'Thinking face', when: 'Really thinking, or planning', moves: 'It tilts its head, its eyes wander and a brow goes up. A hand is at its chin.', kind: 'think', color: VIOLET },
   ] },
   { title: 'How the robot stands', text: 'Its body and eyes tell the state from afar, also without the sign.', items: [
     { id: 'body', name: 'Working', when: 'Under every sign above', moves: 'Both arms type, the head turns a little, the light on its chest beats. Blue eyes.', kind: 'think', color: BLUE, bare: true },

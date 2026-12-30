@@ -4,7 +4,7 @@ import { askLine } from '../ask'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { AgentView, AppInfo, PaneRef, SessionView } from '../api'
 import { agentColor } from '../agentColor'
-import { type Doing, doing } from '../doing'
+import { type Doing, doing, doingAll } from '../doing'
 import { type Bot, FLY, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
@@ -19,17 +19,19 @@ const WATCHED = 12
 type One = { key: string; pane: PaneRef; s: SessionView; doing: Doing; forks: One[]; more: number }
 
 // Watch says what one session does, each time that changes.
-function Watch({ pane, onStep }: { pane: PaneRef; onStep: (d: Doing) => void }) {
+function Watch({ pane, helped, onStep }: { pane: PaneRef; helped: boolean; onStep: (d: Doing) => void }) {
   const talk = useConversation(pane, 2500)
   const last = talk?.messages?.[talk.messages.length - 1]
-  const step = last?.role === 'tool' ? last.text : ''
+  const steps = talk?.steps ?? [], step = steps.length ? steps.join('\0') : last?.role === 'tool' ? last.text : ''
   const note = talk?.note ?? '' // the agent's own words for it
   const role = last?.role ?? ''
   useEffect(() => {
     if (!talk) return
-    const d = step ? doing(step) : { kind: 'think' as const, text: role === 'you' ? 'Reading your message' : 'Thinking' }
+    const d = steps.length ? doingAll(steps) : step ? doing(step)
+      : role === 'you' ? { kind: 'think' as const, text: 'Thinking' } // about what it was told; after its own words it goes on working
+        : { kind: 'work' as const, text: helped ? 'Its sub-agents are at work' : 'Working' }
     onStep(note ? { ...d, text: note } : d)
-  }, [step, note, role, !talk])
+  }, [step, note, role, helped, !talk])
   return null
 }
 
@@ -38,7 +40,7 @@ const calm = (s: SessionView): Doing => {
     case 'needs-you': return { kind: 'wait', text: s.waiting || askLine(s.ask ?? '') || 'Needs you' }
     case 'failed': return { kind: 'failed', text: 'Failed' }
     case 'asleep': return { kind: 'asleep', text: s.waitsOn?.length ? `Waits for ${s.waitsOn.join(', ')}` : 'Asleep' }
-    case 'running': return { kind: 'think', text: 'Working' }
+    case 'running': return { kind: 'work', text: 'Working' }
   }
   return { kind: 'idle', text: s.waitsOn?.length ? `Waits for ${s.waitsOn.join(', ')}` : s.helpers?.length ? 'Its sub-agents are at work' : 'Ready' }
 }
@@ -177,7 +179,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
 
   return (
     <section class="space" aria-label="3D view">
-      {running.map((x) => <Watch key={x.key} pane={x.pane} onStep={(d) => setSteps((s) => ({ ...s, [x.key]: d }))} />)}
+      {running.map((x) => <Watch key={x.key} pane={x.pane} helped={!!x.s.helpers?.length} onStep={(d) => setSteps((s) => ({ ...s, [x.key]: d }))} />)}
       <div class="space-host" ref={host} tabIndex={0}
         onKeyDown={(e) => { const k = keys[e.key]; if (!k || e.metaKey || e.ctrlKey || e.altKey) return; e.preventDefault(); space.current?.step(k) }}
         onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY } }}

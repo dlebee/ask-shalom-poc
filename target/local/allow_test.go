@@ -87,7 +87,7 @@ func TestAddRules(t *testing.T) {
 }
 
 func TestStopped(t *testing.T) {
-	msgs, err := said(bufio.NewReader(strings.NewReader(`{"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr merge 1"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"t3","name":"mcp__x__send","input":{}}]}}
+	msgs, _, err := said(bufio.NewReader(strings.NewReader(`{"type":"assistant","uuid":"a","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"gh pr merge 1"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}},{"type":"tool_use","id":"t3","name":"mcp__x__send","input":{}}]}}
 {"type":"user","uuid":"b","toolDenialKind":"automode-blocked","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Permission was denied. Reason: [Unwanted Actions]. More."}]}}
 {"type":"user","uuid":"c","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"Reason: [Not this]"}]}}
 {"type":"user","uuid":"d","toolDenialKind":"automode-blocked","message":{"content":[{"type":"tool_result","tool_use_id":"t3","is_error":true,"content":"denied"}]}}`)))
