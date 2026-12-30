@@ -31,6 +31,7 @@ type record struct {
 		Dirs []string `json:"directories"`
 	} `json:"sessionPermissionUpdates"` // what the user allowed in it so far
 	Fork string `json:"forkedFromSessionId"`
+	Told bool   `json:"reported,omitempty"` // of ours: the session it is from has its report
 	Last struct {
 		Category string `json:"status_category"`
 		Needs    string `json:"needs_action"`

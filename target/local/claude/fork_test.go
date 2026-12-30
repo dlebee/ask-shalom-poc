@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -132,4 +133,52 @@ func TestFork(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 	ends <- nil
+}
+
+// TestOwed: a fork got done while the app was closed. Its report comes once, when the app is open again.
+func TestOwed(t *testing.T) {
+	c, list, home := machine(t)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "conf"))
+	dir := filepath.Join(c.c.desktop, "org", "user")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "local_1.json"), []byte(`{"sessionId":"local_1","cliSessionId":"abcd-1","title":"Docs","cwd":"`+home+`","lastActivityAt":`+strconv.FormatInt(time.Now().UnixMilli(), 10)+`}`), 0o600)
+	said := filepath.Join(home, "conf", "projects", "x", "ef-2.jsonl")
+	_ = os.MkdirAll(filepath.Dir(said), 0o755)
+	_ = os.WriteFile(said, []byte(`{"type":"assistant","uuid":"u1","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"All counted."}]}}`+"\n"), 0o600)
+	r := record{ID: forkIDs + "ef-2", Claude: "ef-2", Title: "Counter", CWD: home, ActiveAt: time.Now().UnixMilli()}
+	r.Spawned.From, r.Spawned.Wake = "local_1", true
+	if err := c.c.keepForks([]record{r}); err != nil {
+		t.Fatal(err)
+	}
+	jobs := make(chan job, 9)
+	c.c.start = func(j job) (run, error) {
+		jobs <- j
+		return run{pid: 7, wait: func() error { return nil }, stop: func() {}}, nil
+	}
+	look := func() {
+		if _, err := c.List(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	*list = []listed{{home, "Counter", "ef-2", 1, "busy", 7}} // it goes on without the app
+	look()
+	time.Sleep(50 * time.Millisecond)
+	if len(jobs) > 0 {
+		t.Fatal("a report before it is done")
+	}
+	*list = []listed{}
+	look()
+	select {
+	case j := <-jobs:
+		if j.id != "abcd-1" || !strings.Contains(j.text, "All counted.") {
+			t.Fatalf("%+v", j)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no report")
+	}
+	look()
+	time.Sleep(50 * time.Millisecond)
+	if len(jobs) > 0 {
+		t.Error("the report came twice")
+	}
 }

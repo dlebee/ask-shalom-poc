@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -119,8 +120,33 @@ func (c *client) Fork(ctx context.Context, id, name, task string) (string, error
 	return name, nil
 }
 
+// owed gives the reports of forks that got done while the app wasn't open: they go on without it. c.mu is held.
+func (c *claude) owed(rows []row) {
+	all := c.forks()
+	var due []record
+	for i, f := range all {
+		if f.Told || f.Spawned.Wake != true || c.turns[f.Claude] != nil || !slices.ContainsFunc(rows, func(r row) bool { return r.id == f.Claude && r.State == session.Asleep }) {
+			continue
+		}
+		due = append(due, f)
+		all[i].Told = true // before it is given: better none than one each time
+	}
+	if len(due) == 0 || c.keepForks(all) != nil {
+		return
+	}
+	for _, f := range due {
+		for _, r := range c.records() {
+			if r.ID == f.Spawned.From && r.Claude != "" {
+				go (&client{c: c}).report(r.Claude, f.Claude, f.Title, nil)
+				break
+			}
+		}
+	}
+}
+
 // report gives the session a fork is from its last words, once that one is done with what it is doing itself.
 func (c *client) report(to, fork, name string, failed error) {
+	_, _ = c.c.changeFork(fork, func(r *record) { r.Told = true })
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	text := fmt.Sprintf("From Ask Shalom, not from the user: the forked session “%s” is done.", name)

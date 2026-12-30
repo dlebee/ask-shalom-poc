@@ -1,6 +1,6 @@
 // Where the robots walk, whom they bump into and what comes of it. Only numbers here: space.ts draws them.
 // Who has nothing to do strolls about; who thinks or reads paces a bit; who types, builds or waits for you stays at its
-// place, so that you find it there. Asleep, one walks now and then too, without noticing.
+// place, so that you find it there, and so does who sleeps.
 // Nobody leaves its folder: each folder has one path, along the inside of its rim, and only those next to it use it.
 import { banter } from './banter'
 import type { Kind } from './doing'
@@ -98,20 +98,19 @@ export class Stroll {
     if (own.d > OUT) return -1
     for (let n = 0; n < 10; n++) {
       const i = own.i + Math.round(this.some(-most, most) / STEP), p = at[i]
-      if (p && Math.hypot(p.x - w.x, p.z - w.z) > 0.8 && ![...this.all.values()].some((o) => o !== w && Math.hypot(o.x - p.x, o.z - p.z) < 1.5)) return i
+      if (p && Math.hypot(p.x - w.x, p.z - w.z) > 0.8 && ![...this.all.values()].some((o) => o !== w && Math.hypot(o.x - p.x, o.z - p.z) < 1.45) && this.clear(w, i)) return i
     }
     return -1
   }
 
+  // clear: nobody stands in the way there. They have no room to go round each other.
+  private clear(w: Walker, to: number) {
+    const way = this.along(w, to)
+    return ![...this.all.values()].some((o) => o !== w && o.a.home === w.a.home && !o.goal && way.some((p) => Math.hypot(o.x - p.x, o.z - p.z) < 1.15))
+  }
+
   private choose(w: Walker) {
     const k = w.a.kind, dice = this.roll()
-    if (k === 'asleep') {
-      if (this.away(w) > 0.1) { w.wait = this.t + this.some(14, 50); return this.home(w) } // back to bed
-      w.wait = this.t + this.some(14, 50)
-      const i = dice < 0.6 ? this.spot(w, 3) : -1
-      if (i >= 0) this.send(w, this.along(w, i))
-      return
-    }
     if (paces(k)) {
       w.wait = this.t + this.some(3, 9)
       const i = dice < 0.7 ? this.spot(w, 2.4) : -1
@@ -133,7 +132,7 @@ export class Stroll {
   private bump(a: Walker, b: Walker) {
     const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) || 1, hard = 1.9
     a.kx = (-dx / d) * hard; a.kz = (-dz / d) * hard
-    b.kx = (dx / d) * hard * 0.6; b.kz = (dz / d) * hard * 0.6
+    if (b.a.kind !== 'asleep') { b.kx = (dx / d) * hard * 0.6; b.kz = (dz / d) * hard * 0.6 } // that one isn't moved by anything
     a.jolt = b.jolt = 1
     a.goal = b.goal = null
     a.act = b.act = ''
@@ -173,7 +172,7 @@ export class Stroll {
       }
       const other = this.talk?.who.includes(w.a.key) ? this.all.get(this.talk.who[this.talk.who[0] === w.a.key ? 1 : 0]) : undefined
       let face = 0, fast = 0
-      const roams = !this.still && !w.a.pinned && (free(w.a.kind) || paces(w.a.kind) || w.a.kind === 'asleep')
+      const roams = !this.still && !w.a.pinned && (free(w.a.kind) || paces(w.a.kind))
       if (other) { // to each other, but never with its back to you
         const a = Math.atan2(other.x - w.x, other.z - w.z)
         face = w.a.kind === 'asleep' ? w.h : Math.max(-1.05, Math.min(1.05, a))
@@ -189,10 +188,10 @@ export class Stroll {
           while (way.length > 1 && Math.hypot(way[0].x - w.x, way[0].z - w.z) < 0.45) way.shift()
           const dx = way[0].x - w.x, dz = way[0].z - w.z, d = Math.hypot(dx, dz), left = d + (way.length - 1) * STEP
           if (roams && t > w.goal.by) w.goal = null // it can't get there
-          else if (left < 0.06) { w.x = way[0].x; w.z = way[0].z; w.goal = null; w.back = false; w.wait = w.a.kind === 'asleep' && this.away(w) > 0.1 ? t + this.some(3, 8) : Math.max(w.wait, t + this.some(1, 5)) }
+          else if (left < 0.06) { w.x = way[0].x; w.z = way[0].z; w.goal = null; w.back = false; w.wait = Math.max(w.wait, t + this.some(1, 5)) }
           else {
             face = Math.atan2(dx, dz)
-            const top = !roams ? 2.6 : w.a.kind === 'asleep' ? 0.45 : paces(w.a.kind) ? 0.7 : 1.05
+            const top = !roams ? 3.6 : paces(w.a.kind) ? 0.7 : 1.05
             fast = Math.min(top, left * 3)
             const turn = Math.abs(Math.atan2(Math.sin(face - w.h), Math.cos(face - w.h)))
             const go = Math.min(d, fast * Math.max(0.15, 1 - turn / 1.6) * dt)

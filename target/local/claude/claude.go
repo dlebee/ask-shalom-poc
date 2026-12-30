@@ -125,6 +125,7 @@ func (c *claude) list(ctx context.Context) ([]row, error) {
 		return nil, err
 	}
 	c.rows, c.at = rows, c.now()
+	c.owed(rows)
 	for _, r := range rows {
 		c.ids[r.Name] = r.id
 	}

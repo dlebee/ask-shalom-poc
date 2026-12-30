@@ -224,8 +224,8 @@ function writing(text: string, high: number, room: number, color: string): THREE
 
 type Size = { w: number; d: number }
 
-// The free band inside the rim of a folder, for walks: this wide, and its path so far from the rim.
-const BAND = 1.3, INSET = 0.82
+// The path for walks in a folder: along its rim, so far inside. It takes no room of its own.
+const INSET = 0.74
 const on = (f: { x: number; z: number; r?: number; w?: number; d?: number }) => (x: number, z: number, edge: number) =>
   f.r ? Math.hypot(x - f.x, z - f.z) <= f.r - edge : Math.abs(x - f.x) <= f.w! / 2 - edge && Math.abs(z - f.z) <= f.d! / 2 - edge
 // Both begin beside the name, go round the back, and end at its other side.
@@ -564,7 +564,7 @@ export class Space {
 
   private roundArea(a: Area): Disc {
     const base = new THREE.Color(a.color)
-    const folders = a.folders.map((f) => this.disc(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, BAND, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
+    const folders = a.folders.map((f) => this.disc(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
     return a.flat ? folders[0] : this.disc('', a.name, 0.8, '#FFFFFF', folders, 0.15, 0.2, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)))
   }
 
@@ -638,7 +638,7 @@ export class Space {
   private area(a: Area) {
     const base = new THREE.Color(a.color)
     const ratio = Math.min(2, this.shape())
-    const folders = a.folders.map((f) => this.plate(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, BAND, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
+    const folders = a.folders.map((f) => this.plate(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, a.flat ? 0.35 : 0.25, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
     if (a.flat) return folders[0]
     return this.plate('', a.name, 0.8, '#FFFFFF', folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
   }
