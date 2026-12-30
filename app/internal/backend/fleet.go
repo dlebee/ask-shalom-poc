@@ -78,6 +78,8 @@ type AgentView struct {
 	// Computer: this is a computer of the owner's, and its sessions are their own. What is said in
 	// one is read when the owner opens it or asks, and its last answer by the background model (waits.go); nothing can be created or changed on it.
 	Computer bool `json:"computer,omitempty"`
+	// Starts: sessions can be started all the same, and what they do stopped.
+	Starts bool `json:"starts,omitempty"`
 }
 
 func isComputer(ref target.Ref) bool { return ref.Platform == local.Platform }
@@ -201,6 +203,9 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			v.Login = a.Status.Login.State
 		}
 		if sc, err := t.Sessions(ctx, target.AgentRef{Namespace: v.Namespace, Name: v.Name}); err == nil {
+			if s, ok := sc.(target.Starter); ok {
+				v.Starts = s.Starts()
+			}
 			var both sync.WaitGroup
 			both.Go(func() { v.Workspaces = f.workspaces(ctx, v, sc) })
 			ss, err := sc.List(ctx)

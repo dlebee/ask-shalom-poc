@@ -100,7 +100,7 @@ function ModelButton({ model, context, what, gpt, onClick }: { model?: string; c
 }
 
 // On this computer Claude Desktop runs the sessions that are open there, with its own choice.
-const elsewhere = (s?: SessionView) => !!s && (s.owner === 'desktop' || s.owner === 'terminal')
+const elsewhere = (s?: SessionView) => !!s && ['desktop', 'terminal', 'codex'].includes(s.owner ?? '')
 
 // SessionModelDialog changes the model and effort of one session. s is there for one of this computer.
 export function SessionModelDialog({ pane, model, context, s, hand, onClose }: { pane: PaneRef; model?: string; context?: Use | null; s?: SessionView; hand?: Hand; onClose: () => void }) {
@@ -122,7 +122,7 @@ export function SessionModelDialog({ pane, model, context, s, hand, onClose }: {
     <Scrim onClose={onClose}>
       <div class="dialog archive-ask" role="dialog" aria-modal="true" aria-label={`Model for ${pane.session}`}>
         <b>{modelWords(model) || 'Its model'}</b>
-        <span class="small">{s!.owner === 'terminal' ? 'This session is open in a terminal. Change its model there, with /model.' : `This session is open in Claude Desktop, which runs it. Change its model there${s!.handover ? ', or take it over and change it here' : ''}.`}</span>
+        <span class="small">{s!.owner === 'codex' ? 'This session is open in ChatGPT. Change its model there.' : s!.owner === 'terminal' ? 'This session is open in a terminal. Change its model there, with /model.' : `This session is open in Claude Desktop, which runs it. Change its model there${s!.handover ? ', or take it over and change it here' : ''}.`}</span>
         <span class="ask-actions">
           {s!.handover === 'can' && hand && <button class="btn btn-hi" disabled={s!.state === 'running' || s!.state === 'needs-you'} onClick={() => { hand(pane, s!); onClose() }}>Take over</button>}
           <button class="btn btn-outline" onClick={onClose}>Close</button>

@@ -645,7 +645,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
       <div class="agent-head">
         <div class="middle-head">
           {!onClose && <button class="back-btn" title={`All of ${pane.agent}'s sessions`} aria-label={`All of ${pane.agent}'s sessions`} onClick={onAgent}>←</button>}
-          <h1 title="Straight to this session, without Shalom"><Avatar of={agentOf(pane)} small /> {!own && <>{pane.agent} · </>}{workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} {own && it && (it.owner ? <OwnerMark of={it.owner} words /> : <span class="owner chip" title="Write to it here, or open it in Claude">Not open anywhere</span>)} <SpeakerButton {...readSession(pane)} /></h1>
+          <h1 title="Straight to this session, without Shalom"><Avatar of={agentOf(pane)} small /> {!own && <>{pane.agent} · </>}{workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} {own && it && (it.owner ? <OwnerMark of={it.owner} words /> : <span class="owner chip" title={agent?.starts ? 'Write to it here' : 'Write to it here, or open it in Claude'}>Not open anywhere</span>)} <SpeakerButton {...readSession(pane)} /></h1>
         </div>
         <div class="head-tools">
         {talk && !talk.error && (!own || it) && <SessionModel pane={pane} model={talk.model} context={talk.context} s={own ? it : undefined} hand={hand} />}
@@ -654,6 +654,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
           {(!own || made.length > 0) && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
           {!own && <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>}
         </div>}
+        {agent?.starts && own && it?.state === 'running' && <button class="btn btn-outline btn-sm" title="End what it is doing. The session stays" onClick={() => { setError(''); Backend.StopSession(pane).catch((e) => setError(errText(e))) }}>Stop</button>}
         {it && <HandButton p={pane} s={it} hand={hand} />}
         {it && canBeDone(it) && <button class="btn btn-outline btn-sm" title="It comes back when something happens in it" onClick={() => finish(pane, it, true)}>✓ Done for now</button>}
         {it && !it.snoozed && <button class="btn btn-outline btn-sm" aria-haspopup="menu" title="Out of sight for a while. Shalom tells you when it's back" onClick={(e) => { e.stopPropagation(); onMenu(e, pane, it, true) }}>Snooze</button>}

@@ -24,3 +24,31 @@ func TestNotForAComputer(t *testing.T) {
 		t.Fatal("another agent on this computer")
 	}
 }
+
+func TestPrograms(t *testing.T) {
+	ref, err := With(Ref(), "codex", true)
+	if err != nil || ref.Context != "claude,codex" {
+		t.Fatal(ref, err)
+	}
+	tg, err := target.Open(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{Name, "chatgpt"} { // opening one starts nothing
+		if _, err := tg.Sessions(t.Context(), target.AgentRef{Namespace: Namespace, Name: name}); err != nil {
+			t.Error(err)
+		}
+	}
+	if only, err := With(ref, "claude", false); err != nil || only.Context != "codex" {
+		t.Error(only, err)
+	}
+	if back, err := With(ref, "codex", false); err != nil || back != Ref() {
+		t.Error(back, err)
+	}
+	if _, err := With(Ref(), "claude", false); err == nil {
+		t.Error("a computer with nothing on it")
+	}
+	if _, err := With(Ref(), "abacus", true); err == nil {
+		t.Error("a program there isn't")
+	}
+}

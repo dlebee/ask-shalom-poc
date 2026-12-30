@@ -502,6 +502,13 @@ export function ShalomPicture(path: string): $CancellablePromise<string> {
 }
 
 /**
+ * ShowProgram adds the owner's sessions in one program of this computer, by its kind, or takes them away again.
+ */
+export function ShowProgram(kind: string, shown: boolean): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(3416493843, kind, shown);
+}
+
+/**
  * SignIn signs in to the agent's program on this Mac, in the browser, and gives the login to the
  * target as the agent's secret. Progress goes out as events; one sign-in runs at a time.
  */
@@ -551,6 +558,13 @@ export function StopLearning(): $CancellablePromise<void> {
  */
 export function StopListening(): $CancellablePromise<string> {
     return $Call.ByID(567132545);
+}
+
+/**
+ * StopSession ends what a session of this computer is doing, where its program lets others do that. The session stays.
+ */
+export function StopSession(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(3345658344, p);
 }
 
 /**
