@@ -35,6 +35,8 @@ type VoiceSettings struct {
 	Engine     string  `json:"engine"` // who you are on a call with: gpt-live, else this Mac
 	Wake       bool    `json:"wake"`   // GPT Live waits for "Shalom" when a call has gone quiet
 	Quiet      int     `json:"quiet"`  // seconds of silence before GPT Live hangs up; 0 is a minute
+	Word       bool    `json:"word"`   // a call on this Mac does nothing until it hears "Shalom"
+	Awake      int     `json:"awake"`  // seconds of quiet until that is needed again; 0 is 20, less is every time
 	PushToTalk bool    `json:"pushToTalk"`
 	LiveCall   bool    `json:"liveCall"`
 	ReadAloud  bool    `json:"readAloud"` // speak every answer, not only in a call

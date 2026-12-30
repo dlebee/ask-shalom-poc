@@ -249,7 +249,7 @@ export function CallStrip() {
   }, [holding])
   if (!onCall) return null
   const name = voice.to?.agent ?? 'Shalom'
-  const doing: Record<string, string> = { opening: 'Getting ready…', calling: 'Connecting, just talk', hearing: 'Listening', waiting: 'Paused. Press Resume or say “Shalom”', listening: 'Listening', holding: 'About to send', sending: 'Sending…', working: `${name} is working…`, answering: `${name} is speaking` }
+  const doing: Record<string, string> = { opening: 'Getting ready…', calling: 'Connecting, just talk', hearing: 'Listening', waiting: 'Paused. Press Resume or say “Hey Shalom”', listening: 'Listening', holding: 'About to send', sending: 'Sending…', working: `${name} is working…`, answering: `${name} is speaking` }
   const words = live || voice.text
   const deaf = voice.muted && ['listening', 'hearing', 'waiting'].includes(voice.phase)
   return (

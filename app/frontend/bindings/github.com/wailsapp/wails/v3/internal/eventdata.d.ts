@@ -21,7 +21,9 @@ declare module "@wailsio/runtime" {
             "current": backend$0.PaneRef;
             "file": backend$0.FileAt;
             "focus": backend$0.PaneRef;
+            "open": backend$0.PaneRef;
             "renamed": backend$0.Renamed;
+            "screen": string;
             "settings": backend$0.Settings;
             "sign-in": backend$0.SignInState;
             "speaking": string;

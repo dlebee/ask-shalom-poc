@@ -395,6 +395,18 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
                 </label>
               )
             })}
+            {engine !== 'gpt-live' && (
+              <label class="choice small-choice">
+                <input type="checkbox" checked={v.word} onChange={(e) => save({ word: e.currentTarget.checked })} />
+                <span class="choice-text"><b>Only listen after “Hey Shalom” or “Ask Shalom”</b><span>The call stays on, and ignores everything else that is said. Once you have called it, just keep talking.</span></span>
+              </label>
+            )}
+            {engine !== 'gpt-live' && v.word && (
+              <label class="choice small-choice">
+                <span class="choice-text"><b>Say it again after a silence of</b><span>Counted from your last words, or from the end of its answer.</span></span>
+                <select value={String(v.awake || 20)} onChange={(e) => save({ awake: Number(e.currentTarget.value) })}>{[[-1, 'none: every time'], [10, '10 seconds'], [20, '20 seconds'], [60, '1 minute'], [300, '5 minutes']].map(([n, t]) => <option key={n} value={String(n)}>{t}</option>)}</select>
+              </label>
+            )}
             {engine === 'gpt-live' && (
               <label class="choice small-choice">
                 <span class="choice-text"><b>Hang up when nobody speaks for</b><span>A call counts by the minute, also while it is quiet.</span></span>

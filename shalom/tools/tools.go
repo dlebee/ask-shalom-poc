@@ -41,6 +41,9 @@ type Tool struct {
 // ManageActions are what manage_session can do.
 var ManageActions = []string{"take_over", "give_back", "done", "not_done", "archive", "rename"}
 
+// ScreenActions are what set_screen can do, and what it says then.
+var ScreenActions = map[string]string{"open_panel": "Here it is.", "close_panel": "Closed.", "3d_on": "Here is the 3D view.", "3d_off": "The 3D view is closed."}
+
 // AllSessions stands for every session of an agent.
 const AllSessions = "all"
 
@@ -59,7 +62,9 @@ type Set struct {
 	Manage func(ctx context.Context, tgt string, a target.AgentRef, sessionName, action, title string) (string, error)
 	// SetVoice changes how Shalom itself speaks, and says how it does now. Nil where there is no app.
 	SetVoice func(speaker, pace string) (string, error)
-	Speakers []string // who can speak
+	// SetScreen changes what the app shows: one of ScreenActions. Nil where there is no app.
+	SetScreen func(action string) error
+	Speakers  []string // who can speak
 	// Open opens a target from its ref; nil is target.Open (the registered platforms).
 	Open target.Opener
 
@@ -364,7 +369,7 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "read_panes", Description: "Read the status panes (one line per session) of one agent, or of every agent when agent is empty. Use it for 'what is going on' questions.",
 			Parameters: obj(map[string]any{"agent": prop("string", "Optional agent; empty for all agents."), "target": targetP})},
 			Call: s.readPanes},
-		{Tool: shalom.Tool{Name: "show_pane", Description: "Bring one session forward on the user's screen and make it the current one. Also for 'switch to it' and 'let's talk about it'.",
+		{Tool: shalom.Tool{Name: "show_pane", Description: "Bring one session forward on the user's screen and make it the current one. Also for 'open the vault session', 'switch to it' and 'let's talk about it'.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Terminal: true, Call: s.showPane},
 		{Tool: shalom.Tool{Name: "show_file", Description: "Open a page or file an agent already made (a report, dashboard, picture or document) on the user's screen. Use it for 'show me the report'. To have a new page made, send the request to the agent: it can show pages on its pane.",
@@ -382,7 +387,7 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "answer", Description: "Answer a session that needs you (state needs-you): approve or decline what it asks. Only when the user clearly says yes or no.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "approve": prop("boolean", "true to approve, false to decline."), "target": targetP}, "agent", "session", "approve")},
 			Terminal: true, Call: s.answer},
-		{Tool: shalom.Tool{Name: "stop_session", Description: "Stop (end) one session of an agent. Only when the user asks to stop or close it.",
+		{Tool: shalom.Tool{Name: "stop_session", Description: "Stop (end) one session of an agent. Only when the user asks to stop it.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Terminal: true, Call: s.stopSession},
 		{Tool: shalom.Tool{Name: "create_agent", Description: "Create a new agent on a target. Only when the user asks for a new agent. The user decides its size: leave out what they did not say, and it tells you what to ask them.",
@@ -414,6 +419,17 @@ func (s *Set) Tools() []Tool {
 		all = append(all, Tool{Tool: shalom.Tool{Name: "manage_session", Description: "Take over (own) a session of the user's computer from Claude Desktop, give it back, mark it done for now or not_done, archive or rename it. Nothing is said to the session.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "The session; \"all\" to take over or give back every one."), "action": map[string]any{"type": "string", "enum": acts, "description": "done: the user has finished with it for now. give_back: only when they say to give it back."}, "title": prop("string", "rename: its new name."), "target": targetP}, "agent", "session", "action")},
 			Terminal: true, Call: s.manageSession})
+	}
+	if s.SetScreen != nil {
+		all = append(all, Tool{Tool: shalom.Tool{Name: "set_screen", Description: "Open or close the side panel on the right, when no session is named ('open this session'), or turn the 3D view on or off.",
+			Parameters: obj(map[string]any{"action": map[string]any{"type": "string", "enum": []any{"open_panel", "close_panel", "3d_on", "3d_off"}}}, "action")},
+			Terminal: true, Call: func(_ context.Context, args map[string]any) (string, error) {
+				says, ok := ScreenActions[str(args, "action")]
+				if !ok {
+					return "", errors.New("action must be open_panel, close_panel, 3d_on or 3d_off")
+				}
+				return says, s.SetScreen(str(args, "action"))
+			}})
 	}
 	if s.SetVoice != nil {
 		who := []any{}
@@ -898,7 +914,7 @@ func (s *Set) showPane(ctx context.Context, args map[string]any) (string, error)
 				if s.OnShow != nil {
 					s.OnShow(e.Target, target.AgentRef{Namespace: m.Namespace, Name: m.Name}, p)
 				}
-				return fmt.Sprintf("Showing %s/%s: %s. %s", agentName(e), p.Name, p.State, p.Message), nil
+				return fmt.Sprintf("Showing %s: %s. %s", place(e, c, p.Name), p.State, p.Message), nil
 			}
 		}
 		return "", fmt.Errorf("agent %s has no session %q", agentName(e), name)

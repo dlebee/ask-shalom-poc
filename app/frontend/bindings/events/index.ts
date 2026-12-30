@@ -39,9 +39,19 @@ export const File = "file";
 export const Focus = "focus";
 
 /**
+ * Name of the custom event "open".
+ */
+export const Open = "open";
+
+/**
  * Name of the custom event "renamed".
  */
 export const Renamed = "renamed";
+
+/**
+ * Name of the custom event "screen".
+ */
+export const Screen = "screen";
 
 /**
  * Name of the custom event "settings".

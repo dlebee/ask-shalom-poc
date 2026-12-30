@@ -58,6 +58,7 @@ type voiceRun struct {
 	took   time.Duration    // to have your last words once you stopped talking
 	saying string           // what is being spoken
 	muted  bool
+	awake  time.Time // when you last talked with it: soon after, it needs no wake word
 }
 
 func (r *voiceRun) state() VoiceState {
@@ -263,8 +264,9 @@ func (b *Backend) Mute(on bool) error {
 	return nil
 }
 
-// ResumeCall goes on with a GPT call that hung up because nobody talked.
+// ResumeCall goes on with a call that waits for the wake word.
 func (b *Backend) ResumeCall() {
+	b.wake()
 	if b.w.Live != nil {
 		b.w.Live.Resume()
 	}
@@ -297,6 +299,44 @@ func (b *Backend) StopVoice() {
 
 // ---- a call ----
 
+// awakeFor is how long after the last words a call needs no wake word, unless VoiceSettings.Awake says.
+const awakeFor = 20 * time.Second
+
+// wake has the call listen to whatever is said next.
+func (b *Backend) wake() {
+	b.mu.Lock()
+	run := b.voice
+	if run == nil || run.mode != "call" {
+		b.mu.Unlock()
+		return
+	}
+	run.awake = time.Now()
+	was := run.phase
+	b.mu.Unlock()
+	if was == "waiting" && b.st.get().Voice.Engine != GPTLive {
+		b.setPhase(run, "listening", "")
+	}
+}
+
+// needsWord: what is said now is only for the call if it calls Shalom.
+func (b *Backend) needsWord(run *voiceRun) bool {
+	v := b.st.get().Voice
+	if !v.Word {
+		return false
+	}
+	long := time.Duration(v.Awake) * time.Second
+	if v.Awake == 0 {
+		long = awakeFor
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch run.phase {
+	case "answering", "holding", "sending":
+		return false
+	}
+	return time.Since(run.awake) > long
+}
+
 // call runs turns while it keeps listening: a sound from you stops the answer being spoken, and a
 // new sentence replaces the wait for the last one's answer. The agent itself keeps working.
 func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript) {
@@ -326,7 +366,9 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 	if run.to != nil {
 		start("", false) // a question already waiting is said first
 	}
-	cut := "" // what a sound stopped us saying
+	b.wake()                      // it was called with a click
+	cut := ""                     // what a sound stopped us saying
+	since, called := false, false // the sentence being said began while it was awake; it was only called
 	tk := time.NewTicker(300 * time.Millisecond)
 	defer tk.Stop()
 	for {
@@ -336,12 +378,29 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 		case tr, ok = <-ch:
 		case <-tk.C: // news waits until nobody is talking or working on something
 			b.mu.Lock()
-			quiet := run.phase == "listening" && !run.talking && run.pending == ""
+			listens := run.phase == "listening" || run.phase == "waiting"
+			quiet := listens && !run.talking && run.pending == ""
 			b.mu.Unlock()
+			if to := map[bool]string{true: "waiting", false: "listening"}[b.needsWord(run)]; quiet {
+				b.rest(run, to)
+			}
 			select {
 			case <-cur.sent:
 			default:
 				quiet = false // your words are on their way
+			}
+			if quiet && called {
+				called = false
+				cur.cancel()
+				tctx, cancel := context.WithCancel(ctx)
+				cur.cancel = cancel
+				go func() {
+					b.sayIn(tctx, run)("Yes?", "")
+					b.mu.Lock()
+					run.awake = time.Now().Add(awakeFor) // also where it is needed every time
+					b.mu.Unlock()
+				}()
+				continue
 			}
 			if quiet && len(run.news) > 0 {
 				tctx, cancel := context.WithCancel(ctx)
@@ -363,6 +422,21 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 		}
 		if !ok {
 			break
+		}
+		if tr.Dropped == "" {
+			// Awake when a sentence begins is awake until its end.
+			if !since && b.needsWord(run) && !shalom.WakeWord(tr.Text) {
+				continue // for somebody else
+			}
+			since = !tr.Final
+			if tr.Final && tr.Text != "" {
+				b.wake()
+				if b.st.get().Voice.Word && shalom.WakeWord(tr.Text) {
+					if tr.Text = shalom.AfterWake(tr.Text); tr.Text == "" {
+						called, cut = true, ""
+					}
+				}
+			}
 		}
 		b.hear(run, tr)
 		if tr.Dropped != "" {
@@ -392,6 +466,17 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 		cut = ""
 	}
 	cur.cancel()
+}
+
+// rest shows whether a call that has nothing to do listens, or waits for the wake word.
+func (b *Backend) rest(run *voiceRun, phase string) {
+	b.mu.Lock()
+	change := run.phase != phase && (run.phase == "listening" || run.phase == "waiting")
+	note := run.note
+	b.mu.Unlock()
+	if change {
+		b.setPhase(run, phase, note)
+	}
 }
 
 // tell says something nobody asked for just now: into the call if there is one, else aloud if that is on.
@@ -465,6 +550,9 @@ func (b *Backend) sayIn(ctx context.Context, run *voiceRun) func(s, note string)
 			}
 		}
 		if ctx.Err() == nil || b.isAnswering(run) {
+			b.mu.Lock()
+			run.awake = time.Now() // you may answer that
+			b.mu.Unlock()
 			b.setPhase(run, "listening", note)
 		}
 	}

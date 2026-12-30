@@ -40,10 +40,6 @@ Delegate every request or question about agents, sessions, code, files, panes or
 Only small talk and general knowledge you answer yourself, in one or two short sentences. If you aren't sure what they said, ask.
 They talk about panes, silos, pods, ports, nodes, caches, commits, pull requests, Kevaso, Claude, Grok and Codex.`
 
-// wakeWord finds "Shalom" where one would call somebody: among a sentence's first words. The other
-// spellings are what speech models make of it.
-var wakeWord = regexp.MustCompile(`(?i)^\W*(\w+\W+){0,3}(sh?[aou]ll?[aou]m|chalom|shalome)\b`)
-
 // farewell ends a call.
 var farewell = regexp.MustCompile(`(?i)\b(good ?bye|bye|good night|hang up|that's all),?( (for now|now|thanks|thank you|sh?[aou]ll?[aou]m))*\W*$`)
 
@@ -146,7 +142,7 @@ func (l *Live) Call(ctx context.Context, o shalom.LiveCall) error {
 	k.set(k.ring) // calling was asked for with a click; later calls with the word
 
 	was := true
-	spot := localvoice.NewSpot(l.ear.Words, wakeWord.MatchString, func(from int) {
+	spot := localvoice.NewSpot(l.ear.Words, shalom.WakeWord, func(from int) {
 		k.p.mu.Lock()
 		k.p.start = from
 		k.p.mu.Unlock()

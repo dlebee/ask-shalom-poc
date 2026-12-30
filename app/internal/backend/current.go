@@ -24,6 +24,29 @@ func (b *Backend) turnedTo(p PaneRef) {
 	}
 }
 
+// setScreen is Shalom's set_screen. The panel opens with the session the user named, which small models forget to
+// pass on, else with the current one.
+func (b *Backend) setScreen(action string) error {
+	if action != "open_panel" {
+		b.emit(EventScreen, action)
+		return nil
+	}
+	b.mu.Lock()
+	said := b.asked
+	b.mu.Unlock()
+	p := b.named(said)
+	if p == nil {
+		p = b.Current()
+	}
+	if p == nil || p.Session == "" {
+		return errors.New("no session is the current one. Ask the user which session to open")
+	}
+	b.turnedTo(*p)
+	b.setFocus(*p)
+	b.emit(EventOpen, *p)
+	return nil
+}
+
 // called is what to call a session: one of this computer goes by its name, any other by its agent's.
 func (b *Backend) called(p PaneRef) string {
 	if ref, _ := b.ref(p.Target); isComputer(ref) && p.Session != "" {

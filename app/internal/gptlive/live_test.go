@@ -20,7 +20,7 @@ func TestRequest(t *testing.T) {
 		}
 	}
 	for s, want := range map[string]bool{"Shalom, what's up?": true, "Hey Shalom": true, "The slalom race": false, "I told them that Shalom is nice": false} {
-		if wakeWord.MatchString(s) != want {
+		if shalom.WakeWord(s) != want {
 			t.Errorf("wake %q", s)
 		}
 	}

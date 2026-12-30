@@ -560,6 +560,16 @@ export interface VoiceSettings {
      * seconds of silence before GPT Live hangs up; 0 is a minute
      */
     "quiet": number;
+
+    /**
+     * a call on this Mac does nothing until it hears "Shalom"
+     */
+    "word": boolean;
+
+    /**
+     * seconds of quiet until that is needed again; 0 is 20, less is every time
+     */
+    "awake": number;
     "pushToTalk": boolean;
     "liveCall": boolean;
 

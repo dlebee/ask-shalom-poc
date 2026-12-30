@@ -91,10 +91,12 @@ func (b *Backend) router() *router.Router {
 	set.OnShow = func(tgt string, a target.AgentRef, p session.Pane) {
 		b.shown = &PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: p.Name}
 		b.SetCurrent(*b.shown)
+		b.emit(EventOpen, *b.shown)
 	}
 	set.Manage = func(_ context.Context, tgt string, a target.AgentRef, name, act, title string) (string, error) {
 		return b.manage(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}, act, title)
 	}
+	set.SetScreen = b.setScreen
 	if x := b.VoiceExtras(); len(x.Speakers) > 0 {
 		set.SetVoice = b.setVoice
 		for _, n := range x.Speakers {
@@ -122,6 +124,9 @@ func (b *Backend) router() *router.Router {
 // and, when the session it touched needs you, the approve/decline card.
 func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEntry, error) {
 	r := b.router()
+	b.mu.Lock()
+	b.asked = text
+	b.mu.Unlock()
 	rep, err := r.Ask(ctx, text)
 	if err != nil {
 		return ChatEntry{}, err

@@ -80,6 +80,7 @@ func TestManage(t *testing.T) {
 			defer done()
 			set := tools.New(nil)
 			set.Manage = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
+			set.SetScreen = func(string) error { return nil }
 			set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "michael", "fenrir"}
 			a, err := m.Chat(t.Context(), []shalom.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: with}, {Role: "user", Content: q}}, New(m, set, nil).schema())
 			if err != nil {
@@ -103,9 +104,16 @@ func TestSwitch(t *testing.T) {
 `
 	with := strings.Replace(note, "Current session: agent id \"home/agents/coder\", session \"panes\"", mac+"Current session: agent id \"this-mac\", session \"Takeover test\" (Ask Shalom has it)", 1)
 	for q, want := range map[string][3]string{
-		"Switch to the password vault session": {"show_pane", "session", "Password vault"},
-		"Let's try Fenrir":                     {"set_voice", "speaker", "fenrir"},
-		"Can you speak a bit faster?":          {"set_voice", "pace", "faster"},
+		"Switch to the password vault session":       {"show_pane", "session", "Password vault"},
+		"Open the side panel for the password vault": {"show_pane", "session", "Password vault"},
+		"Open the side panel":                        {"set_screen", "action", "open_panel"},
+		"Close the side panel":                       {"set_screen", "action", "close_panel"},
+		"Close it, I've seen enough of that panel":   {"set_screen", "action", "close_panel"},
+		"Hide the panel":                             {"set_screen", "action", "close_panel"},
+		"Open this session on the right":             {"set_screen", "action", "open_panel"},
+		"Show me the 3D view":                        {"set_screen", "action", "3d_on"},
+		"Let's try Fenrir":                           {"set_voice", "speaker", "fenrir"},
+		"Can you speak a bit faster?":                {"set_voice", "pace", "faster"},
 	} {
 		t.Run(q, func(t *testing.T) {
 			t.Parallel()
@@ -116,12 +124,19 @@ func TestSwitch(t *testing.T) {
 			defer done()
 			set := tools.New(nil)
 			set.Manage = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
+			set.SetScreen = func(string) error { return nil }
 			set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "michael", "fenrir"}
 			a, err := m.Chat(t.Context(), []shalom.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: with}, {Role: "user", Content: q}}, New(m, set, nil).schema())
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("%+v %q", a.ToolCalls, a.Content)
+			if len(a.ToolCalls) == 1 && strings.HasPrefix(q, "Open ") { // the app knows which one is named
+				c := a.ToolCalls[0]
+				if c.Name == "set_screen" && c.Arguments["action"] == "open_panel" || c.Name == "show_pane" && (c.Arguments["session"] == want[2] || want[2] == "open_panel" && c.Arguments["session"] == "Takeover test") {
+					return
+				}
+			}
 			if len(a.ToolCalls) == 0 || a.ToolCalls[0].Name != want[0] || a.ToolCalls[0].Arguments[want[1]] != want[2] {
 				t.Fail()
 			}

@@ -133,6 +133,12 @@ func (m *Model) route(user string, agents []agentInfo) shalom.Message {
 		}
 		return say("Nothing is waiting on you. " + summary(agents))
 	}
+	if strings.Contains(l, "side panel") {
+		return m.call("set_screen", map[string]any{"action": map[bool]string{true: "close_panel", false: "open_panel"}[strings.Contains(l, "close")]})
+	}
+	if strings.Contains(l, "3d") {
+		return m.call("set_screen", map[string]any{"action": map[bool]string{true: "3d_off", false: "3d_on"}[strings.Contains(l, "close") || strings.Contains(l, "off")]})
+	}
 	var target *agentInfo
 	for i, a := range agents {
 		if regexp.MustCompile(`\b` + regexp.QuoteMeta(strings.ToLower(a.Name)) + `\b`).MatchString(l) {

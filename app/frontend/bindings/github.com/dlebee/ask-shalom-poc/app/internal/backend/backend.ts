@@ -319,7 +319,7 @@ export function ResizeAgent(p: $models.PaneRef, size: v1$0.Size): $CancellablePr
 }
 
 /**
- * ResumeCall goes on with a GPT call that hung up because nobody talked.
+ * ResumeCall goes on with a call that waits for the wake word.
  */
 export function ResumeCall(): $CancellablePromise<void> {
     return $Call.ByID(1372396263);

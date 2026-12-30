@@ -31,6 +31,8 @@ const (
 	EventChat       = "chat"       // ChatEntry, when Shalom says something on its own
 	EventCurrent    = "current"    // PaneRef, the session Shalom takes "it" for
 	EventRenamed    = "renamed"    // Renamed
+	EventOpen       = "open"       // PaneRef, a session the user asked Shalom to open
+	EventScreen     = "screen"     // string: one of tools.ScreenActions, asked of Shalom
 	EventSettings   = "settings"   // Settings, changed by asking Shalom
 	EventFocus      = "focus"      // PaneRef, the live pane changed session
 	EventTranscript = "transcript" // Transcript
@@ -51,6 +53,8 @@ func init() {
 	application.RegisterEvent[PaneRef](EventFocus)
 	application.RegisterEvent[PaneRef](EventCurrent)
 	application.RegisterEvent[Renamed](EventRenamed)
+	application.RegisterEvent[PaneRef](EventOpen)
+	application.RegisterEvent[string](EventScreen)
 	application.RegisterEvent[Settings](EventSettings)
 	application.RegisterEvent[Transcript](EventTranscript)
 	application.RegisterEvent[SignInState](EventSignIn)
@@ -101,6 +105,7 @@ type Backend struct {
 	rt     *router.Router // Shalom over the current targets (assistant.go)
 	rtKey  string
 	shown  *PaneRef // set by show_pane during a turn
+	asked  string   // the user's words of this turn
 	taking bool     // Claude is asking the user whether sessions may be taken over
 
 	runs runs.All // what Run was pressed on

@@ -44,8 +44,8 @@ const calm = (s: SessionView): Doing => {
 }
 
 // agents have only the sessions that the menu shows too.
-export default function SpaceView({ info, agents, byFolder, time, picked, onOpen, onMenu, setDone }: { info: AppInfo; setDone: SetDone;
-  byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
+export default function SpaceView({ info, agents, byFolder, time, picked, onOpen, onPick, onMenu, setDone }: { info: AppInfo; setDone: SetDone;
+  byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onPick: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const space = useRef<Space | null>(null)
@@ -163,7 +163,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
       if (o) choose(o)
       return
     }
-    const show = () => { first.current = null; setWheel((w) => (!x || x.key === w ? '' : x.key)) }
+    const show = () => { first.current = null; setWheel((w) => (!x || x.key === w ? '' : x.key)); if (x) onPick(x.pane) }
     if (!x || !e.detail) show()
     else first.current = { key: x.key, t: setTimeout(show, 260) }
   }

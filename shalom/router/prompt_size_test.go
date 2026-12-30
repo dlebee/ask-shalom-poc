@@ -13,6 +13,7 @@ import (
 func TestPromptSize(t *testing.T) {
 	set := tools.New(nil)
 	set.Manage = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
+	set.SetScreen = func(string) error { return nil }
 	set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "bella", "nicole", "sarah", "michael", "fenrir", "puck", "emma", "george"}
 	b, _ := json.Marshal(New(nil, set, nil).schema())
 	t.Logf("system prompt %d characters, tools %d", len(systemPrompt), len(b))

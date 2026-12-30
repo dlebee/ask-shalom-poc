@@ -42,7 +42,10 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   const [selected, select] = useState<PaneRef | null>(last.selected) // null = Shalom; no session = the agent's overview
   const [space, setSpace] = useState(last.space) // the 3D view, in place of that
   const [beside, setBeside] = useState<PaneRef | null>(last.beside) // the session open next to the 3D view
-  const setSelected = (p: PaneRef | null) => { setSpace(false); select(p) }
+  // The session you open yourself is the one Shalom means from then on.
+  const mean = (p: PaneRef | null) => { if (p?.session) void Backend.SetCurrent(p) }
+  const setSelected = (p: PaneRef | null) => { setSpace(false); select(p); mean(p) }
+  const openBeside = (p: PaneRef) => { setBeside(p); mean(p) }
   useEffect(() => localStorage.setItem('last.view', JSON.stringify({ space, selected, beside })), [space, selected, beside])
   // After a start the agents come one by one. What was open waits for its own, and goes if that never comes.
   const [early, setEarly] = useState(true)
@@ -61,7 +64,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   // What the slider leaves, in the menu and in 3D: at work or used in the last hours, the one you have open, and the
   // parents of those. What you are done with for now goes. What waits for you since longer is in its own list.
   const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || !s.done && (!!s.waitsOn?.length || Date.now() - s.active < time.hours * 3600_000 || same(space ? beside : selected, inAgent(a, s))) || forksOf(a, s).some((f) => stays(a, f))
-  const { openMenu, setDone, hand, bringBack, ui } = useArchive(agents, (p) => (space ? setBeside(p) : setSelected(p)), (p) => { if (same(p, selected)) select(null); if (same(p, beside)) setBeside(null) })
+  const { openMenu, setDone, hand, bringBack, ui } = useArchive(agents, (p) => (space ? openBeside(p) : setSelected(p)), (p) => { if (same(p, selected)) select(null); if (same(p, beside)) setBeside(null) })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
   const [file, setFile] = useState<FileAt | null>(null) // the one open in the pane next to Shalom
@@ -73,12 +76,25 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       return [...byId.values()].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))
     })
 
+  // What Shalom was asked to open or close. A session opens next to the 3D view, or in place of the one that is open;
+  // on Shalom's own screen it is the one beside the chat (focus).
+  const seen = useRef({ space, selected })
+  seen.current = { space, selected }
+  const openAsked = (p: PaneRef) => { if (seen.current.space) setBeside(p); else if (seen.current.selected) select(p) }
+  const screenAsked = (what: string) => {
+    if (what === '3d_on') return setSpace(true)
+    if (what === '3d_off') return setSpace(false)
+    if (seen.current.space) { setBeside(null); setRoomy(false) } else { select(null); setFile(null) }
+  }
+
   useEffect(() => {
     Backend.Chat().then(merge)
     Backend.Focus().then((f) => f && setFocus(f))
     const offs = [
       on<ChatEntry>(EV.Chat, (e) => merge([e])),
       on<PaneRef>(EV.Focus, setFocus),
+      on<PaneRef>(EV.Open, openAsked),
+      on<string>(EV.Screen, screenAsked),
       on<Renamed>(EV.Renamed, ({ from, to }) => {
         select((p) => (same(p, from) ? to : p))
         setBeside((p) => (same(p, from) ? to : p))
@@ -115,10 +131,10 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
         <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
-          onSelect={(p) => { setStartIn(null); if (space && p?.session) setBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
+          onSelect={(p) => { setStartIn(null); if (space && p?.session) openBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={rail ? 100 : 16} at={(x, row) => x - row.left} />
         {space ? (
-          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView info={info} byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} time={time} picked={beside} onOpen={setBeside} onMenu={openMenu} setDone={setDone} />
+          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView info={info} byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} time={time} picked={beside} onOpen={openBeside} onPick={mean} onMenu={openMenu} setDone={setDone} />
             {beside && !comes(beside) && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
               <aside class="beside" style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
