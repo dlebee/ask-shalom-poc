@@ -168,6 +168,22 @@ type Folders interface {
 	Folder(ctx context.Context, name string) (string, error)
 }
 
+// Counter is a SessionClient that can tell what was used, by session and day, also of sessions that are no longer listed.
+// The first time can take a while: progress hears how far it is, and may be nil. Later it should only read what is new.
+//
+// Only Claude Code's is there so far. What the others keep, for whoever adds them:
+//   - Codex (ChatGPT): ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl. Its token_count events have totals of the session so
+//     far, by input, cached input, output and reasoning, so a day is a difference of two; turn_context has the model and
+//     folder.
+//   - Grok Build: "grok usage <session>" gives the totals of a session, by its documentation. What its files have by day
+//     is to be looked at once it is signed in.
+//   - Cursor: chats are in SQLite files, and no numbers of tokens were found on this computer. Messages, tools and times
+//     could be counted.
+type Counter interface {
+	Counts() bool
+	Stats(ctx context.Context, progress func(done, total int)) ([]session.Stats, error)
+}
+
 // Starter is a SessionClient of the owner's computer where sessions can also be started, and what they do stopped.
 type Starter interface{ Starts() bool }
 

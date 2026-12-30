@@ -48,6 +48,7 @@ const (
 	EventVoiceSetup = "voiceSetup" // VoiceSetup, while its model downloads
 	EventDropped    = "dropped"    // Drop, a picture another program gave
 	EventTerminals  = "terminals"  // []Terminal, that sessions opened in the app
+	EventStats      = "stats"      // StatsProgress, while the statistics are read and when that is done
 	EventSpeaking   = "speaking"   // string: the key given to ReadAloud, "" when it is quiet
 )
 
@@ -55,6 +56,7 @@ func init() {
 	application.RegisterEvent[[]AgentView](EventAgents)
 	application.RegisterEvent[ChatEntry](EventChat)
 	application.RegisterEvent[PaneRef](EventFocus)
+	application.RegisterEvent[StatsProgress](EventStats)
 	application.RegisterEvent[PaneRef](EventCurrent)
 	application.RegisterEvent[Renamed](EventRenamed)
 	application.RegisterEvent[PaneRef](EventOpen)
@@ -120,7 +122,9 @@ type Backend struct {
 	reminded reminder
 	follows  follows // progress.go
 	plans    plans   // usage.go
-	drops    drops   // drops.go
+	stats    statistics
+	ctx      context.Context // until the app stops
+	drops    drops           // drops.go
 
 	runs      runs.All // what Run was pressed on, and what sessions had run
 	terminals []Terminal
@@ -151,6 +155,7 @@ func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 		b.emit = func(name string, data any) { app.Event.Emit(name, data) }
 	}
 	ctx, b.cancel = context.WithCancel(ctx)
+	b.ctx = ctx
 	b.tuneVoice()
 	go b.watch(ctx)
 	b.router() // has its model started, for a quick first answer

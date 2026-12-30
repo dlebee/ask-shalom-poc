@@ -138,6 +138,61 @@ export interface Suggestion {
 }
 
 /**
+ * Tokens are what a model read and wrote. The kinds don't overlap: added up, they are all there were.
+ */
+export interface Tokens {
+    /**
+     * read for the first time, and not kept
+     */
+    "input": number;
+
+    /**
+     * written, thinking included
+     */
+    "output": number;
+
+    /**
+     * read for the first time, and kept in the model's cache
+     */
+    "written": number;
+
+    /**
+     * read again from that cache: the conversation so far, at each step
+     */
+    "read": number;
+}
+
+/**
+ * Used is what was done in some time.
+ */
+export interface Used {
+    /**
+     * by the program's name for each
+     */
+    "models"?: { [_ in string]?: Tokens } | null;
+
+    /**
+     * of the user
+     */
+    "messages"?: number;
+
+    /**
+     * of a model: one for each step it takes, so many for one message
+     */
+    "answers"?: number;
+
+    /**
+     * how often each was used
+     */
+    "tools"?: { [_ in string]?: number } | null;
+
+    /**
+     * ms at work; how that is known is for the program to say
+     */
+    "work"?: number;
+}
+
+/**
  * Window is a context size. The first of a model is what it takes by itself.
  */
 export interface Window {

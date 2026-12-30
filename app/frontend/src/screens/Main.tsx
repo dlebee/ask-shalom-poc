@@ -5,7 +5,7 @@ import { lazy, Suspense } from 'preact/compat'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef, Renamed } from '../api'
-import { Brand, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon, PlusIcon } from '../icons'
+import { Brand, ChartIcon, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon, PlusIcon } from '../icons'
 import { agentColor } from '../agentColor'
 import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen, StartSession, type StartAt } from './Agent'
@@ -13,6 +13,7 @@ import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDo
 import { SessionChat, squash, useConversation } from './Chat'
 import { CurrentSession } from './Current'
 import { UsageGauge } from './Usage'
+import { SessionNumbers, Statistics } from './Statistics'
 import { SignInCard } from './SignIn'
 import { Avatar, ago, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, modelWords, refName, stateLabel } from './common'
 import { SessionAsks, SessionModel, ShalomModel } from './Models'
@@ -32,23 +33,25 @@ const same = (a?: PaneRef | null, b?: PaneRef | null) =>
   !!a && !!b && a.target === b.target && a.namespace === b.namespace && a.agent === b.agent && a.session === b.session
 
 // What was open, for the next start.
-type Last = { space: boolean; selected: PaneRef | null; beside: PaneRef | null }
+type Last = { space: boolean; stats: boolean; selected: PaneRef | null; beside: PaneRef | null }
 const lastView = (): Last => {
-  const none = { space: false, selected: null, beside: null }
+  const none = { space: false, stats: false, selected: null, beside: null }
   try { return { ...none, ...JSON.parse(localStorage.getItem('last.view') ?? '{}') } } catch { return none }
 }
 
 export function MainScreen({ info, agents: everything, onSettings, onChanged, onNewAgent }: Props) {
   const [last] = useState(lastView)
   const [selected, select] = useState<PaneRef | null>(last.selected) // null = Shalom; no session = the agent's overview
-  const [space, setSpace] = useState(last.space) // the 3D view, in place of that
+  const [page, setPage] = useState(last.space ? 'space' : last.stats ? 'stats' : '') // the 3D view or the statistics, in place of that
+  const space = page === 'space', stats = page === 'stats'
+  const setSpace = (on: boolean) => setPage(on ? 'space' : '')
   const [beside, setBeside] = useState<PaneRef | null>(last.beside) // the session open next to the 3D view
   // The session you open yourself is the one Shalom means from then on.
   const mean = (p: PaneRef | null) => { if (p?.session) void Backend.SetCurrent(p) }
   const setSelected = (p: PaneRef | null) => { setSpace(false); select(p); mean(p) }
   const [opened, setOpened] = useState(0) // how often you opened one there: each time you can type at once
   const openBeside = (p: PaneRef) => { setBeside(p); mean(p); setOpened((n) => n + 1) }
-  useEffect(() => localStorage.setItem('last.view', JSON.stringify({ space, selected, beside })), [space, selected, beside])
+  useEffect(() => localStorage.setItem('last.view', JSON.stringify({ space, stats, selected, beside })), [page, selected, beside])
   // After a start the agents come one by one. What was open waits for its own, and goes if that never comes.
   const [early, setEarly] = useState(true)
   const found = (p: PaneRef | null) => !!p && everything.some((a) => a.target === p.target && a.namespace === p.namespace && a.name === p.agent && (!p.session || a.sessions?.some((s) => s.name === p.session && !s.archived)))
@@ -80,12 +83,13 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
 
   // What Shalom was asked to open or close. A session opens next to the 3D view, or in place of the one that is open;
   // on Shalom's own screen it is the one beside the chat (focus).
-  const seen = useRef({ space, selected })
-  seen.current = { space, selected }
-  const openAsked = (p: PaneRef) => { if (seen.current.space) setBeside(p); else if (seen.current.selected) select(p) }
+  const seen = useRef({ space, stats, selected })
+  seen.current = { space, stats, selected }
+  const openAsked = (p: PaneRef) => { if (seen.current.space) setBeside(p); else if (seen.current.stats) setSelected(p); else if (seen.current.selected) select(p) }
   const screenAsked = (what: string) => {
     if (what === '3d_on') return setSpace(true)
     if (what === '3d_off') return setSpace(false)
+    if (seen.current.stats) return setPage('')
     if (seen.current.space) { setBeside(null); setRoomy(false) } else { select(null); setFile(null) }
   }
 
@@ -133,7 +137,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent} onNewSession={(at) => setStarting(at ?? {})}
+        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : stats ? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} inStats={stats} onStats={agents.some((a) => a.counts) ? () => setPage(stats ? '' : 'stats') : undefined} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent} onNewSession={(at) => setStarting(at ?? {})}
           onSelect={(p) => { setStartIn(null); if (space && p?.session) openBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={rail ? 100 : 16} at={(x, row) => x - row.left} />
         {space ? (
@@ -146,6 +150,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
               </aside>
             </>}
           </Suspense>
+        ) : stats ? (
+          <Statistics agents={agents} onOpen={setSelected} />
         ) : comes(selected) ? (
           <section class="middle"><p class="note">Opening {selected!.session || selected!.agent}…</p></section>
         ) : open ? (
@@ -171,8 +177,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
 type Away = { a: AgentView; s: SessionView }
 
 // selected is null for Shalom, and undefined while the 3D view is there.
-function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent, onNewSession }: {
-  rail: boolean; onWiden: () => void; view: string; show: (v: string) => void; lately: string; busyOnly: boolean; time: ReturnType<typeof useLately>; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
+function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, agents, away, selected, inSpace, onSpace, inStats, onStats, onMenu, onBack, onSelect, onStartIn, onNewAgent, onNewSession }: {
+  rail: boolean; onWiden: () => void; view: string; show: (v: string) => void; lately: string; busyOnly: boolean; time: ReturnType<typeof useLately>; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; inStats: boolean; onStats?: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
   agents: AgentView[]; selected: PaneRef | null | undefined; onSelect: (p: PaneRef | null) => void
   onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void; onNewSession: (at?: StartAt) => void
 }) {
@@ -203,6 +209,7 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
         <b>Shalom</b>
       </button>
       <button class="space-item" aria-pressed={inSpace} title="See all your sessions at work, in 3D" onClick={onSpace}><CubeIcon />3D view</button>
+      {onStats && <button class="space-item" aria-pressed={inStats} title="What your sessions used, by folder and by session" onClick={() => { setPeek(''); onStats() }}><ChartIcon />Statistics</button>}
       <button class="space-item" title="Start a session, on this Mac or in an agent" onClick={() => onNewSession()}><PlusIcon />New session</button>
       <div class="side-label">
         <div class="seg" role="group" aria-label="Order of the menu">
@@ -280,6 +287,7 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
     <nav class="sidebar rail" aria-label="Shalom and your agents" onScroll={() => setPeek('')}>
       <button type="button" class="rail-btn" aria-label="Shalom" title="Shalom" aria-current={selected === null} onClick={() => onSelect(null)}><Logo size={28} label="" /></button>
       <button type="button" class="rail-btn" aria-label="3D view" title="3D view" aria-pressed={inSpace} onClick={onSpace}><CubeIcon /></button>
+      {onStats && <button type="button" class="rail-btn" aria-label="Statistics" title="Statistics" aria-pressed={inStats} onClick={onStats}><ChartIcon /></button>}
       <button type="button" class="rail-btn" aria-label="New session" title="New session" onClick={() => onNewSession()}><PlusIcon /></button>
       <Peek {...at} id="all" label="The whole menu" icon={<MenuIcon />}>{all}</Peek>
       {need.length > 0 && <Peek {...at} id="need" label={`${need.length} waiting for you`} icon={<span class="rail-count">{need.length}</span>}><b class="peek-title">Waiting for you</b>{waitList}</Peek>}
@@ -658,6 +666,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
         <div class="head-tools">
         {talk && !talk.error && (!own || it) && <SessionModel pane={pane} model={talk.model} context={talk.context} s={own ? it : undefined} hand={hand} />}
         {own && it && <SessionAsks pane={pane} s={it} />}
+        {agent?.counts && it && <SessionNumbers pane={pane} />}
         {(!own || made.length > 0) && <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
           {(!own || made.length > 0) && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}

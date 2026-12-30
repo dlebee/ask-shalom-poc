@@ -52,7 +52,7 @@ addEventListener('pointerdown', (e) => { pressed = { left: e.clientX, right: e.c
 type By = { current: HTMLElement | null }
 
 // Popover stands next to what opened it, all of it in the window. A press beside it, or Escape, closes it.
-function Popover({ label, by, onClose, children }: { label: string; by?: By; onClose: () => void; children: ComponentChildren }) {
+export function Popover({ label, by, onClose, children }: { label: string; by?: By; onClose: () => void; children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState<{ left: number; top: number } | null>(null)
   const from = useRef(pressed)

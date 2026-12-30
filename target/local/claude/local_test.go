@@ -31,7 +31,7 @@ func machine(t *testing.T) (*client, *[]listed, string) {
 	list := &[]listed{}
 	c := newClaude()
 	c.home, c.temp = home, []string{"/tmp"}
-	c.desktop, c.done = filepath.Join(home, "desktop"), filepath.Join(home, "handled.json") // never the owner's
+	c.desktop, c.done, c.counts.path = filepath.Join(home, "desktop"), filepath.Join(home, "handled.json"), filepath.Join(home, "counts.json") // never the owner's
 	c.run = func(context.Context) ([]byte, error) { return json.Marshal(*list) }
 	c.models = func(context.Context) []session.Model { return program.Program{}.ParseModels("") }
 	clock := time.Now()
