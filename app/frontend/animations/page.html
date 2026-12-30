@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask Shalom 3D animations</title>
+<meta name="claude:search" content="A gallery of every animation in the Ask Shalom 3D view: small robots that write, read, test, push, wait, sleep or fail, drones, dotted arcs, and the camera. Each one plays live next to buttons to keep, change or remove it, a speed slider and a note. A button copies the choices as text. Also called an animation catalogue or motion review.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600&family=Rubik:wght@500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#FAF7F0,#121C2B);--ink:light-dark(#1B2A41,#FAF7F0);--muted:light-dark(#4A5A70,#AEBBCB);--panel:light-dark(#fff,#1A2638);--floor:light-dark(#EFE7D6,#1F2E46);--line:light-dark(#C9BFA8,#3A4A60);--gold:#E0A93B;--sky:light-dark(#2F6A9C,#9CC3E4)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Heebo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Rubik,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}h2{font-size:28px}h3{font-size:18px}
+p{margin:0;max-width:68ch}
+header,main{padding-inline:max(4vw,16px)}
+header{padding-block:28px 20px;display:grid;gap:10px}
+main{max-width:1400px;margin:auto;padding-bottom:120px}
+section{padding-top:52px}section>p{color:var(--muted);margin:8px 0 20px}
+button{font:600 15px Rubik,system-ui,sans-serif;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
+button:hover{background:var(--gold);color:#1B2A41}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.floor{background:var(--floor)}
+#stage{position:relative;height:clamp(380px,58vh,620px);overflow:hidden}
+#stage canvas{display:block;position:absolute;inset:0}
+#names{position:absolute;inset:0;pointer-events:none}
+#names span{position:absolute;left:0;top:0;padding:2px 9px;border-radius:9px;background:var(--panel);font-size:13px;font-weight:600;white-space:nowrap;transition:opacity .15s}
+#ring{position:absolute;left:0;top:0;z-index:2;pointer-events:none}
+.ring div{position:absolute;left:-125px;top:-125px;width:250px;height:250px;border-radius:50%;background:radial-gradient(circle closest-side,transparent calc(100% - 58px),color-mix(in srgb,var(--panel) 88%,transparent) calc(100% - 57px));animation:grow .14s ease-out}
+.ring b{position:absolute;font:600 13px Rubik,sans-serif;transform:translate(-50%,-50%);animation:grow .14s ease-out}
+.ring.small{position:absolute;left:50%;top:50%}
+@keyframes grow{from{opacity:0;scale:.8}}@keyframes slide{from{transform:translateX(24px);opacity:0}}
+.still .ring *,.still .mini{animation:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:12px max(4vw,16px) 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:28px 22px}
+article{display:flex;flex-direction:column;gap:6px}
+.pic{position:relative;height:230px;border-radius:18px;background:var(--floor);overflow:hidden;margin-bottom:6px}
+.pic canvas{width:100%;height:100%;display:block;pointer-events:none}
+article[data-do=remove] .pic{opacity:.35}
+article[data-do=change] .pic,article[data-do=add]{box-shadow:0 0 0 3px var(--gold)}
+article.none{padding:16px 18px;border-radius:18px;background:var(--floor)}
+.when{color:var(--sky);font-weight:600}
+article>p{font-size:15px;line-height:1.45}
+.ways{display:flex;padding-top:8px;gap:6px}
+.ways label{flex:1;position:relative;cursor:pointer}
+.ways input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.ways span{display:grid;place-items:center;min-height:44px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);background:var(--panel);font-weight:600;font-size:15px}
+.ways input:checked+span{background:var(--ink);color:var(--bg);box-shadow:none}
+.ways input:focus-visible+span{outline:3px solid var(--gold)}
+.speed{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--muted);min-height:44px}
+.speed input{flex:1;accent-color:var(--gold);height:44px}.speed output{width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
+.note{display:none;font:16px Heebo,sans-serif;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.says .note{display:block}
+.mini{position:absolute;right:0;top:0;bottom:0;width:58%;background:var(--panel);padding:22px 18px;display:grid;gap:12px;align-content:start;animation:slide .18s ease-out}
+.mini i{height:12px;border-radius:6px;background:var(--line)}.mini i:nth-child(2){width:70%}.mini i:nth-child(3){width:45%;background:var(--gold)}
+footer{position:sticky;bottom:0;z-index:5;background:var(--ink);color:var(--bg);display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px max(4vw,16px)}
+footer strong{margin-right:auto;font-family:Rubik,sans-serif}
+#words{width:100%;height:130px;font:14px/1.4 ui-monospace,monospace;color:var(--ink);background:var(--panel)}
+@media(pointer:coarse){#stage canvas{pointer-events:none;touch-action:auto!important}}
+</style></head><body>
+<header><h1>Everything that moves in the 3D view</h1><p>These are the app’s own robots, signs and camera, running live. Mark what you want changed, then copy your choices at the bottom and send them to Claude.</p></header>
+<div class="floor"><div id="stage"><div id="names"></div><div id="ring" class="ring" hidden><div></div><b style="top:-96px">Talk</b><b style="left:84px;top:-48px">Open</b><b style="left:84px;top:48px">More</b><b style="top:96px">Done</b><b style="left:-84px;top:48px">Write</b><b style="left:-84px;top:-48px">Forks</b></div></div>
+<div class="bar"><button id="s-near">Click a robot</button><button id="s-back">Click beside it</button><button id="s-turn">Turn</button><button id="s-in">Zoom in</button><button id="s-out">Zoom out</button><button id="s-all">Show all</button></div></div>
+<main id="parts"></main>
+<footer><strong id="count"></strong><button id="play">Pause all</button><button id="copy">Copy my choices</button><textarea id="words" aria-label="Your choices, to copy" hidden readonly></textarea></footer>
+<script>/* gallery */</script>
+</body></html>
