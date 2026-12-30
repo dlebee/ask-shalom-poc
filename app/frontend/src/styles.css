@@ -801,3 +801,10 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .space-labels > .folder-new { pointer-events: auto; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; visibility: hidden; }
 .space-labels > .folder-new svg { width: 60%; height: 60%; }
 .space-labels > .folder-new:hover, .space-labels > .folder-new:focus-visible { background: var(--dawn); color: #1B2A41; z-index: 1500; }
+
+/* A folder in the small menu: its sessions are under it, and its panel starts one there. */
+.rail-folder { width: 44px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.rail-folder svg { width: 17px; height: 17px; }
+.rail-folder > span { max-width: 100%; overflow: hidden; white-space: nowrap; font: 500 10.5px/1.2 var(--font-body); color: var(--fg); text-overflow: ellipsis; }
+.peek-folder { display: flex; align-items: center; gap: 7px; padding: 3px 8px 5px; }
+.peek-folder b { font: 600 14px var(--font-display); overflow-wrap: anywhere; }

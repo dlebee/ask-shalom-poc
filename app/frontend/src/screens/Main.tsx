@@ -133,7 +133,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent} onNewSession={() => setStarting({})}
+        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent} onNewSession={(at) => setStarting(at ?? {})}
           onSelect={(p) => { setStartIn(null); if (space && p?.session) openBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={rail ? 100 : 16} at={(x, row) => x - row.left} />
         {space ? (
@@ -174,7 +174,7 @@ type Away = { a: AgentView; s: SessionView }
 function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent, onNewSession }: {
   rail: boolean; onWiden: () => void; view: string; show: (v: string) => void; lately: string; busyOnly: boolean; time: ReturnType<typeof useLately>; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
   agents: AgentView[]; selected: PaneRef | null | undefined; onSelect: (p: PaneRef | null) => void
-  onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void; onNewSession: () => void
+  onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void; onNewSession: (at?: StartAt) => void
 }) {
   const [peek, setPeek] = useState('') // whose panel is there, in the small menu
   const [showAway, setShowAway] = useState(false)
@@ -203,7 +203,7 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
         <b>Shalom</b>
       </button>
       <button class="space-item" aria-pressed={inSpace} title="See all your sessions at work, in 3D" onClick={onSpace}><CubeIcon />3D view</button>
-      <button class="space-item" title="Start a session, on this Mac or in an agent" onClick={onNewSession}><PlusIcon />New session</button>
+      <button class="space-item" title="Start a session, on this Mac or in an agent" onClick={() => onNewSession()}><PlusIcon />New session</button>
       <div class="side-label">
         <div class="seg" role="group" aria-label="Order of the menu">
           <button aria-pressed={!only && view === 'agents'} title="Each agent with its folders" onClick={() => { setWaiting(false); show('agents') }}>By agent</button>
@@ -280,16 +280,19 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
     <nav class="sidebar rail" aria-label="Shalom and your agents" onScroll={() => setPeek('')}>
       <button type="button" class="rail-btn" aria-label="Shalom" title="Shalom" aria-current={selected === null} onClick={() => onSelect(null)}><Logo size={28} label="" /></button>
       <button type="button" class="rail-btn" aria-label="3D view" title="3D view" aria-pressed={inSpace} onClick={onSpace}><CubeIcon /></button>
-      <button type="button" class="rail-btn" aria-label="New session" title="New session" onClick={onNewSession}><PlusIcon /></button>
+      <button type="button" class="rail-btn" aria-label="New session" title="New session" onClick={() => onNewSession()}><PlusIcon /></button>
       <Peek {...at} id="all" label="The whole menu" icon={<MenuIcon />}>{all}</Peek>
       {need.length > 0 && <Peek {...at} id="need" label={`${need.length} waiting for you`} icon={<span class="rail-count">{need.length}</span>}><b class="peek-title">Waiting for you</b>{waitList}</Peek>}
       {groups.map(({ agent: a, group: g }) => {
         const key = `${a.target}/${a.namespace}/${a.name}/${g.name}`
+        const named = g.name !== HOME || many(a)
         const panel = <>
+          {named && <div class="peek-folder" title={about(g)}><FolderIcon /><b>{g.name}</b></div>}
           <button class="agent-row" title={`See all of ${a.name}'s sessions`} aria-current={same(selected, place(a))} onClick={() => onSelect(place(a))}>
             <Avatar of={a} /><span class="agent-name"><b>{a.name}</b><span>{a.target}</span></span>
           </button>
-          <div class="side-empty">No sessions here{busyOnly ? ` in ${lately}` : ''}.</div>
+          {canStart(a) && <button class="space-item" onClick={() => { setPeek(''); onNewSession({ agent: `${a.target}/${a.namespace}/${a.name}`, workspace: g.name }) }}><PlusIcon />New session here</button>}
+          {g.sessions.length ? <div class="sessions recent">{rows(a, g)}</div> : <div class="side-empty">No sessions here{busyOnly ? ` in ${lately}` : ''}.</div>}
         </>
         // The picture is one session, so its panel is about that one. What was forked from it has no picture of its own.
         const card = (s: SessionView) => {
@@ -308,7 +311,8 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
         }
         return (
           <div key={key} class="rail-group" role="group" aria-label={`${a.name}, ${g.name}`}>
-            {g.sessions.length === 0 && <Peek {...at} id={key} label={a.name} current={same(selected, place(a))} onClick={() => onSelect(place(a))} icon={<Avatar of={a} />}>{panel}</Peek>}
+            <Peek {...at} id={key} label={named ? `Folder ${g.name}, ${a.name}` : a.name} current={!named && same(selected, place(a))} onClick={named ? undefined : () => onSelect(place(a))}
+              icon={named ? <span class="rail-folder" style={{ color: agentColor(a) }}><FolderIcon /><span>{g.name}</span></span> : <Avatar of={a} />}>{panel}</Peek>
             {g.sessions.map((s) => (
               <Peek key={s.name} {...at} id={`${key}/${s.name}`} label={[s.name, stateLabel[stateOf(a, s)] ?? s.state, ownerWords(s.owner).toLowerCase()].filter(Boolean).join(', ')} current={family(a, s).some((x) => same(selected, inAgent(a, x)))}
                 onClick={() => onSelect(inAgent(a, s))} onMenu={(e) => { setPeek(''); onMenu(e, inAgent(a, s), s) }}

@@ -126,7 +126,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
           if (!b) continue
           const size = Math.max(20, Math.min(34, d.size * 0.85))
           b.style.visibility = d.far === Infinity || d.wide < 70 ? 'hidden' : 'visible' // too small to hit the right one
-          b.style.transform = `translate(${(d.x - size / 2).toFixed(1)}px, ${(d.y - size / 2).toFixed(1)}px)`
+          b.style.transform = `translate(${(d.x - size / 2 + (d.name ? Math.max(0, size - d.size) * 0.6 : 0)).toFixed(1)}px, ${(d.y - size / 2).toFixed(1)}px)`
           b.style.width = b.style.height = `${size.toFixed(1)}px`
         }
         const mid = ring.current && spots.find((p) => p.key === ringed.current)

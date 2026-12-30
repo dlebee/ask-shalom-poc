@@ -1,26 +1,31 @@
 // Where the robots walk, whom they bump into and what comes of it. Only numbers here: space.ts draws them.
 // Who has nothing to do strolls about; who thinks or reads paces a bit; who types, builds or waits for you stays at its
 // place, so that you find it there. Asleep, one walks now and then too, without noticing.
+// Nobody leaves its folder: each folder has one path, along the inside of its rim, and only those next to it use it.
 import { banter } from './banter'
 import type { Kind } from './doing'
 
-export type Actor = { key: string; x: number; z: number; size: number; kind: Kind; name: string; model: string; from: string; pinned: boolean } // x, z: its place. from: whom it was forked from
+export type Actor = { key: string; x: number; z: number; size: number; kind: Kind; name: string; model: string; from: string; pinned: boolean; home: string } // x, z: its place. home: its folder. from: whom it was forked from
+export type Path = { at: { x: number; z: number }[]; on: (x: number, z: number, edge: number) => boolean } // points STEP apart; on: is that on the folder, so far from its rim
+export const STEP = 0.4
 export type Act = '' | 'hop' | 'spin' | 'dance' | 'stretch' | 'look' | 'wave'
 export type Walker = {
   a: Actor; x: number; z: number
   h: number // where it looks: 0 is to the front
   v: number; step: number // how fast it goes, and how far it has come: its feet go by that
-  goal: { x: number; z: number; to?: string; by: number } | null
+  goal: { way: { x: number; z: number }[]; to?: string; by: number; tx: number; tz: number } | null // tx, tz: where the one it goes to was
   wait: number // until then it stands
   act: Act; began: number; ends: number
   jolt: number; kx: number; kz: number // of a bump
   say: string
+  back: boolean // it is called back to its place
   now: number // the clock began and ends go by
 }
 type Talk = { who: [string, string]; lines: string[]; i: number; next: number }
 
 const LONG: Record<Exclude<Act, ''>, number> = { hop: 1.3, spin: 1.1, dance: 3.2, stretch: 2, look: 2.4, wave: 1.8 }
 const NEAR = 1.42 // they touch
+const OUT = 3.4 // no further from the path, or it would have to walk between the others
 const free = (k: Kind) => k === 'idle' || k === 'news'
 const paces = (k: Kind) => k === 'think' || k === 'read' || k === 'web' || k === 'work'
 
@@ -31,24 +36,25 @@ export class Stroll {
   private talk: Talk | null = null
   private quiet = 0 // no bump before that
   private t = 0
-  private readonly ground: (x: number, z: number, edge: number) => boolean
+  private paths = new Map<string, Path>()
   private readonly roll: () => number
 
-  constructor(ground: (x: number, z: number, edge: number) => boolean, roll = Math.random) { this.ground = ground; this.roll = roll; this.quiet = 5 }
+  constructor(roll = Math.random) { this.roll = roll; this.quiet = 5 }
 
   private some(from: number, to: number) { return from + this.roll() * (to - from) }
 
   // set says who is there now. Who was there already goes on from where it is.
-  set(actors: Actor[]) {
+  set(actors: Actor[], paths: Map<string, Path>) {
+    this.paths = paths
     const keys = new Set(actors.map((a) => a.key))
     for (const k of this.all.keys()) if (!keys.has(k)) this.all.delete(k)
     for (const a of actors) {
       const w = this.all.get(a.key)
-      if (!w) { this.all.set(a.key, { a, x: a.x, z: a.z, h: 0, v: 0, step: 0, goal: null, wait: this.t + this.some(1, 9), act: '', began: 0, ends: 0, jolt: 0, kx: 0, kz: 0, say: '', now: this.t }); continue }
-      if (w.a.x !== a.x || w.a.z !== a.z) { w.x += a.x - w.a.x; w.z += a.z - w.a.z; w.goal = null } // the floor was laid anew
-      if (w.a.kind !== a.kind) { w.goal = null; w.act = ''; w.wait = this.t + this.some(0.3, 3) }
+      if (!w) { this.all.set(a.key, { a, x: a.x, z: a.z, h: 0, v: 0, step: 0, goal: null, wait: this.t + this.some(1, 9), act: '', began: 0, ends: 0, jolt: 0, kx: 0, kz: 0, say: '', back: false, now: this.t }); continue }
+      if (w.a.x !== a.x || w.a.z !== a.z) { w.x += a.x - w.a.x; w.z += a.z - w.a.z; w.goal = null; w.back = false } // the floor was laid anew
+      if (w.a.kind !== a.kind) { w.goal = null; w.back = false; w.act = ''; w.wait = this.t + this.some(0.3, 3) }
       w.a = a
-      if (!this.ground(w.x, w.z, 0)) { w.x = a.x; w.z = a.z }
+      if (!this.on(w, w.x, w.z, 0)) { w.x = a.x; w.z = a.z }
     }
     if (this.talk?.who.some((k) => { const w = this.all.get(k); return !w || !this.chats(w) })) this.hush()
   }
@@ -63,41 +69,64 @@ export class Stroll {
   away(w: Walker) { return Math.hypot(w.x - w.a.x, w.z - w.a.z) }
 
   private act(w: Walker, what: Exclude<Act, ''>) { w.act = what; w.began = this.t; w.ends = this.t + LONG[what]; w.wait = w.ends + this.some(0.8, 5) }
-  private walk(w: Walker, x: number, z: number, to?: string) { w.goal = { x, z, to, by: this.t + 16 } }
+  private on(w: Walker, x: number, z: number, edge: number) { return !!this.paths.get(w.a.home)?.on(x, z, edge) }
 
-  // A place near it with nobody on it, nor anybody's place.
+  // near is the point of its folder's path closest to x, z, and how far that is.
+  private near(w: Walker, x: number, z: number) {
+    let i = -1, d = Infinity
+    this.paths.get(w.a.home)?.at.forEach((p, k) => { const e = Math.hypot(p.x - x, p.z - z); if (e < d) { d = e; i = k } })
+    return { i, d }
+  }
+
+  // along is the way from where it is to a point of the path, on the path.
+  private along(w: Walker, to: number) {
+    const at = this.paths.get(w.a.home)?.at ?? [], way: { x: number; z: number }[] = []
+    if (!at.length) return way
+    for (let i = this.near(w, w.x, w.z).i, by = to < i ? -1 : 1; ; i += by) { way.push(at[i]); if (i === to) return way }
+  }
+
+  private send(w: Walker, way: { x: number; z: number }[], to?: Walker) { w.goal = { way, to: to?.a.key, by: this.t + 24, tx: to?.x ?? 0, tz: to?.z ?? 0 } }
+  private home(w: Walker) {
+    const bed = { x: w.a.x, z: w.a.z }
+    this.send(w, this.away(w) < 0.5 ? [bed] : [...this.along(w, this.near(w, bed.x, bed.z).i), bed])
+  }
+  private visit(w: Walker, o: Walker) { this.send(w, [...this.along(w, this.near(w, o.x, o.z).i), { x: o.x, z: o.z }], o) }
+
+  // A place on the path with nobody on it, no more than most from its own.
   private spot(w: Walker, most: number) {
-    for (let i = 0; i < 10; i++) {
-      const a = this.roll() * Math.PI * 2, r = this.some(1, most), x = w.a.x + Math.sin(a) * r, z = w.a.z + Math.cos(a) * r
-      if (this.ground(x, z, 0.75) && ![...this.all.values()].some((o) => o !== w && (Math.hypot(o.x - x, o.z - z) < 1.5 || Math.hypot(o.a.x - x, o.a.z - z) < 1.35))) return { x, z }
+    const at = this.paths.get(w.a.home)?.at ?? [], own = this.near(w, w.a.x, w.a.z)
+    if (own.d > OUT) return -1
+    for (let n = 0; n < 10; n++) {
+      const i = own.i + Math.round(this.some(-most, most) / STEP), p = at[i]
+      if (p && Math.hypot(p.x - w.x, p.z - w.z) > 0.8 && ![...this.all.values()].some((o) => o !== w && Math.hypot(o.x - p.x, o.z - p.z) < 1.5)) return i
     }
-    return null
+    return -1
   }
 
   private choose(w: Walker) {
     const k = w.a.kind, dice = this.roll()
     if (k === 'asleep') {
-      if (this.away(w) > 0.1) { w.wait = this.t + this.some(14, 50); return this.walk(w, w.a.x, w.a.z) } // back to bed
+      if (this.away(w) > 0.1) { w.wait = this.t + this.some(14, 50); return this.home(w) } // back to bed
       w.wait = this.t + this.some(14, 50)
-      const p = dice < 0.6 ? this.spot(w, 2.4) : null
-      if (p) this.walk(w, p.x, p.z)
+      const i = dice < 0.6 ? this.spot(w, 3) : -1
+      if (i >= 0) this.send(w, this.along(w, i))
       return
     }
     if (paces(k)) {
       w.wait = this.t + this.some(3, 9)
-      const p = dice < 0.7 ? this.spot(w, 1.25) : null
-      if (p) this.walk(w, p.x, p.z)
+      const i = dice < 0.7 ? this.spot(w, 2.4) : -1
+      if (i >= 0) this.send(w, this.along(w, i))
       return
     }
     if (dice < 0.3) return this.act(w, (['hop', 'spin', 'dance', 'stretch', 'look', 'wave'] as const)[Math.floor(this.roll() * 6)])
-    if (dice < 0.62 && this.t > this.quiet && !this.talk) { // it goes to see somebody
-      const near = [...this.all.values()].filter((o) => o !== w && this.chats(o) && Math.hypot(o.x - w.x, o.z - w.z) < 11)
+    if (dice < 0.62 && this.t > this.quiet && !this.talk && this.near(w, w.x, w.z).d < OUT) { // it goes to see somebody
+      const near = [...this.all.values()].filter((o) => o !== w && o.a.home === w.a.home && this.chats(o) && Math.hypot(o.x - w.x, o.z - w.z) < 11 && this.near(o, o.x, o.z).d < OUT)
       const o = near[Math.floor(this.roll() * near.length)]
-      if (o) return this.walk(w, o.x, o.z, o.a.key)
+      if (o) return this.visit(w, o)
     }
-    if (dice > 0.86 && this.away(w) > 0.1) return this.walk(w, w.a.x, w.a.z)
-    const p = this.spot(w, 4.2)
-    if (p) this.walk(w, p.x, p.z)
+    if (dice > 0.86 && this.away(w) > 0.1) return this.home(w)
+    const i = this.spot(w, 9)
+    if (i >= 0) this.send(w, this.along(w, i))
     w.wait = this.t + this.some(1, 6)
   }
 
@@ -139,7 +168,7 @@ export class Stroll {
       const slide = Math.hypot(w.kx, w.kz)
       if (slide > 0.05) {
         const x = w.x + w.kx * dt, z = w.z + w.kz * dt
-        if (this.ground(x, z, 0.5)) { w.x = x; w.z = z }
+        if (this.on(w, x, z, 0.6)) { w.x = x; w.z = z }
         w.kx *= 1 - 5 * dt; w.kz *= 1 - 5 * dt
       }
       const other = this.talk?.who.includes(w.a.key) ? this.all.get(this.talk.who[this.talk.who[0] === w.a.key ? 1 : 0]) : undefined
@@ -150,32 +179,24 @@ export class Stroll {
         face = w.a.kind === 'asleep' ? w.h : Math.max(-1.05, Math.min(1.05, a))
       } else if (this.held.has(w.a.key)) face = 0
       else {
-        if (!roams) { if (this.away(w) > 0.03) w.goal = { x: w.a.x, z: w.a.z, by: w.goal?.by ?? t + 14 }; w.act = '' } // back to work
+        if (!roams) { if (this.away(w) > 0.03 && !w.back) { this.home(w); w.back = true } w.act = '' } // back to work
         else if (!w.goal && !w.act && t > w.wait) this.choose(w)
+        if (roams) w.back = false
         if (w.goal) {
           const to = w.goal.to ? this.all.get(w.goal.to) : undefined
-          if (to) { w.goal.x = to.x; w.goal.z = to.z }
-          const dx = w.goal.x - w.x, dz = w.goal.z - w.z, d = Math.hypot(dx, dz), late = t > w.goal.by
-          if (late && w.goal.to || late && roams) { w.goal = { x: w.a.x, z: w.a.z, by: t + 14 }; if (this.away(w) < 0.1) w.goal = null } // it can't get there
-          else if (d < 0.06) { w.x = w.goal.x; w.z = w.goal.z; w.goal = null; w.wait = w.a.kind === 'asleep' && this.away(w) > 0.1 ? t + this.some(3, 8) : Math.max(w.wait, t + this.some(1, 5)) }
+          if (to && Math.hypot(to.x - w.goal.tx, to.z - w.goal.tz) > 0.6) this.visit(w, to) // that one walks too
+          const way = w.goal.way
+          while (way.length > 1 && Math.hypot(way[0].x - w.x, way[0].z - w.z) < 0.45) way.shift()
+          const dx = way[0].x - w.x, dz = way[0].z - w.z, d = Math.hypot(dx, dz), left = d + (way.length - 1) * STEP
+          if (roams && t > w.goal.by) w.goal = null // it can't get there
+          else if (left < 0.06) { w.x = way[0].x; w.z = way[0].z; w.goal = null; w.back = false; w.wait = w.a.kind === 'asleep' && this.away(w) > 0.1 ? t + this.some(3, 8) : Math.max(w.wait, t + this.some(1, 5)) }
           else {
-            let gx = dx / d, gz = dz / d
-            if (!late) for (const o of all) { // around the others
-              if (o === w || o === to) continue
-              const ox = o.x - w.x, oz = o.z - w.z, od = Math.hypot(ox, oz) || 0.01
-              if (od > 2.1 || od > d + 0.6 || (ox * dx + oz * dz) / (od * d) < 0.1) continue
-              const side = dx * oz - dz * ox > 0 ? 1 : -1, k = ((2.1 - od) / 0.7) * 1.1
-              gx += (dz / d) * side * k - (ox / od) * k * 0.45
-              gz += (-dx / d) * side * k - (oz / od) * k * 0.45
-            }
-            const g = Math.hypot(gx, gz) || 1
-            face = Math.atan2(gx, gz)
-            const top = !roams ? 1.9 : w.a.kind === 'asleep' ? 0.45 : paces(w.a.kind) ? 0.7 : 1.05
-            fast = Math.min(top, d * 3)
+            face = Math.atan2(dx, dz)
+            const top = !roams ? 2.6 : w.a.kind === 'asleep' ? 0.45 : paces(w.a.kind) ? 0.7 : 1.05
+            fast = Math.min(top, left * 3)
             const turn = Math.abs(Math.atan2(Math.sin(face - w.h), Math.cos(face - w.h)))
             const go = Math.min(d, fast * Math.max(0.15, 1 - turn / 1.6) * dt)
-            const x = w.x + (gx / g) * go, z = w.z + (gz / g) * go
-            w.x = x; w.z = z
+            w.x += (dx / d) * go; w.z += (dz / d) * go
             w.step += go
           }
         }
@@ -184,17 +205,16 @@ export class Stroll {
       const by = Math.atan2(Math.sin(face - w.h), Math.cos(face - w.h))
       w.h += by * Math.min(1, dt * 6)
     }
-    // Who touches: a bump, if it is time for one; else they only make room.
+    // Who touches: a bump, if it is time for one; else the one that walks into the other turns away. Who is called back
+    // to its place goes past.
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
-      const a = all[i], b = all[j], dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), touch = NEAR * (a.a.size + b.a.size) / 2
-      if (d >= touch) continue
-      const goes = a.goal && a.v > 0.2 ? a : b.goal && b.v > 0.2 ? b : null
-      if (goes && !this.talk && !this.still && t > this.quiet && this.chats(a) && this.chats(b)) { this.bump(goes, goes === a ? b : a); continue }
-      if (goes?.goal?.to) { goes.goal = null; goes.wait = t + 1 } // somebody else was quicker
-      if (!goes || t > (goes.goal?.by ?? 0)) continue
-      const o = goes === a ? -1 : 1, k = (touch - d) * 0.5 / (d || 1)
-      const x = goes.x + dx * k * o, z = goes.z + dz * k * o
-      if (this.ground(x, z, 0.3)) { goes.x = x; goes.z = z }
+      const a = all[i], b = all[j]
+      if (a.a.home !== b.a.home || Math.hypot(b.x - a.x, b.z - a.z) >= NEAR * (a.a.size + b.a.size) / 2) continue
+      const into = (w: Walker, o: Walker) => { const p = w.goal?.way[0]; return !!p && w.v > 0.2 && !w.back && (p.x - w.x) * (o.x - w.x) + (p.z - w.z) * (o.z - w.z) > 0 }
+      const first = into(a, b) ? a : into(b, a) ? b : null
+      if (!first) continue
+      if (!this.talk && !this.still && t > this.quiet && this.chats(a) && this.chats(b)) { this.bump(first, first === a ? b : a); continue }
+      for (const [w, o] of [[a, b], [b, a]]) if (into(w, o)) { w.goal = null; w.wait = t + this.some(0.4, 2) }
     }
   }
 }

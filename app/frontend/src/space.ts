@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import glb from './shalom-robot.glb?url&inline'
 import type { Kind } from './doing'
-import { Stroll, type Actor, type Walker } from './stroll'
+import { Stroll, type Actor, type Walker, type Path, STEP } from './stroll'
 import { boxes, face, finished, hammering, keyboard, plaque, terminal } from './signs'
 
 export type Bot = { key: string; name: string; color: string; kind: Kind; model: string; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
@@ -16,7 +16,7 @@ export type Area = { key: string; name: string; color: string; flat?: boolean; f
 // Where a robot is in the window, in pixels: its label belongs at x, y; body is what shouldn't be covered.
 export type Spot = { key: string; x: number; y: number; far: number; room: number; body: Box; say?: string } // say: what it tells another robot
 // The place on a folder's floor for its add button, next to the name: size is how high the name is, wide the floor, in pixels.
-export type Door = { key: string; x: number; y: number; size: number; wide: number; far: number }
+export type Door = { key: string; x: number; y: number; size: number; wide: number; far: number; name: boolean } // name: it stands after one
 export type Box = { l: number; t: number; r: number; b: number }
 
 const GOLD = 0xe0a93b, SKY = 0x5b9bd0, OLIVE = 0x7f9648, EMBER = 0xb5483a, PAPER = 0xfaf7f0, INK = 0x1b2a41
@@ -224,6 +224,22 @@ function writing(text: string, high: number, room: number, color: string): THREE
 
 type Size = { w: number; d: number }
 
+// The free band inside the rim of a folder, for walks: this wide, and its path so far from the rim.
+const BAND = 1.3, INSET = 0.82
+const on = (f: { x: number; z: number; r?: number; w?: number; d?: number }) => (x: number, z: number, edge: number) =>
+  f.r ? Math.hypot(x - f.x, z - f.z) <= f.r - edge : Math.abs(x - f.x) <= f.w! / 2 - edge && Math.abs(z - f.z) <= f.d! / 2 - edge
+// Both begin beside the name, go round the back, and end at its other side.
+function ringPath(r: number, name: number): [number, number][] {
+  const at = r - INSET, from = Math.min(2.4, name + 0.95 / at), n = Math.max(2, Math.round((2 * (Math.PI - from) * at) / STEP))
+  return Array.from({ length: n + 1 }, (_, i) => { const a = from + (2 * (Math.PI - from) * i) / n; return [Math.sin(a) * at, Math.cos(a) * at] })
+}
+function squarePath(s: Size, name: number): [number, number][] {
+  const x = s.w / 2 - INSET, back = -s.d / 2 + INSET, front = Math.max(back, s.d / 2 - INSET - name), all: [number, number][] = []
+  const line = (ax: number, az: number, bx: number, bz: number) => { const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / STEP)); for (let i = 0; i < n; i++) all.push([ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n]) }
+  line(x, front, x, back); line(x, back, -x, back); line(-x, back, -x, front)
+  return [...all, [-x, front]]
+}
+
 // pack puts things in rows, about as wide as ratio asks; x and z are their middles, around 0.
 function pack(sizes: Size[], gap: number, ratio: number): Size & { at: { x: number; z: number }[] } {
   const area = sizes.reduce((a, s) => a + (s.w + gap) * (s.d + gap), 0)
@@ -314,7 +330,7 @@ export class Space {
   private world = new THREE.Group()
   private bots = new Map<string, { o: THREE.Object3D; move: Pose; room: number; over?: string; at?: THREE.Vector3 }>() // over: whom it flies over. at: its place
   private floors: { x: number; z: number; y: number; r?: number; w?: number; d?: number }[] = []
-  private readonly crowd = new Stroll((x, z, edge) => this.floor(x, z, edge) !== null)
+  private readonly crowd = new Stroll()
   hover = '' // the robot the mouse is on stands still, to be clicked
   private had = ''
   private frame = 0
@@ -427,25 +443,28 @@ export class Space {
   private gather(areas: Area[]) {
     const v = new THREE.Vector3(), actors: Actor[] = [], waits = new Set(this.waits.flat())
     this.floors = []
-    this.world.traverse((o) => { const f = o.userData.floor as { r?: number; w?: number; d?: number; high: number } | undefined; if (f) { o.getWorldPosition(v); this.floors.push({ ...f, x: v.x, z: v.z, y: v.y + f.high }) } })
-    const add = (b: Bot, from: string) => {
+    const paths = new Map<string, Path>()
+    this.world.traverse((o) => { const f = o.userData.floor as { r?: number; w?: number; d?: number; high: number } | undefined; if (f) { o.getWorldPosition(v); this.floors.push({ ...f, x: v.x, z: v.z, y: v.y + f.high }) }
+      const p = o.userData.path as { key: string; at: [number, number][] } | undefined
+      if (p && f) paths.set(p.key, { at: p.at.map(([x, z]) => ({ x: v.x + x, z: v.z + z })), on: on({ ...f, x: v.x, z: v.z }) }) })
+    const add = (b: Bot, from: string, home: string) => {
       const o = this.bots.get(b.key)
       if (o) {
         o.at = o.o.position.clone()
         o.o.getWorldPosition(v)
-        actors.push({ key: b.key, x: v.x, z: v.z, size: o.o.scale.x, kind: b.kind, name: b.name, model: b.model, from, pinned: waits.has(b.key) }) // a dotted line starts or ends at it
+        actors.push({ key: b.key, x: v.x, z: v.z, size: o.o.scale.x, kind: b.kind, name: b.name, model: b.model, from, home, pinned: waits.has(b.key) }) // a dotted line starts or ends at it
       }
       for (const h of b.helpers) { const d = this.bots.get(h); if (d) { d.over = b.key; d.at = d.o.position.clone() } }
-      for (const f of b.forks) add(f, b.key)
+      for (const f of b.forks) add(f, b.key, home)
     }
-    for (const a of areas) for (const f of a.folders) for (const b of f.bots) add(b, '')
-    this.crowd.set(actors)
+    for (const a of areas) for (const f of a.folders) for (const b of f.bots) add(b, '', f.key)
+    this.crowd.set(actors, paths)
   }
 
   // floor is how high it is there, null beside everything; edge: that far from its rim.
   private floor(x: number, z: number, edge: number): number | null {
     let y: number | null = null
-    for (const f of this.floors) if ((f.r ? Math.hypot(x - f.x, z - f.z) <= f.r - edge : Math.abs(x - f.x) <= f.w! / 2 - edge && Math.abs(z - f.z) <= f.d! / 2 - edge) && (y === null || f.y > y)) y = f.y
+    for (const f of this.floors) if (on(f)(x, z, edge) && (y === null || f.y > y)) y = f.y
     return y
   }
 
@@ -520,12 +539,12 @@ export class Space {
   private shape() { return Math.min(1.3, Math.max(0.6, this.camera.aspect * 1.4)) }
   private laid = 0 // for this shape
 
-  private doors = new Map<string, { o: THREE.Object3D; tall: number; wide: number }>()
-  private door(key: string, on: THREE.Object3D, x: number, y: number, z: number, tall: number, wide: number) {
+  private doors = new Map<string, { o: THREE.Object3D; tall: number; wide: number; name: boolean }>()
+  private door(key: string, on: THREE.Object3D, x: number, y: number, z: number, tall: number, wide: number, name: boolean) {
     const o = new THREE.Object3D()
     o.position.set(x, y, z)
     on.add(o)
-    this.doors.set(key, { o, tall, wide })
+    this.doors.set(key, { o, tall, wide, name })
   }
 
   private disc(key: string, text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material, deeper = 1): Disc {
@@ -537,14 +556,15 @@ export class Space {
     const at = r - tall / 2 - 0.12, w = writing(text, tall, at * 2, ink)
     const turn = w ? ((w.geometry as THREE.PlaneGeometry).parameters.width / 2 + tall * 0.6) / at : 0 // along the rim, after the name
     if (w) { bend(w, at); w.position.y = high + 0.012; o.add(w) }
-    if (key) this.door(key, o, Math.sin(turn) * at, high, Math.cos(turn) * at, tall, r * 2)
+    if (key) o.userData.path = { key, at: ringPath(r, turn) }
+    if (key) this.door(key, o, Math.sin(turn) * at, high, Math.cos(turn) * at, tall, r * 2, !!text)
     o.userData.floor = { r, high }
     return { o, r }
   }
 
   private roundArea(a: Area): Disc {
     const base = new THREE.Color(a.color)
-    const folders = a.folders.map((f) => this.disc(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
+    const folders = a.folders.map((f) => this.disc(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, BAND, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
     return a.flat ? folders[0] : this.disc('', a.name, 0.8, '#FFFFFF', folders, 0.15, 0.2, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)))
   }
 
@@ -609,7 +629,8 @@ export class Space {
     name?.position.set(0, high + 0.012, size.d / 2 - tall / 2 - 0.16)
     if (name) o.add(name)
     const end = name ? (name.geometry as THREE.PlaneGeometry).parameters.width / 2 + tall * 0.6 : 0
-    if (key) this.door(key, o, Math.min(end, size.w / 2 - 0.3), high, size.d / 2 - tall / 2 - 0.16, tall, size.w)
+    if (key) o.userData.path = { key, at: squarePath(size, text ? tall : 0) }
+    if (key) this.door(key, o, Math.min(end, size.w / 2 - 0.3), high, size.d / 2 - tall / 2 - 0.16, tall, size.w, !!text)
     o.userData.floor = { ...size, high }
     return { o, size }
   }
@@ -617,7 +638,7 @@ export class Space {
   private area(a: Area) {
     const base = new THREE.Color(a.color)
     const ratio = Math.min(2, this.shape())
-    const folders = a.folders.map((f) => this.plate(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, a.flat ? 0.35 : 0.25, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
+    const folders = a.folders.map((f) => this.plate(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, BAND, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
     if (a.flat) return folders[0]
     return this.plate('', a.name, 0.8, '#FFFFFF', folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
   }
@@ -843,7 +864,7 @@ export class Space {
       d.o.getWorldPosition(v)
       const far = v.distanceTo(this.camera.position)
       v.project(this.camera)
-      return { key, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, size: (tall / far) * d.tall, wide: (tall / far) * d.wide, far: v.z > 1 ? Infinity : far }
+      return { key, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, size: (tall / far) * d.tall, wide: (tall / far) * d.wide, name: d.name, far: v.z > 1 ? Infinity : far }
     })
     this.place(spots, doors)
   }
