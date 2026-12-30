@@ -182,6 +182,16 @@ function NewSession({ here, agentRef, workspaces, startIn, path, onCancel, onSta
   useEffect(() => first.current?.focus(), [])
   const ok = (!!name.trim() || !!here) && (work !== NEW || !!repo.trim() || !!folder.trim()) && (!here || !!prompt.trim())
   const names = [...new Set([HOME, ...workspaces.filter((w) => w.state !== 'failed').map((w) => w.name), ...added, ...(work === NEW ? [] : [work])])]
+  const inFinder = async () => {
+    setError('')
+    try {
+      const to = await Backend.ChooseFolder(work.startsWith('/') ? work : workspaces.find((w) => w.name === work)?.path ?? '')
+      if (!to) return
+      const known = workspaces.find((w) => w.path === to)?.name ?? to
+      if (known === to) setAdded((l) => [...l, to])
+      setWork(known)
+    } catch (err) { setError(errText(err)) }
+  }
   const start = async (e: Event) => {
     e.preventDefault()
     if (!ok || busy) return
@@ -189,8 +199,7 @@ function NewSession({ here, agentRef, workspaces, startIn, path, onCancel, onSta
     setError('')
     try {
       let to = path && work === startIn ? path : work
-      if (work === NEW && here) to = folder.trim()
-      else if (work === NEW) {
+      if (work === NEW) {
         const w = await Backend.AddWorkspace(agentRef, { name: folder.trim(), repo: repo.trim() })
         if (w.state === 'failed') throw new Error(`${w.name} could not be cloned: ${w.message}`)
         setAdded((a) => [...a, w.name])
@@ -212,15 +221,14 @@ function NewSession({ here, agentRef, workspaces, startIn, path, onCancel, onSta
       </div>
       <div class="field">
         <label for="ns-work">{here ? 'Folder' : 'Workspace'}</label>
-        <select id="ns-work" class="select" value={work} onChange={(e) => setWork(e.currentTarget.value)}>
-          {names.map((n) => <option key={n} value={n}>{n}</option>)}
-          <option value={NEW}>{here ? 'Another…' : 'Add one…'}</option>
+        <div class="folder-pick">
+        <select id="ns-work" class="select" value={work} onChange={(e) => { const to = e.currentTarget.value; if (here && to === NEW) { e.currentTarget.value = work; void inFinder() } else setWork(to) }}>
+          {names.map((n) => <option key={n} value={n} title={n}>{here && n.startsWith('/') ? n.split('/').pop() : n}</option>)}
+          <option value={NEW}>{here ? 'Choose in Finder…' : 'Add one…'}</option>
         </select>
+        {here && <button type="button" class="btn btn-outline in-finder" title="Choose or make a folder in Finder" onClick={() => void inFinder()}><FolderIcon />Finder…</button>}
+        </div>
       </div>
-      {work === NEW && here && <div class="field grow">
-        <label for="ns-path">Path of the folder</label>
-        <input id="ns-path" class="input mono" value={folder} onInput={(e) => setFolder(e.currentTarget.value)} placeholder="~/code/project" autoComplete="off" autocapitalize="off" spellcheck={false} />
-      </div>}
       {work === NEW && !here && <div class="new-workspace">
         <div class="field grow">
           <label for="ns-repo">Public git repo <span class="muted">· empty for a new folder</span></label>

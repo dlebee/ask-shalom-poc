@@ -113,6 +113,13 @@ export function Chat(): $CancellablePromise<$models.ChatEntry[] | null> {
 }
 
 /**
+ * ChooseFolder has the user choose or make a folder in the system's own window, beginning at from; "" when cancelled.
+ */
+export function ChooseFolder($from: string): $CancellablePromise<string> {
+    return $Call.ByID(1151098589, $from);
+}
+
+/**
  * CloseTerminal puts one away, and stops what still runs in it.
  */
 export function CloseTerminal(id: string): $CancellablePromise<void> {

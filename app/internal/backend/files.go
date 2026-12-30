@@ -169,6 +169,23 @@ func (b *Backend) OpenFileOutside(p PaneRef, path string) error {
 	return application.Get().Browser.OpenFile(local)
 }
 
+// ChooseFolder has the user choose or make a folder in the system's own window, beginning at from; "" when cancelled.
+func (b *Backend) ChooseFolder(from string) (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("there is no window to choose in")
+	}
+	if st, err := os.Stat(from); from == "" || err != nil || !st.IsDir() {
+		from, _ = os.UserHomeDir()
+	}
+	d := app.Dialog.OpenFile().SetTitle("Choose a folder").SetMessage("The folder the session works in").SetButtonText("Choose").
+		CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).SetDirectory(from)
+	if w := app.Window.Current(); w != nil {
+		d.AttachToWindow(w)
+	}
+	return d.PromptForSingleSelection()
+}
+
 // SaveFile asks where to save a copy; "" when cancelled.
 func (b *Backend) SaveFile(p PaneRef, path string) (string, error) {
 	f, data, err := b.fetch(p, path)
