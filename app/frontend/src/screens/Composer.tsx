@@ -115,6 +115,8 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
     const over = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes('Files')) return
       e.preventDefault()
+      e.stopPropagation() // Wails, further out, would say that nothing can be dropped here
+      e.dataTransfer.dropEffect = 'copy' // else it asks to move it, which a new screenshot refuses
       area.classList.add('dropping')
       clearTimeout(t)
       t = window.setTimeout(off, 500) // it says nothing when the pointer leaves the window
@@ -123,6 +125,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
       off()
       if (!e.dataTransfer?.files.length) return
       e.preventDefault()
+      e.stopPropagation()
       const l = picturesIn(e.dataTransfer)
       if (l.length) void drop.current(l).then(() => box.current?.focus())
       else setError('Only pictures can be dropped here.')

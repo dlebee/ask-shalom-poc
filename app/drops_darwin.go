@@ -12,9 +12,13 @@ extern void droppedFile(void *data, int len, int x, int y, char *problem);
 typedef BOOL (*Drop)(id, SEL, id<NSDraggingInfo>);
 static Drop plainDrop;
 
+static void give(NSData *d, NSError *err, int x, int y) {
+  droppedFile((void *)d.bytes, (int)d.length, x, y, (char *)(d ? "" : (err.localizedDescription ?: @"it is empty").UTF8String));
+}
+
 static void tell(NSURL *at, NSError *err, int x, int y) {
   NSData *d = err ? nil : [NSData dataWithContentsOfURL:at options:0 error:&err];
-  droppedFile((void *)d.bytes, (int)d.length, x, y, (char *)(d ? "" : (err.localizedDescription ?: @"it is empty").UTF8String));
+  give(d, err, x, y);
 }
 
 // A screenshot that is dragged from the corner of the screen isn't a file yet, but the promise of one: it is written
@@ -30,7 +34,13 @@ static BOOL drop(NSView *self, SEL cmd, id<NSDraggingInfo> info) {
   static NSOperationQueue *queue;
   if (!queue) queue = [NSOperationQueue new];
   if (there.count) {
-    for (NSURL *u in there) [queue addOperationWithBlock:^{ tell(u, nil, x, y); }];
+    // Now, not later: a new screenshot takes its file away after this. It also comes as a picture.
+    NSData *png = there.count == 1 ? [pb dataForType:NSPasteboardTypePNG] : nil;
+    for (NSURL *u in there) {
+      NSError *err;
+      NSData *d = [NSData dataWithContentsOfURL:u options:0 error:&err] ?: png;
+      [queue addOperationWithBlock:^{ give(d, err, x, y); }];
+    }
     return YES;
   }
   for (NSFilePromiseReceiver *r in promised) {
