@@ -13,7 +13,7 @@ import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDo
 import { SessionChat, squash, useConversation } from './Chat'
 import { CurrentSession } from './Current'
 import { SignInCard } from './SignIn'
-import { Avatar, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, refName, stateLabel } from './common'
+import { Avatar, ago, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, refName, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
 import { CallStrip, Composer, TalkButton, Voice } from './Composer'
 import { said } from './Pictures'
@@ -256,17 +256,31 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
         const key = `${a.target}/${a.namespace}/${a.name}/${g.name}`
         const panel = <>
           <button class="agent-row" title={`See all of ${a.name}'s sessions`} aria-current={same(selected, place(a))} onClick={() => onSelect(place(a))}>
-            <Avatar of={a} /><span class="agent-name"><b>{a.name}</b><span>{g.name !== HOME ? `${g.name} · ` : ''}{a.target}</span></span>
+            <Avatar of={a} /><span class="agent-name"><b>{a.name}</b><span>{a.target}</span></span>
           </button>
-          {g.sessions.length ? <div class="sessions recent">{rows(a, g)}</div> : <div class="side-empty">No sessions here{busyOnly ? ` in ${lately}` : ''}.</div>}
+          <div class="side-empty">No sessions here{busyOnly ? ` in ${lately}` : ''}.</div>
         </>
+        // The picture is one session, so its panel is about that one. What was forked from it has no picture of its own.
+        const card = (s: SessionView) => {
+          const forks = forksOf(a, s).filter((f) => stays(a, f)), helpers = s.helpers ?? []
+          return <>
+            <button class="peek-session" title="Open it" onClick={() => { setPeek(''); onSelect(inAgent(a, s)) }}>
+              <b>{s.name}</b>
+              <span>{g.name !== HOME ? `${g.name} · ` : ''}{a.name}</span>
+              <span class="peek-state"><span class={`dot dot-${shownState(s)}`} />{[stateLabel[shownState(s)] ?? s.state, ownerWords(s.owner), s.active ? ago(new Date(s.active).toISOString(), Date.now()) : ''].filter(Boolean).join(' · ')}</span>
+              {(s.waiting || s.ask) ? <span class="waits-for">{s.waiting || askLine(s.ask ?? '')}</span> : s.waitsOn?.length ? <span>Waits for {s.waitsOn.join(', ')}</span> : null}
+              {helpers.length > 0 && <span>Sub-agents at work: {helpers.map((h) => h.task).join(', ')}</span>}
+            </button>
+            {forks.length > 0 && <><span class="peek-label">Forked from it</span><div class="sessions recent">{forks.map((f) => <SessionRow key={f.name} agent={a} s={f} selected={selected} onSelect={onSelect} onMenu={onMenu} shows={(x) => stays(a, x)} />)}</div></>}
+          </>
+        }
         return (
           <div key={key} class="rail-group" role="group" aria-label={`${a.name}, ${g.name}`}>
             {g.sessions.length === 0 && <Peek {...at} id={key} label={a.name} current={same(selected, place(a))} onClick={() => onSelect(place(a))} icon={<Avatar of={a} />}>{panel}</Peek>}
             {g.sessions.map((s) => (
               <Peek key={s.name} {...at} id={`${key}/${s.name}`} label={[s.name, stateLabel[stateOf(a, s)] ?? s.state, ownerWords(s.owner).toLowerCase()].filter(Boolean).join(', ')} current={family(a, s).some((x) => same(selected, inAgent(a, x)))}
                 onClick={() => onSelect(inAgent(a, s))} onMenu={(e) => { setPeek(''); onMenu(e, inAgent(a, s), s) }}
-                icon={<span class={`rail-session${s.state === 'asleep' ? ' asleep' : ''}`} style={{ background: agentColor(a) }}>{letters(s.name)}<OwnerMark of={s.owner} size={10} /><span class={`dot dot-${stateOf(a, s)}`} /></span>}>{panel}</Peek>
+                icon={<span class={`rail-session${s.state === 'asleep' ? ' asleep' : ''}`} style={{ background: agentColor(a) }}>{letters(s.name)}<OwnerMark of={s.owner} size={10} /><span class={`dot dot-${stateOf(a, s)}`} /></span>}>{card(s)}</Peek>
             ))}
           </div>
         )

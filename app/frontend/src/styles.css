@@ -652,6 +652,12 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .rail-wide { margin-top: auto; color: var(--muted); font-size: 16px; }
 .peek-panel { position: fixed; left: 52px; z-index: 40; width: min(270px, 100vw - 64px); max-height: calc(100vh - 16px); overflow: auto; padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; background: var(--panel); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
 .peek-panel > * { flex: none; }
+.peek-session { display: flex; flex-direction: column; gap: 3px; padding: 5px 8px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12.5px; line-height: 1.4; text-align: left; overflow-wrap: anywhere; }
+.peek-session:hover { background: var(--chip); }
+.peek-session b { color: var(--fg); font: 600 14px var(--font-display); }
+.peek-session .waits-for { padding: 0; color: var(--fg); }
+.peek-state { display: flex; align-items: center; gap: 6px; color: var(--fg); }
+.peek-label { margin-top: 4px; padding: 7px 8px 2px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .peek-title { padding: 2px 8px 4px; font: 600 13px var(--font-display); }
 
 .send-btn { flex: none; height: 36px; padding: 0 14px 0 10px; display: flex; align-items: center; gap: 5px; border: 0; border-radius: 18px; background: var(--dawn); color: #1B2A41; font: 600 14px var(--font-body); }
