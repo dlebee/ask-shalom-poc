@@ -20,6 +20,7 @@ import (
 	basefake "github.com/dlebee/ask-shalom-poc/target/fake"
 	"github.com/dlebee/ask-shalom-poc/target/local"
 	"github.com/dlebee/ask-shalom-poc/target/local/claude"
+	"github.com/dlebee/ask-shalom-poc/target/local/codex"
 )
 
 // World is every fake cluster, shared by all the Targets opened on it.
@@ -80,6 +81,12 @@ func NewWorld(seed bool) *World {
 	add("kubernetes", "kind-dev", false, "missing", "", "kind-dev-control-plane")
 	mac := add(local.Platform, "", true, "healthy", "", local.Name)
 	if seed {
+		gpt := w.seedAgent(mac, local.Namespace, "chatgpt", "codex", local.Name)
+		for i, s := range [][5]string{{"Price list import", "storefront", "running", "", session.InShalom}, {"Rename the photos", "photos", session.Asleep, codex.OpenThere, session.InCodex}, {"Packing list", "home", session.Asleep, "", ""}} {
+			fs := gpt.addSession(s[0], "", s[2], nil, "", "", 1)
+			fs.Workspace, fs.Note, fs.Owner, fs.Model, fs.Context = s[1], s[3], s[4], "gpt-6.3-astra (medium)", &session.Context{Used: 41200, Max: 258400}
+			fs.Started = time.Now().Add(-time.Duration(i*5) * time.Hour)
+		}
 		m := w.seedAgent(mac, local.Namespace, local.Name, "claude", local.Name)
 		for _, s := range [][4]string{{"Storefront redesign", "storefront", "running", ""}, {"Checkout bug", "storefront", "idle", ""}, {"Checkout fix, take two", "storefront", "running", ""}, {"Compare two payment libraries", "storefront", "running", ""}, {"Try another payment form", "storefront", session.Asleep, "Asleep."}, {"Look at the old logs", "storefront", session.Asleep, "Asleep."}, {"Old checkout", "storefront", session.Asleep, ""}, {"Holiday photos", "photos", session.Asleep, ""}, {"Tax letters", "letters", session.Asleep, ""}, {"Trip planning", "home", "needs-you", claude.CantReceive}} {
 			fs := m.addSession(s[0], "", s[2], nil, "", "", 1)
@@ -282,7 +289,11 @@ type tgt struct {
 func (w *World) Open(_ context.Context, ref target.Ref) (target.Target, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	c, ok := w.clusters[ref.Platform+"/"+ref.Context]
+	at := ref.Platform + "/" + ref.Context
+	if ref.Platform == local.Platform {
+		at = local.Platform + "/" // the context has the programs shown
+	}
+	c, ok := w.clusters[at]
 	if !ok {
 		return nil, fmt.Errorf("context %q not found in %s", ref.Context, ref.Config)
 	}
@@ -327,6 +338,9 @@ func (t *tgt) ListAgents(_ context.Context, ns string) ([]v1.Agent, error) {
 	}
 	var out []v1.Agent
 	for _, a := range t.c.agents {
+		if t.ref.Platform == local.Platform && !slices.Contains(local.Shown(t.ref), a.a.Spec.Program.Kind) {
+			continue
+		}
 		if ns == "" || a.a.Metadata.Namespace == ns {
 			out = append(out, a.view())
 		}
@@ -484,6 +498,11 @@ type sessions struct {
 	a *agent
 }
 
+// Starts: of the programs of this computer, as in the real one.
+func (s *sessions) Starts() bool {
+	return s.a.a.Metadata.Namespace == local.Namespace && s.a.a.Spec.Program.Kind == codex.Kind
+}
+
 func (s *sessions) List(context.Context) ([]session.Session, error) {
 	s.w.mu.Lock()
 	defer s.w.mu.Unlock()
@@ -588,8 +607,13 @@ func (fs *fsession) send(text string) {
 func (s *sessions) Stop(_ context.Context, name string) error {
 	s.w.mu.Lock()
 	defer s.w.mu.Unlock()
-	if _, err := s.get(name); err != nil {
+	fs, err := s.get(name)
+	if err != nil {
 		return err
+	}
+	if s.Starts() { // as Codex does
+		fs.State, fs.Ask, fs.queue, fs.then = "idle", "", nil, ""
+		return nil
 	}
 	delete(s.a.sessions, name)
 	return nil
