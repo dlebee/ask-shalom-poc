@@ -137,7 +137,7 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
   const above = sign(kind)
   above.o.position.set(0, 2.3, 0)
   o.add(above.o)
-  if (kind === 'wait') arms[1].scale.setScalar(1.55) // to be seen beside that head
+  if (kind === 'wait') arms[1].scale.setScalar(1.45) // to be seen beside that head
   if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.12 }
   return {
     o, move: (t) => {
@@ -148,7 +148,7 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
       const blink = t % 4.3 < 0.12 ? 0.1 : 1
       for (const e of eyes) e.scale.y = open * blink
       if (kind === 'idle') { head.rotation.y = Math.sin(t * 0.6) * 0.3; return }
-      if (kind === 'wait') { arms[1].rotation.z = 1.95 + Math.sin(t * 6) * 0.3; return }
+      if (kind === 'wait') { arms[1].rotation.z = 1.35 + Math.sin(t * 6) * 0.25; return }
       if (kind === 'failed') { head.rotation.z = 0.16; return }
       arms.forEach((a, i) => { a.rotation.x = -1.1 + Math.sin(t * 7 + i * Math.PI) * 0.25 })
       head.rotation.y = Math.sin(t * 1.3) * 0.14
