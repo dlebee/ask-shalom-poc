@@ -158,6 +158,7 @@ func (b *Backend) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	b.ctx = ctx
 	b.tuneVoice()
 	go b.watch(ctx)
+	go b.keepStats(ctx)
 	b.router() // has its model started, for a quick first answer
 	if w, ok := b.w.Voice.(interface{ Warm() }); ok {
 		go func() { // once the window is up

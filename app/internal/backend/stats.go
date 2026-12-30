@@ -201,6 +201,19 @@ func (b *Backend) SessionStatistics(p PaneRef) SessionStats {
 	return v
 }
 
+// keepStats reads the numbers now and then, also when nobody looks at them: Claude Code deletes old conversations, and what
+// wasn't counted by then is lost.
+func (b *Backend) keepStats(ctx context.Context) {
+	for wait := time.Minute; ; wait = 6 * time.Hour { // not while the app starts
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+			b.readStats()
+		}
+	}
+}
+
 func statsKey(p PaneRef) string { return p.Target + "/" + p.Namespace + "/" + p.Agent }
 
 // readStats begins to read the numbers of all agents that count, unless they are new enough or that is under way.
