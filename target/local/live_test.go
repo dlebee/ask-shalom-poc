@@ -32,6 +32,9 @@ func TestThisComputer(t *testing.T) {
 		if len(s.WaitsOn) > 0 {
 			t.Logf("waits: %s -> %v", s.Name, s.WaitsOn)
 		}
+		if len(s.Helpers) > 0 {
+			t.Logf("sub-agents of %s: %d", s.Name, len(s.Helpers))
+		}
 	}
 	ws, err := c.Workspaces(t.Context())
 	t.Log(err, ws)
