@@ -21,7 +21,7 @@ type Settings struct {
 	Shalom session.ModelPick `json:"shalom"`
 	// Ollama is where the local models run; empty: this Mac.
 	Ollama string `json:"ollama,omitempty"`
-	// Current is the session that Shalom takes "it" for: the one the user wrote to last, or picked since. Without a
+	// Current is the session that Shalom takes "it" for: the one the user wrote to or asked about last, or picked since. Without a
 	// session, they name one each time.
 	Current *PaneRef `json:"current,omitempty"`
 	// Archived are the sessions put away in this app only, by target/namespace/agent/session, and when (ms). One

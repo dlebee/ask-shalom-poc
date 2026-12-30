@@ -173,7 +173,7 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 			}
 		}
 		if sent {
-			b.wroteTo(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name})
+			b.turnedTo(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name})
 		}
 		route := &Route{Dir: "to", Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}
 		if st.Tool == "show_pane" || st.Tool == "show_file" || st.Tool == "session_status" || st.Tool == "read_output" {
@@ -202,6 +202,10 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 	to := func(r Route) bool { return r.Dir == "to" }
 	if slices.ContainsFunc(res.routes, to) { // what it looked at on the way doesn't matter then
 		res.routes = slices.DeleteFunc(res.routes, func(r Route) bool { return !to(r) })
+	}
+	if len(res.routes) == 1 { // the user goes on about that one. Of several, none is meant more than the others
+		r := res.routes[0]
+		b.turnedTo(PaneRef{Target: r.Target, Namespace: r.Namespace, Agent: r.Agent, Session: r.Session})
 	}
 	if len(res.routes) == 0 {
 		return b.entry("shalom", rep.Text, nil, res.ask), nil

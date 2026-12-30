@@ -660,7 +660,7 @@ func (b *Backend) typeIn(p PaneRef, text string, later bool) error {
 	err = send(context.Background(), p.Session, text)
 	go b.refresh(context.Background())
 	if err == nil {
-		b.wroteTo(p)
+		b.turnedTo(p)
 		b.aloud(paneKey(p), func() string {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 			defer cancel()

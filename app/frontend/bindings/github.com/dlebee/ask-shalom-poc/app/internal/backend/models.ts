@@ -432,7 +432,7 @@ export interface Settings {
     "ollama"?: string;
 
     /**
-     * Current is the session that Shalom takes "it" for: the one the user wrote to last, or picked since. Without a
+     * Current is the session that Shalom takes "it" for: the one the user wrote to or asked about last, or picked since. Without a
      * session, they name one each time.
      */
     "current"?: PaneRef | null;

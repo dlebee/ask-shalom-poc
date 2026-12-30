@@ -42,6 +42,9 @@ func (b *Backend) manage(p PaneRef, act, title string) (string, error) {
 		return "", fmt.Errorf("%s has no session %q", p.Agent, p.Session)
 	}
 	p.Session = s.Name
+	if act == "take_over" || act == "rename" || act == "not_done" { // to go on with it
+		b.turnedTo(p)
+	}
 	switch act {
 	case "take_over":
 		switch {

@@ -80,7 +80,7 @@ func TestManage(t *testing.T) {
 	told("Tax letters is archived.")
 }
 
-// The current session is the one written to last or picked, not one that is only looked at.
+// The current session is the one written to or asked about last, or picked, not one that is only looked at.
 func TestCurrent(t *testing.T) {
 	b, _, _ := setup(t)
 	if _, err := b.AddComputer(); err != nil {
@@ -121,5 +121,27 @@ func TestCurrent(t *testing.T) {
 	}
 	if b.SetFocus(photos); b.Current().Session != "" {
 		t.Fatal("picked by itself", b.Current())
+	}
+}
+
+// One that the user asked Shalom about by name, or had it take over, is the one they go on with.
+func TestTurnedTo(t *testing.T) {
+	b, _, _ := setup(t)
+	if _, err := b.AddComputer(); err != nil {
+		t.Fatal(err)
+	}
+	b.Agents()
+	if _, err := b.Send("ask builder to tidy the docs"); err != nil || b.Current() == nil || b.Current().Agent != "builder" {
+		t.Fatal(err, b.Current())
+	}
+	if _, err := b.Send("is anything waiting on me?"); err != nil || b.Current().Agent == "builder" { // it looks at one
+		t.Fatal(err, b.Current())
+	}
+	photos := *ref(t, b, "this-mac", "Holiday photos")
+	if _, _ = b.Manage(photos, "archive"); *b.Current() == photos {
+		t.Fatal("goes on with one that is put away")
+	}
+	if _, _ = b.Manage(photos, "not_done"); *b.Current() != photos {
+		t.Fatal(b.Current())
 	}
 }

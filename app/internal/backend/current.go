@@ -17,8 +17,8 @@ func (b *Backend) SetCurrent(p PaneRef) {
 	}
 }
 
-// wroteTo makes the session that the user has just written to the current one. Not when they chose to have none.
-func (b *Backend) wroteTo(p PaneRef) {
+// turnedTo makes the session that the user has just written to or asked about the current one. Not when they chose to have none.
+func (b *Backend) turnedTo(p PaneRef) {
 	if now := b.Current(); p.Session != "" && (now == nil || now.Session != "" && *now != p) {
 		b.SetCurrent(p)
 	}
