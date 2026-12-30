@@ -1,17 +1,21 @@
 package router
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
+	"github.com/dlebee/ask-shalom-poc/target"
 )
 
 // TestPromptSize keeps what a local model has to read before every first answer small.
 func TestPromptSize(t *testing.T) {
-	b, _ := json.Marshal(New(nil, tools.New(nil), nil).schema())
+	set := tools.New(nil)
+	set.Manage = func(context.Context, string, target.AgentRef, string, string) (string, error) { return "", nil }
+	b, _ := json.Marshal(New(nil, set, nil).schema())
 	t.Logf("system prompt %d characters, tools %d", len(systemPrompt), len(b))
-	if n := len(systemPrompt) + len(b); n > 15000 {
+	if n := len(systemPrompt) + len(b); n > 16100 {
 		t.Errorf("%d characters", n)
 	}
 }

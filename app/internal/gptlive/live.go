@@ -47,8 +47,8 @@ var wakeWord = regexp.MustCompile(`(?i)^\W*(\w+\W+){0,3}(sh?[aou]ll?[aou]m|chalo
 // farewell ends a call.
 var farewell = regexp.MustCompile(`(?i)\b(good ?bye|bye|good night|hang up|that's all),?( (for now|now|thanks|thank you|sh?[aou]ll?[aou]m))*\W*$`)
 
-// hangUpAfter is how long nobody says anything before it hangs up: calls cost by the minute.
-const hangUpAfter = 20 * time.Second
+// hangUpAfter is how long nobody says anything before it hangs up, unless LiveCall.Quiet says: calls cost by the minute.
+const hangUpAfter = time.Minute
 
 type call struct {
 	shalom.LiveCall
@@ -114,6 +114,9 @@ func (k *call) fail(err error) {
 func (l *Live) Call(ctx context.Context, o shalom.LiveCall) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if o.Quiet <= 0 {
+		o.Quiet = hangUpAfter
+	}
 	k := &call{LiveCall: o, answer: make(chan string, 1), stop: cancel, muted: &l.muted, p: phone{more: make(chan struct{})}}
 	k.set(func() { k.st.Phase = "opening" })
 	in, err := l.ear.Ear(ctx)
@@ -156,7 +159,7 @@ func (l *Live) Call(ctx context.Context, o shalom.LiveCall) error {
 		on, over := false, false
 		k.set(func() {
 			speaks := time.Since(k.loud) < 700*time.Millisecond
-			if k.st.On && !speaks && (time.Since(k.active) > hangUpAfter && time.Since(k.loud) > hangUpAfter || !k.bye.IsZero() && time.Since(k.bye) > 0) {
+			if k.st.On && !speaks && (time.Since(k.active) > k.Quiet && time.Since(k.loud) > k.Quiet || !k.bye.IsZero() && time.Since(k.bye) > 0) {
 				k.down()
 				over = true
 			}

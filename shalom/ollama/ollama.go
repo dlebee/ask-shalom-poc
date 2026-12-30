@@ -157,6 +157,28 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 	return m.chat(ctx, msgs, tools, 0)
 }
 
+func (m *Model) post(ctx context.Context, req request) ([]byte, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, m.url()+"/api/chat", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	resp, err := m.HTTP.Do(hr)
+	if err != nil {
+		return nil, fmt.Errorf("ollama at %s: %w (is `ollama serve` running?)", m.url(), err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ollama %s: %s", resp.Status, strings.TrimSpace(string(b)))
+	}
+	return b, nil
+}
+
 // chat answers in at most most tokens; 0: as many as it takes.
 func (m *Model) chat(ctx context.Context, msgs []shalom.Message, tools []shalom.Tool, most int) (shalom.Message, error) {
 	req := request{Model: m.Tag, Stream: false, Think: false, KeepAlive: m.KeepAlive, Options: map[string]any{"temperature": 0, "num_ctx": m.context()}}
@@ -193,23 +215,13 @@ func (m *Model) chat(ctx context.Context, msgs []shalom.Message, tools []shalom.
 		o.Function.Name, o.Function.Description, o.Function.Parameters = t.Name, t.Description, t.Parameters
 		req.Tools = append(req.Tools, o)
 	}
-	body, err := json.Marshal(req)
+	b, err := m.post(ctx, req)
+	if err != nil && strings.Contains(err.Error(), "XML syntax error") { // a small model's slip in writing a tool call
+		req.Options["temperature"] = 0.4 // at 0 it would only slip again
+		b, err = m.post(ctx, req)
+	}
 	if err != nil {
 		return shalom.Message{}, err
-	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, m.url()+"/api/chat", bytes.NewReader(body))
-	if err != nil {
-		return shalom.Message{}, err
-	}
-	hr.Header.Set("Content-Type", "application/json")
-	resp, err := m.HTTP.Do(hr)
-	if err != nil {
-		return shalom.Message{}, fmt.Errorf("ollama at %s: %w (is `ollama serve` running?)", m.url(), err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return shalom.Message{}, fmt.Errorf("ollama %s: %s", resp.Status, strings.TrimSpace(string(b)))
 	}
 	var out struct {
 		Message msg `json:"message"`

@@ -139,7 +139,7 @@ func (b *Backend) liveCall(ctx context.Context, run *voiceRun) {
 			}()
 		}
 	}()
-	c := shalom.LiveCall{Names: b.names(), Wait: b.st.get().Voice.Wake, Before: func() []shalom.LiveLine { return b.before(run) }}
+	c := shalom.LiveCall{Names: b.names(), Wait: b.st.get().Voice.Wake, Quiet: time.Duration(b.st.get().Voice.Quiet) * time.Second, Before: func() []shalom.LiveLine { return b.before(run) }}
 	if run.to != nil {
 		c.With = run.to.Agent
 	}

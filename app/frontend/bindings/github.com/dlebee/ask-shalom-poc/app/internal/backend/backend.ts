@@ -500,6 +500,13 @@ export function TakeOver(p: $models.PaneRef): $CancellablePromise<void> {
     return $Call.ByID(1870640221, p);
 }
 
+/**
+ * TakeOverAll has Claude ask the user for each session that can be taken over now, one after another.
+ */
+export function TakeOverAll(p: $models.PaneRef): $CancellablePromise<string> {
+    return $Call.ByID(58231756, p);
+}
+
 export function Targets(): $CancellablePromise<$models.TargetView[] | null> {
     return $Call.ByID(3763900730);
 }

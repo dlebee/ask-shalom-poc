@@ -397,8 +397,14 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
             })}
             {engine === 'gpt-live' && (
               <label class="choice small-choice">
+                <span class="choice-text"><b>Hang up when nobody speaks for</b><span>A call counts by the minute, also while it is quiet.</span></span>
+                <select value={String(v.quiet || 60)} onChange={(e) => save({ quiet: Number(e.currentTarget.value) })}>{[[20, '20 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']].map(([n, t]) => <option key={n} value={String(n)}>{t}</option>)}</select>
+              </label>
+            )}
+            {engine === 'gpt-live' && (
+              <label class="choice small-choice">
                 <input type="checkbox" checked={v.wake} onChange={(e) => save({ wake: e.currentTarget.checked })} />
-                <span class="choice-text"><b>Then wait for “Shalom”</b><span>GPT hangs up after 20 seconds of silence, or when you say goodbye. Say “Shalom” or press Resume to call it again, until you press Hang up. The waiting is done on this Mac and costs nothing. Off: the call just ends.</span></span>
+                <span class="choice-text"><b>Then wait for “Shalom”</b><span>GPT hangs up after that silence, or when you say goodbye. Say “Shalom” or press Resume to call it again, until you press Hang up. The waiting is done on this Mac and costs nothing. Off: the call just ends.</span></span>
               </label>
             )}
           </fieldset>

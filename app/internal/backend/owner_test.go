@@ -27,3 +27,36 @@ func TestAsksOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestAsksManage(t *testing.T) {
+	for text, want := range map[string]string{
+		"Take over this session.":                         "take_over",
+		"Shalom, can you take this session over, please?": "take_over",
+		"Take it over from Claude":                        "take_over",
+		"I want to take over all the sessions.":           "take_over all",
+		"I want to own all the sessions":                  "take_over all",
+		"Give this session back to Claude Desktop.":       "give_back",
+		"Give it back to Claude":                          "give_back",
+		"Give all the sessions back":                      "give_back all",
+		"I'm done with this session for now.":             "done",
+		"Mark this session as done":                       "done",
+		"Archive this session, please.":                   "archive",
+		// Work for the session.
+		"Take over this session button should be bigger":           "",
+		"Take it over from where you stopped":                      "",
+		"Take this over":                                           "",
+		"Give it back to the user as JSON":                         "",
+		"I'm done with this function, delete it":                   "",
+		"Archive this session log to the backup folder":            "",
+		"I want to be able to take over all the sessions by voice": "",
+		"Don't archive this session":                               "",
+	} {
+		act, all := asksManage(text)
+		if all {
+			act += " all"
+		}
+		if act != want {
+			t.Errorf("%q: %q", text, act)
+		}
+	}
+}

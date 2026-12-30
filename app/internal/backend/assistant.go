@@ -91,6 +91,9 @@ func (b *Backend) router() *router.Router {
 	set.OnShow = func(tgt string, a target.AgentRef, p session.Pane) {
 		b.shown = &PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: p.Name}
 	}
+	set.Manage = func(_ context.Context, tgt string, a target.AgentRef, name, act string) (string, error) {
+		return b.manage(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}, act)
+	}
 	set.OnFile = func(tgt string, a target.AgentRef, name, path string) {
 		p := PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}
 		b.setFocus(p)

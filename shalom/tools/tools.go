@@ -38,6 +38,12 @@ type Tool struct {
 	Call     func(ctx context.Context, args map[string]any) (string, error)
 }
 
+// ManageActions are what manage_session can do.
+var ManageActions = []string{"take_over", "give_back", "done", "not_done", "archive"}
+
+// AllSessions stands for every session of an agent.
+const AllSessions = "all"
+
 // ShowPane is called by show_pane; a UI sets it to bring a pane forward. Nil: show_pane just
 // returns the pane.
 type ShowPane func(targetName string, agent target.AgentRef, pane session.Pane)
@@ -48,6 +54,9 @@ type Set struct {
 	OnShow ShowPane
 	// OnFile opens one of a session's files on the user's screen; nil where there is no screen.
 	OnFile func(tgt string, a target.AgentRef, sessionName, path string)
+	// Manage does with a session (or "all") what isn't said to it: one of ManageActions. Nil where there is no app.
+	// No agent is the user's computer.
+	Manage func(ctx context.Context, tgt string, a target.AgentRef, sessionName, action string) (string, error)
 	// Open opens a target from its ref; nil is target.Open (the registered platforms).
 	Open target.Opener
 
@@ -323,7 +332,7 @@ func (s *Set) Tools() []Tool {
 	cpuP := prop("string", "Optional number of CPUs, such as 4.")
 	memP := prop("string", "Optional memory, such as 8Gi.")
 	diskP := prop("string", "Optional disk size, such as 50Gi.")
-	return []Tool{
+	all := []Tool{
 		{Tool: shalom.Tool{Name: "list_targets", Description: "List the targets (platforms) this client knows and whether each answers.", Parameters: obj(nil)},
 			Call: s.listTargets},
 		{Tool: shalom.Tool{Name: "list_hosts", Description: "List the hosts (machines, nodes, workers) of one target, or of every target when target is empty: each one's name, CPUs and memory, and the agents on it. Use it for any question about hosts, machines or where an agent runs.",
@@ -386,6 +395,39 @@ func (s *Set) Tools() []Tool {
 			Parameters: obj(map[string]any{"agent": agentP, "target": targetP}, "agent")},
 			Terminal: true, Call: s.deleteAgent},
 	}
+	if s.Manage != nil {
+		acts := []any{}
+		for _, a := range ManageActions {
+			acts = append(acts, a)
+		}
+		all = append(all, Tool{Tool: shalom.Tool{Name: "manage_session", Description: "Take over (own) a session of the user's computer from Claude Desktop, give it back, mark it done for now or not_done, or archive it. Nothing is said to the session.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "The session; \"all\" to take over or give back every one."), "action": map[string]any{"type": "string", "enum": acts, "description": "done: the user has finished with it for now. give_back: only when they say to give it back."}, "target": targetP}, "agent", "session", "action")},
+			Terminal: true, Call: s.manageSession})
+	}
+	return all
+}
+
+func (s *Set) manageSession(ctx context.Context, args map[string]any) (string, error) {
+	name, act := str(args, "session"), str(args, "action")
+	var e entry
+	if strings.EqualFold(str(args, "agent"), AllSessions) { // small models say it there. Only the computer has such sessions
+		name = AllSessions
+	} else {
+		var err error
+		if e, err = s.resolve(ctx, str(args, "agent"), str(args, "target")); err != nil {
+			return "", err
+		}
+	}
+	if !slices.Contains(ManageActions, act) {
+		return "", fmt.Errorf("action must be one of %s", strings.Join(ManageActions, ", "))
+	}
+	if strings.EqualFold(name, AllSessions) {
+		if name = AllSessions; act != "take_over" && act != "give_back" {
+			return "", errors.New("that is for one session at a time. Ask the user which")
+		}
+	}
+	defer s.invalidate()
+	return s.Manage(ctx, e.Target, target.AgentRef{Namespace: e.Agent.Metadata.Namespace, Name: e.Agent.Metadata.Name}, name, act)
 }
 
 // Lookup returns a tool by name.

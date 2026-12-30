@@ -9,7 +9,7 @@ import { Brand, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon } from '../ico
 import { agentColor } from '../agentColor'
 import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
-import { type OpenMenu, type Hand, type SetDone, DoneButton, HandButton, canBeDone, useArchive } from './Archive'
+import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, useArchive } from './Archive'
 import { SessionChat, useConversation } from './Chat'
 import { SignInCard } from './SignIn'
 import { Avatar, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
@@ -107,7 +107,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} setDone={setDone} onBack={bringBack} onNewAgent={onNewAgent}
+        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent}
           onSelect={(p) => { setStartIn(null); if (space && p?.session) setBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={rail ? 100 : 16} at={(x, row) => x - row.left} />
         {space ? (
@@ -144,8 +144,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
 type Away = { a: AgentView; s: SessionView }
 
 // selected is null for Shalom, and undefined while the 3D view is there.
-function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, agents, away, selected, inSpace, onSpace, onMenu, setDone, onBack, onSelect, onStartIn, onNewAgent }: {
-  rail: boolean; onWiden: () => void; view: string; show: (v: string) => void; lately: string; busyOnly: boolean; time: ReturnType<typeof useLately>; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; setDone: SetDone; onBack: (p: PaneRef, id: string, name: string) => void
+function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, agents, away, selected, inSpace, onSpace, onMenu, onBack, onSelect, onStartIn, onNewAgent }: {
+  rail: boolean; onWiden: () => void; view: string; show: (v: string) => void; lately: string; busyOnly: boolean; time: ReturnType<typeof useLately>; stays: (a: AgentView, s: SessionView) => boolean; away: Away[]; inSpace: boolean; onSpace: () => void; onMenu: OpenMenu; onBack: (p: PaneRef, id: string, name: string) => void
   agents: AgentView[]; selected: PaneRef | null | undefined; onSelect: (p: PaneRef | null) => void
   onStartIn: (p: PaneRef, workspace: string) => void; onNewAgent: () => void
 }) {
@@ -158,7 +158,7 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
   const need = agents.flatMap((a) => (a.sessions ?? []).filter(needsYou).map((s) => ({ a, s }))).sort((x, y) => y.s.active - x.s.active)
   const only = waiting && need.length > 0
   const place = (a: AgentView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })
-  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow setDone={setDone} key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} onMenu={onMenu} shows={(f) => stays(a, f)} />)
+  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} onMenu={onMenu} shows={(f) => stays(a, f)} />)
   const many = (a: AgentView) => byWorkspace(a).length > 1 // else its folder needs no name
   const about = (g: Group) => g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`
   const waitList = need.map(({ a, s }) => (
@@ -277,16 +277,16 @@ function Fold({ open, onTurn, children }: { open: boolean; onTurn: () => void; c
 }
 
 // A session, and its forks under it. Those asleep are folded away; the one you have open never is.
-function SessionRow({ agent: a, s, selected, onSelect, onMenu, setDone, shows }: { setDone: SetDone; agent: AgentView; s: SessionView; onMenu: OpenMenu; shows: (f: SessionView) => boolean; selected: PaneRef | null | undefined; onSelect: (p: PaneRef) => void }) {
+function SessionRow({ agent: a, s, selected, onSelect, onMenu, shows }: { agent: AgentView; s: SessionView; onMenu: OpenMenu; shows: (f: SessionView) => boolean; selected: PaneRef | null | undefined; onSelect: (p: PaneRef) => void }) {
   const [open, setOpen] = useState(false)
   const at = (x: SessionView) => inAgent(a, x)
   const row = (x: SessionView) => (
     <div key={x.name} class="session-line">
     <button class={`session-btn${needsYou(x) ? ' needs' : x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} onContextMenu={(e) => onMenu(e, at(x), x)} title={[x.title || x.name, x.waiting].filter(Boolean).join('\n')}>
       <span class={`dot dot-${shownState(x)}`} title={stateLabel[shownState(x)] ?? x.state} /><span class="session-name">{x.name}</span>
-      <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span><OwnerMark of={x.owner} />
+      <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span><OwnerMark of={x.owner} onClick={(e) => { e.stopPropagation(); onMenu(e, at(x), x) }} />
     </button>
-    <DoneButton p={at(x)} s={x} setDone={setDone} />
+    <MoreButton p={at(x)} s={x} onMenu={onMenu} />
     </div>
   )
   const forks = forksOf(a, s).filter(shows)

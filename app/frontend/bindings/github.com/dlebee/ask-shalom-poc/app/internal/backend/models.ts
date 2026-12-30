@@ -531,6 +531,11 @@ export interface VoiceSettings {
      * GPT Live waits for "Shalom" when a call has gone quiet
      */
     "wake": boolean;
+
+    /**
+     * seconds of silence before GPT Live hangs up; 0 is a minute
+     */
+    "quiet": number;
     "pushToTalk": boolean;
     "liveCall": boolean;
 

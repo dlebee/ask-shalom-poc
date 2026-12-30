@@ -111,6 +111,7 @@ type LiveCall struct {
 	Names []string // likely to be heard
 	// Wait: when nobody talks any more, wait for the wake word instead of ending.
 	Wait   bool
+	Quiet  time.Duration     // how long nobody says anything before it hangs up; 0 is up to it
 	Before func() []LiveLine // what was said before this call
 	// These are called one at a time.
 	State func(LiveState)

@@ -21,3 +21,6 @@ func SetHold(d time.Duration) { holdFor = d }
 func (b *Backend) Watch(ctx context.Context) { go b.watch(ctx) }
 
 func (b *Backend) Tell(text string) { b.tell("", text) }
+
+// Manage is what Shalom's manage_session does.
+func (b *Backend) Manage(p PaneRef, act string) (string, error) { return b.manage(p, act) }

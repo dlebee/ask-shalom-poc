@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"os"
 	"regexp"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/shalom/models"
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
+	"github.com/dlebee/ask-shalom-poc/target"
 )
 
 // TestOwner asks a real model who has a session of the user's computer: it knows that from the list, and must not
@@ -46,6 +48,43 @@ func TestOwner(t *testing.T) {
 			t.Logf("%s %q", tool, a.Content)
 			looks := tool == "session_status" || tool == "list_sessions" || tool == "list_agents" // these say it too
 			if want == "send" && tool != "send_to_session" || want != "send" && !looks && (tool != "" || !regexp.MustCompile(want).MatchString(a.Content)) {
+				t.Fail()
+			}
+		})
+	}
+}
+
+// TestManage: owning, giving back and finishing are done, not said to the session.
+func TestManage(t *testing.T) {
+	name := os.Getenv("ROUTE_MODEL")
+	if name == "" {
+		t.Skip("ROUTE_MODEL is not set")
+	}
+	const mac = `- agent id "this-mac": The user's own computer. Program claude. Sessions: Password vault (ready, Claude Desktop has it); Takeover test (ready, Ask Shalom has it); Desktop buddy app (running, Claude Desktop has it); Website copy (asleep)
+`
+	with := strings.Replace(note, "Current session: agent id \"home/agents/coder\", session \"panes\"", mac+"Current session: agent id \"this-mac\", session \"Takeover test\" (Ask Shalom has it)", 1)
+	for q, want := range map[string][2]string{
+		"I want to take over all the sessions. I want to own all the sessions.": {"take_over", "all"},
+		"Take over the password vault session":                                  {"take_over", "Password vault"},
+		"Give this session back to Claude":                                      {"give_back", "Takeover test"},
+		"I'm done with the password vault for now":                              {"done", "Password vault"},
+		"Archive the website copy session":                                      {"archive", "Website copy"},
+	} {
+		t.Run(q, func(t *testing.T) {
+			t.Parallel()
+			m, done, err := models.New(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer done()
+			set := tools.New(nil)
+			set.Manage = func(context.Context, string, target.AgentRef, string, string) (string, error) { return "", nil }
+			a, err := m.Chat(t.Context(), []shalom.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: with}, {Role: "user", Content: q}}, New(m, set, nil).schema())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%+v %q", a.ToolCalls, a.Content)
+			if len(a.ToolCalls) == 0 || a.ToolCalls[0].Name != "manage_session" || a.ToolCalls[0].Arguments["action"] != want[0] || a.ToolCalls[0].Arguments["session"] != want[1] && (want[1] != "all" || a.ToolCalls[0].Arguments["agent"] != "all") {
 				t.Fail()
 			}
 		})

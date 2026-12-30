@@ -95,11 +95,12 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   }
 
   useEffect(() => {
+    const el = host.current!
     try {
-      space.current = new Space(host.current!, (spots) => {
+      space.current = new Space(el, (spots) => {
         const mid = ring.current && spots.find((p) => p.key === ringed.current)
         if (mid) {
-          const off = followRobot(ring.current!, mid, host.current!.clientWidth, host.current!.clientHeight), what = `${ringed.current} ${ring.current!.dataset.saying}`
+          const off = followRobot(ring.current!, mid, el.clientWidth, el.clientHeight), what = `${ringed.current} ${ring.current!.dataset.saying}`
           if (space.current?.still) { // it has come closer
             if (nudged.current !== what && Math.hypot(off.x, off.y) > 6) space.current.shift(off.x, off.y) // the robot comes to its ring
             nudged.current = what
@@ -113,7 +114,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         const mark = JSON.stringify(ls)
         if (mark === drawn.current) return
         drawn.current = mark
-        for (const [key, at] of layLabels(ls, host.current!.clientWidth, host.current!.clientHeight)) {
+        for (const [key, at] of layLabels(ls, el.clientWidth, el.clientHeight)) {
           const l = labels.current.get(key)
           if (!l) continue
           l.className = `bot-label how-${at.how}${key === over.current ? ' over' : ''}`

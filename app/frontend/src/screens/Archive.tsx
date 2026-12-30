@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { AgentView, PaneRef, SessionView } from '../api'
 import { forksOf, isComputer } from '../workspaces'
+import { DotsIcon } from '../icons'
+import { OwnerMark } from './Owner'
 import { errText } from './common'
 
 export type OpenMenu = (e: MouseEvent, p: PaneRef, s: SessionView) => void
@@ -19,10 +21,9 @@ export function HandButton({ p, s, hand }: { p: PaneRef; s: SessionView; hand: H
 
 export const canBeDone = (s: SessionView) => !s.done && s.state !== 'running' && s.state !== 'needs-you'
 
-// DoneButton: you are done with it for now. It comes back by itself.
-export function DoneButton({ p, s, setDone }: { p: PaneRef; s: SessionView; setDone: SetDone }) {
-  if (!canBeDone(s)) return null
-  return <button class="done-btn" aria-label={`Done with ${s.name} for now`} title="Done for now. It comes back when something happens in it" onClick={(e) => { e.stopPropagation(); setDone(p, s, true) }}>✓</button>
+// MoreButton opens the menu of a session, as a right-click does.
+export function MoreButton({ p, s, onMenu }: { p: PaneRef; s: SessionView; onMenu: OpenMenu }) {
+  return <button class="more-btn" aria-haspopup="menu" aria-label={`What to do with ${s.name}`} title="What you can do with it" onClick={(e) => { e.stopPropagation(); onMenu(e, p, s) }}><DotsIcon /></button>
 }
 
 type Says = { text: string; bad?: boolean; passing?: boolean; undo?: () => void }
@@ -90,14 +91,16 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   }
   const busy = menu && (menu.s.state === 'running' || menu.s.state === 'needs-you')
   return {
-    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 190), y: Math.min(e.clientY, innerHeight - (s.handover ? 160 : 125)), p, s }) },
+    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 200), y: Math.min(e.clientY, innerHeight - (s.owner ? 190 : 125)), p, s }) },
     bringBack, setDone, hand,
     ui: <>
       {menu && (
         <div class="context-menu" role="menu" aria-label={menu.s.name} style={{ left: `${menu.x}px`, top: `${menu.y}px` }} onPointerDown={(e) => e.stopPropagation()}>
+          {menu.s.owner && <div class="menu-owner"><OwnerMark of={menu.s.owner} words /></div>}
           <button role="menuitem" ref={first} onClick={() => { onOpen(menu.p); setMenu(null) }}>Open</button>
           {!menu.s.archived && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : 'It comes back when something happens in it'} onClick={() => { setDone(menu.p, menu.s, !menu.s.done); setMenu(null) }}>{menu.s.done ? 'Active again' : 'Done for now'}</button>}
           {!menu.s.archived && menu.s.handover && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => { hand(menu.p, menu.s); setMenu(null) }}>{menu.s.handover === 'here' ? 'Give back to Claude' : 'Take over from Claude'}</button>}
+          {!menu.s.archived && menu.s.owner === 'desktop' && !menu.s.handover && <button role="menuitem" disabled title="It runs with an older version of the extension. Update it in Settings, then quit Claude and open it again">Take over from Claude</button>}
           {menu.s.archived
             ? <button role="menuitem" onClick={() => { bringBack(menu.p, '', menu.s.name); setMenu(null) }}>Bring back</button>
             : <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => choose(menu.p, menu.s)}>Archive</button>}

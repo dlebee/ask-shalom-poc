@@ -34,6 +34,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
   const [sizing, setSizing] = useState(false)
   const [error, setError] = useState('')
   const [text, setText] = useState('')
+  const [says, setSays] = useState('')
 
   useEffect(() => {
     let alive = true
@@ -57,6 +58,12 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
     } catch (e) { setError(errText(e)) }
   }
 
+  // Claude asks for each; Shalom tells how it went.
+  const takeAll = async () => {
+    setError('')
+    try { setSays(await Backend.TakeOverAll(ref)) } catch (e) { setError(errText(e)) }
+  }
+
   // It goes to the session that fits, and that session opens.
   const send = async (t: string) => {
     setError('')
@@ -76,6 +83,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
           <Avatar of={agent} /><h1>{agent.name}</h1>
           <span>{agent.computer ? 'Your own Claude sessions' : `${agent.programLabel} · ${sizeText(agent.size)}`}{cards.length > 0 && ` · ${summary(cards)}`}</span>
         </div>
+        {agent.computer && (agent.sessions ?? []).some((x) => x.owner === 'desktop' && !x.archived) && <div class="agent-actions"><button class="btn btn-outline" title="Claude asks you for each, one after another" onClick={takeAll}>Take over all</button></div>}
         {asleep > 0 && <div class="agent-actions"><button class="btn btn-outline" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Hide' : 'Show'} {asleep} asleep</button></div>}
         {!agent.computer && <div class="agent-actions">
           {!sizing && <button class="btn btn-outline" title={`${sizeText(agent.size)}. Change its size`} onClick={() => { setSizing(true); setAdding(false) }}>Resize</button>}
@@ -85,6 +93,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
       {ready && !agent.computer && <SignInCard agent={agent} />}
       {sizing && <ResizeForm agent={agent} agentRef={ref} working={cards.filter((c) => c.state === 'running').map((c) => c.name)} onClose={() => setSizing(false)} />}
       {adding && canStart(agent) && <NewSession key={startIn?.workspace ?? ''} agentRef={ref} workspaces={agent.workspaces ?? []} startIn={startIn?.workspace ?? HOME} onCancel={() => setAdding(false)} onStarted={onOpen} />}
+      {says && <p class="note" role="status">{says}</p>}
       {error && <p class="form-error" role="alert">{error}</p>}
       {view?.error && ready && <p class="form-error" role="alert">Can't read its sessions: {view.error}</p>}
       <div class="overview">

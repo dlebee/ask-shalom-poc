@@ -92,9 +92,10 @@ type Backend struct {
 	model   shalom.Model // Shalom's own (models.go)
 	release func()
 
-	rt    *router.Router // Shalom over the current targets (assistant.go)
-	rtKey string
-	shown *PaneRef // set by show_pane during a turn
+	rt     *router.Router // Shalom over the current targets (assistant.go)
+	rtKey  string
+	shown  *PaneRef // set by show_pane during a turn
+	taking bool     // Claude is asking the user whether sessions may be taken over
 
 	runs runs.All // what Run was pressed on
 }

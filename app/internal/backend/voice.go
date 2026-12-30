@@ -11,6 +11,7 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/shalom/tools"
 )
 
 type (
@@ -637,6 +638,16 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 	}
 	if ref, _ := b.ref(p.Target); isComputer(ref) && asksOwner(text) { // the session itself doesn't know
 		return delivery{unanswered: session.OwnerWords(s.Owner)}, nil
+	} else if act, all := asksManage(text); isComputer(ref) && act != "" { // nor can it do this
+		at := p
+		if all {
+			at.Session = tools.AllSessions
+		}
+		says, err := b.manage(at, act)
+		if err != nil {
+			says = strings.TrimSuffix(err.Error(), ".") + "."
+		}
+		return delivery{unanswered: says}, nil
 	}
 	if s.State != "needs-you" {
 		return delivery{pane: &p}, b.SendDirect(p, text)
@@ -727,7 +738,42 @@ var ownerQuestion = regexp.MustCompile(`(?i)^\W*((ok|okay|so|hey|and|wait|shalom
 
 // asksOwner: a short question for who has the session of the call, Claude Desktop or Ask Shalom. Anything longer may
 // be work about it.
-func asksOwner(text string) bool { return len(strings.Fields(text)) <= 16 && ownerQuestion.MatchString(text) }
+func asksOwner(text string) bool {
+	return len(strings.Fields(text)) <= 16 && ownerQuestion.MatchString(text)
+}
+
+const (
+	asksTo    = `(?i)^\W*((ok|okay|so|hey|and|now|shalom|please|can you|could you|i want you to|i want to|i['’]d like to|let['’]s)\W+)*`
+	oneOf     = `((this|the|that) (claude )?session)`
+	everyOne  = `(all( of)?( (the|my|these|claude['’]?s?))?( claude)? sessions|every session|them all|all of them)`
+	forNow    = `(\W+(please|now|for now|right now|shalom))*\W*$`
+	toClaude  = `( (back )?to claude( desktop)?)`
+	fromThere = `( from claude( desktop)?)`
+)
+
+// What is asked of the session's menu, on a call with it. Only these plain words: anything else is for the session.
+var manageAsks = []struct {
+	act string
+	all bool
+	re  *regexp.Regexp
+}{
+	{"take_over", true, regexp.MustCompile(asksTo + `(take over ` + everyOne + `|take ` + everyOne + ` over|own ` + everyOne + `)` + fromThere + `?` + forNow)},
+	{"take_over", false, regexp.MustCompile(asksTo + `(take over ` + oneOf + fromThere + `?|take ` + oneOf + ` over` + fromThere + `?|take (it|this) over` + fromThere + `|own ` + oneOf + `)` + forNow)},
+	{"give_back", true, regexp.MustCompile(asksTo + `give ` + everyOne + `( back` + toClaude + `?|` + toClaude + `)` + forNow)},
+	{"give_back", false, regexp.MustCompile(asksTo + `(give ` + oneOf + ` back` + toClaude + `?|give (it|this|` + oneOf + `)` + toClaude + `|give back ` + oneOf + toClaude + `?)` + forNow)},
+	{"done", false, regexp.MustCompile(`(?i)^\W*((ok|okay|so|and|shalom)\W+)*(i['’]?m |i am )?(done|finished) with ` + oneOf + forNow + `|` + asksTo + `mark ` + oneOf + ` (as )?done` + forNow)},
+	{"archive", false, regexp.MustCompile(asksTo + `archive ` + oneOf + forNow)},
+}
+
+// asksManage: what to do with the session of the call, or with all, "" if it asks for nothing of the kind.
+func asksManage(text string) (act string, all bool) {
+	for _, m := range manageAsks {
+		if m.re.MatchString(text) {
+			return m.act, m.all
+		}
+	}
+	return "", false
+}
 
 // yesNo reads a spoken answer to a question that lets an agent act. Only a plain yes is a yes:
 // "yes, but …" or anything longer is not clear.

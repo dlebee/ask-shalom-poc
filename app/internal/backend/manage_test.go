@@ -1,0 +1,81 @@
+package backend_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
+	"github.com/dlebee/ask-shalom-poc/session"
+)
+
+// What the menu of a session does, asked of Shalom.
+func TestManage(t *testing.T) {
+	b, _, _ := setup(t)
+	if _, err := b.AddComputer(); err != nil {
+		t.Fatal(err)
+	}
+	do := func(name, act, says, fails string) {
+		t.Helper()
+		p := *ref(t, b, "this-mac", name)
+		got, err := b.Manage(p, act)
+		if fails != "" && (err == nil || !strings.Contains(err.Error(), fails)) || fails == "" && (err != nil || !strings.Contains(got, says)) {
+			t.Fatalf("%s %s: %q %v", act, name, got, err)
+		}
+	}
+	get := func(name string) (v backend.SessionView) {
+		for _, a := range b.Agents() {
+			for _, s := range a.Sessions {
+				if a.Computer && s.Name == name {
+					v = s
+				}
+			}
+		}
+		return v
+	}
+	told := func(what string) {
+		t.Helper()
+		for range 80 {
+			for _, e := range b.Chat() {
+				if strings.Contains(e.Text, what) {
+					return
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("Shalom never said %q", what)
+	}
+	do("Nothing", "done", "", "no session")
+	do("Storefront redesign", "take_over", "", "still at work")
+	do("Compare two payment libraries", "take_over", "", "older version")
+	do("Holiday photos", "take_over", "", "isn't open anywhere")
+	do("Checkout fix, take two", "take_over", "with me already", "")
+	do("Checkout bug", "archive", "", "were started from")
+	do("Holiday photos", "done", "Done with", "")
+	if !get("Holiday photos").Done {
+		t.Fatal("not done")
+	}
+	do("Holiday photos", "not_done", "active again", "")
+
+	// All: only what can be taken over now is asked for, and one question at a time.
+	do("all", "take_over", "take over Checkout bug. Say yes there. Still at work", "")
+	do("all", "take_over", "", "still asking")
+	told("Now with me: Checkout bug.")
+	if get("Checkout bug").Handover != session.HandedOver {
+		t.Fatal("not taken over")
+	}
+	do("checkout bug", "give_back", "Claude's again", "")
+	do("all", "give_back", "Claude's again: Checkout fix, take two.", "")
+	do("all", "give_back", "none of Claude's", "")
+	if _, err := b.Manage(*ref(t, b, b.Agents()[0].Name, "x"), "take_over"); b.Agents()[0].Computer == (err != nil && strings.Contains(err.Error(), "mine already")) {
+		t.Fatal(err)
+	}
+	if says, err := b.Manage(backend.PaneRef{Session: "all"}, "give_back"); err != nil || !strings.Contains(says, "none of Claude's") { // no agent: the computer
+		t.Fatal(says, err)
+	}
+	if says, err := b.Answered(t.Context(), *ref(t, b, "this-mac", "Checkout bug"), "Give this session back to Claude", false); err != nil || !strings.Contains(says, "isn't mine") {
+		t.Fatal(says, err)
+	}
+	do("Tax letters", "archive", "Archiving", "")
+	told("Tax letters is archived.")
+}
