@@ -15,9 +15,9 @@ import (
 var (
 	effortIn   = regexp.MustCompile(` \((.+)\)$`)
 	modelWords = regexp.MustCompile(`[a-z]+|\d+(\.\d+)?`)
-	families   = regexp.MustCompile(`opus|sonnet|haiku|fable`)
+	families   = regexp.MustCompile(`opus|sonnet|haiku|fable|mythos`)
 	effortSaid = `(low|medium|high|extra high|x high|xhigh|max|maximum)`
-	modelSaid  = `(?:claude )?((?:opus|sonnet|haiku|fable|grok|composer)(?: [\d.]+)?)(?: latest)?`
+	modelSaid  = `(?:claude )?((?:opus|sonnet|haiku|fable|mythos|grok|composer)(?: [\d.]+)?)(?: latest)?`
 	modelAsk   = regexp.MustCompile(asksTo + `(?:switch|change|set|use|move|put)(?: (?:it|this session|the session|the model|its model|this session['’]s model))?(?: over)?(?: to| on)? ` + modelSaid + `(?:,?(?: with| at| and| on)? ` + effortSaid + `(?: effort)?)?` + forNow)
 	effortAsk  = regexp.MustCompile(asksTo + `(?:(?:set|change|switch|turn|raise|lower|put) (?:the |its |this session['’]s )?effort(?: level)?(?: up| down)? (?:to|at) ` + effortSaid + `|(?:use|switch to|change to|go to) ` + effortSaid + ` effort)` + forNow)
 )

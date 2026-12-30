@@ -379,14 +379,14 @@ func TestSetModel(t *testing.T) {
 		t.Fatal(err, jobs, live)
 	}
 	set("haiku", "high", "") // at work: told right away
-	is("haiku")
+	is("haiku (high)")
 	says = errors.New("not found")
 	set("fable", "", "not found")
-	is("haiku")
+	is("haiku (high)")
 	says = errEnding
 	set("fable", "max", "")
 	is("fable (max)")
-	if got := strings.Join(live, " "); got != "haiku/ fable/ fable/max" {
+	if got := strings.Join(live, " "); got != "haiku/high fable/ fable/max" {
 		t.Fatal(got)
 	}
 	ends <- nil

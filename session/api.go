@@ -195,6 +195,8 @@ type Model struct {
 	Default bool     `json:"default,omitempty"`
 	Windows []Window `json:"windows,omitempty"`
 	Efforts []string `json:"efforts,omitempty"`
+	Is      string   `json:"is,omitempty"`    // the very model behind a name such as opus
+	Older   bool     `json:"older,omitempty"` // a newer one of its kind is listed too
 }
 
 // Window is a context size. The first of a model is what it takes by itself.

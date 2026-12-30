@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { createPortal } from 'preact/compat'
-import type { ComponentChildren } from 'preact'
+import { Fragment, type ComponentChildren } from 'preact'
 import { Backend } from '../api'
 import type { Model, ModelPick, PaneRef, SessionView, Settings, VoiceSettings } from '../api'
 import type { Hand } from './Archive'
@@ -125,7 +125,7 @@ function ModelPopover({ title, by, note, context, load, now, save, onClose, chil
     <Popover label={title} by={by} onClose={onClose}>
       {!models ? <p class="note">Reading the models…</p>
         : models.length > 0 ? <div class="pop-list" ref={list} role="radiogroup" aria-label="Model" onKeyDown={move}>
-          {models.map((x) => <button type="button" role="radio" key={x.id} aria-checked={x.id === pick.model} onClick={() => choose(x)}><span>{x.name}</span>{x.default && <small>default</small>}<i aria-hidden="true">✓</i></button>)}
+          {models.map((x, i) => <Fragment key={x.id}>{x.older && !models[i - 1]?.older && <span class="pop-older">Older</span>}<button type="button" role="radio" aria-checked={x.id === pick.model} onClick={() => choose(x)}><span>{x.name}</span>{x.default && !/default/i.test(x.name) && <small>default</small>}<i aria-hidden="true">✓</i></button></Fragment>)}
         </div>
         : !error && <p class="note">It lists no models. Is it signed in?</p>}
       {efforts.length > 0 && <Choice name="Effort" now={pick.effort ?? ''} all={[{ id: '', label: own }, ...efforts.map((x) => ({ id: x, label: x }))]} onPick={(effort) => change({ ...pick, effort })} />}
@@ -156,16 +156,17 @@ const elsewhere = (s?: SessionView) => !!s && ['desktop', 'terminal', 'codex'].i
 // SessionModelPicker changes the model and effort of one session. s is there for one of this computer. by is its button.
 export function SessionModelPicker({ by, pane, model, context, s, hand, onClose }: { by?: By; pane: PaneRef; model?: string; context?: Use | null; s?: SessionView; hand?: Hand; onClose: () => void }) {
   const [, name = '', effort] = /^(.*?)(?: \((.+)\))?$/.exec(model ?? '') ?? []
+  const isIt = (x: Model) => x.id === name || x.name === name || (!x.default && x.is === name)
   // From what the program shows, such as "Grok 4.7 (high)" with a 256k context.
   const now = (ms: Model[]): ModelPick => {
-    const m = ms.find((x) => x.name === name || x.id === name)
+    const m = ms.find((x) => isIt(x))
     if (!m) return { model: '' }
     return { model: m.id, window: m.windows?.find((w) => tokens(w.size) === context?.max)?.size, effort: m.efforts?.find((e) => e === effort) }
   }
   // Claude is listed by its latest models; the version a session has now stays there to be kept.
   const load = async () => {
     const ms = (await Backend.AgentModels(pane)) ?? []
-    if (!s || !name || ms.some((x) => x.id === name || x.name === name)) return ms
+    if (!s || !name || ms.some(isIt)) return ms
     const kind = ms.find((x) => name.includes(x.id))
     return [{ id: name, name: `${modelName(name).name} · now`, efforts: kind ? kind.efforts : ms[0]?.efforts }, ...ms.map((x) => ({ ...x, default: false }))] as Model[]
   }

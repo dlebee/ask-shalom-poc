@@ -29,15 +29,9 @@ func (c *client) Start(ctx context.Context, req session.StartRequest) (session.S
 	}
 	var pick session.ModelPick
 	if req.Pick != nil {
-		pick = *req.Pick
 		models, _ := c.Models(ctx)
-		if !slices.ContainsFunc(models, func(m session.Model) bool { return m.ID == pick.Model }) {
-			return none, fmt.Errorf("there is no model %q to pick here", pick.Model)
-		}
-		if strings.Contains(pick.Model, "haiku") {
-			pick.Effort = "" // it has none
-		} else if e := models[0].Efforts; pick.Effort != "" && !slices.Contains(e, pick.Effort) {
-			return none, fmt.Errorf("effort is one of %s", strings.Join(e, ", "))
+		if pick, err = fit(models, *req.Pick); err != nil {
+			return none, err
 		}
 	}
 	rows, err := c.c.list(ctx)

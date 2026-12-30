@@ -13,6 +13,7 @@ func TestAsksModel(t *testing.T) {
 	for text, want := range map[string]string{
 		"Switch to Sonnet.": "sonnet/",
 		"Shalom, can you switch it to Opus with high effort?": "opus/high",
+		"Switch to Mythos":                          "mythos/",
 		"Use Haiku for now":                         "haiku/",
 		"Change the model to Opus 5.6, low effort.": "opus 5.6/low",
 		"Set the effort to extra high":              "/extra high",
@@ -34,6 +35,9 @@ func TestAsksModel(t *testing.T) {
 
 func TestChoose(t *testing.T) {
 	mac := claude.Program{}.ParseModels("")
+	e := []string{"low", "medium", "high"}
+	real := []session.Model{{ID: "default", Name: "Default, Opus 5.6", Is: "claude-opus-5-6", Default: true, Efforts: e}, {ID: "opus", Name: "Opus 5.6", Is: "claude-opus-5-6", Efforts: e}, {ID: "claude-mythos-5-2", Name: "Mythos 5.2", Efforts: e},
+		{ID: "claude-opus-5-5", Name: "Opus 5.5", Efforts: e}, {ID: "claude-mythos-5-1", Name: "Mythos 5.1", Efforts: e}, {ID: "claude-haiku-4-5-20251001", Name: "Haiku 4.5"}}
 	for _, x := range []struct {
 		of                       []session.Model
 		now, model, effort, want string
@@ -42,8 +46,12 @@ func TestChoose(t *testing.T) {
 		{mac, "claude-opus-5-6 (medium)", "", "high", "claude-opus-5-6 high, Opus 5.6"},
 		{mac, "claude-opus-5-6 (medium)", "opus 5.6", "low", "claude-opus-5-6 low, Opus 5.6"},
 		{mac, "claude-opus-5-5 (medium)", "Opus", "", "opus medium, the latest Opus"},
-		{mac, "claude-opus-5-6 (medium)", "haiku", "", "haiku , the latest Haiku"},
-		{mac, "claude-opus-5-6", "haiku", "high", "no effort"},
+		{mac, "claude-opus-5-6 (medium)", "haiku", "", "haiku medium, the latest Haiku"},
+		{real, "claude-opus-5-6 (medium)", "mythos", "", "claude-mythos-5-2 medium, Mythos 5.2"},
+		{real, "claude-opus-5-6 (medium)", "mythos 5.1", "", "claude-mythos-5-1 medium, Mythos 5.1"},
+		{real, "claude-opus-5-6 (medium)", "opus 5.5", "high", "claude-opus-5-5 high, Opus 5.5"},
+		{real, "claude-mythos-5-2", "opus", "", "opus , Opus 5.6"},
+		{real, "claude-opus-5-6", "haiku 4.5", "high", "no effort"},
 		{mac, "claude-opus-5-6", "opus 4.1", "", "there is no opus 4.1"},
 		{mac, "claude-opus-5-6", "", "huge", "can be low"},
 		{mac, "", "", "high", "Say the model too"},

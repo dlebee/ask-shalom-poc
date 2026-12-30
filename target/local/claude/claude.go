@@ -57,8 +57,9 @@ type claude struct {
 	above func() map[int]int     // each process, and the one that started it
 	show  func(url string) error // open.go
 
-	start func(job) (run, error) // wake.go
-	turns map[string]*turn       // by session
+	start  func(job) (run, error) // wake.go
+	models func(context.Context) []session.Model
+	turns  map[string]*turn // by session
 
 	desktop string          // where Claude Desktop keeps its records (family.go)
 	read    map[string]kept // by file
@@ -75,7 +76,7 @@ type claude struct {
 
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
-	return &claude{run: runClaude, home: here.Real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, above: above, show: show, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
+	return &claude{run: runClaude, models: cli.ClaudeModels, home: here.Real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, above: above, show: show, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }

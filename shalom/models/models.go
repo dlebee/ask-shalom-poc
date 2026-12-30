@@ -105,8 +105,10 @@ func List(ctx context.Context) []session.Model {
 		out = append(out, m)
 	}
 	if _, err := cli.Find("claude"); err == nil {
-		for _, m := range []string{"haiku", "sonnet", "opus"} {
-			out = append(out, session.Model{ID: "claude:" + m, Name: "Claude " + strings.ToUpper(m[:1]) + m[1:] + ", your Claude account"})
+		for _, m := range cli.ClaudeModels(ctx) {
+			if !m.Default {
+				out = append(out, session.Model{ID: "claude:" + m.ID, Name: "Claude " + m.Name + ", your Claude account", Older: m.Older})
+			}
 		}
 	}
 	if _, err := cli.Find("cursor-agent"); err == nil {

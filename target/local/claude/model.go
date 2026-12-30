@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	program "github.com/dlebee/ask-shalom-poc/program/claude"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target/local/here"
 )
@@ -32,8 +31,6 @@ type picked struct {
 func (p picked) shown(last string) string {
 	id, _, _ := strings.Cut(last, " (")
 	switch {
-	case strings.Contains(p.Model, "haiku") && strings.Contains(id, "haiku"):
-		return id // it has no effort, whatever is noted
 	case p.Model == "default" && p.Effort == "":
 		return last
 	case p.Model == "default" || strings.Contains(id, p.Model):
@@ -55,13 +52,33 @@ func (c *claude) picks() map[string]picked {
 	return out
 }
 
-// Models are Claude's names for the latest of each. How much context they get is up to Claude and the user's plan.
-func (c *client) Models(context.Context) ([]session.Model, error) {
-	all := program.Program{}.ParseModels("")
+// Models are what the owner's account can use. How much context they get is up to Claude and the user's plan.
+func (c *client) Models(ctx context.Context) ([]session.Model, error) {
+	all := c.c.models(ctx)
 	for i := range all {
 		all[i].Windows = nil
 	}
 	return all, nil
+}
+
+// fit is a pick that its model can do, given the ones there are; now is what the session has, which can be one that isn't
+// listed.
+func fit(all []session.Model, pick session.ModelPick, now ...string) (session.ModelPick, error) {
+	i := slices.IndexFunc(all, func(m session.Model) bool { return m.ID == pick.Model })
+	if i < 0 && pick.Model != "" && slices.Contains(now, pick.Model) {
+		if i = slices.IndexFunc(all, func(m session.Model) bool { return m.Is == pick.Model }); i < 0 {
+			i = 0
+		}
+	}
+	if i < 0 {
+		return pick, fmt.Errorf("there is no model %q to pick here", pick.Model)
+	}
+	if e := all[i].Efforts; len(e) == 0 {
+		pick.Effort = ""
+	} else if pick.Effort != "" && !slices.Contains(e, pick.Effort) {
+		return pick, fmt.Errorf("effort is one of %s", strings.Join(e, ", "))
+	}
+	return pick, nil
 }
 
 // SetModel goes on with a session on another model: at its next step when it is at work, else from the next message. An effort
@@ -79,15 +96,8 @@ func (c *client) SetModel(ctx context.Context, name string, pick session.ModelPi
 	}
 	now, _, _ := strings.Cut(r.Model, " (")
 	models, _ := c.Models(ctx)
-	i := slices.IndexFunc(models, func(m session.Model) bool { return m.ID == pick.Model })
-	if i < 0 && (pick.Model == "" || pick.Model != now && pick.Model != r.model) {
-		return fmt.Errorf("there is no model %q to pick here", pick.Model)
-	}
-	if strings.Contains(pick.Model, "haiku") {
-		pick.Effort = "" // it has none
-	}
-	if e := models[0].Efforts; pick.Effort != "" && !slices.Contains(e, pick.Effort) {
-		return fmt.Errorf("effort is one of %s", strings.Join(e, ", "))
+	if pick, err = fit(models, pick, now, r.model); err != nil {
+		return err
 	}
 	c.c.mu.Lock()
 	var live func(model, effort string) error

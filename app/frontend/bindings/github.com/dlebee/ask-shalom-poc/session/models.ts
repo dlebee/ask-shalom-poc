@@ -92,6 +92,16 @@ export interface Model {
     "default"?: boolean;
     "windows"?: Window[] | null;
     "efforts"?: string[] | null;
+
+    /**
+     * the very model behind a name such as opus
+     */
+    "is"?: string;
+
+    /**
+     * a newer one of its kind is listed too
+     */
+    "older"?: boolean;
 }
 
 /**

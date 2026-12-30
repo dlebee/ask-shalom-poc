@@ -42,7 +42,7 @@ func TestShown(t *testing.T) {
 		{"sonnet", "low", "claude-opus-5-6 (medium)", "sonnet (low)"},
 		{"default", "max", "claude-opus-5-6 (medium)", "claude-opus-5-6 (max)"},
 		{"default", "", "claude-opus-5-6 (medium)", "claude-opus-5-6 (medium)"},
-		{"haiku", "", "claude-haiku-5-5 (low)", "claude-haiku-5-5"},
+		{"haiku", "", "claude-haiku-5-5 (low)", "claude-haiku-5-5 (low)"},
 	} {
 		if got := (picked{Model: x[0], Effort: x[1]}).shown(x[2]); got != x[3] {
 			t.Errorf("%v: %s", x, got)

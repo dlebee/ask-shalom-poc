@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	program "github.com/dlebee/ask-shalom-poc/program/claude"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,7 @@ func machine(t *testing.T) (*client, *[]listed, string) {
 	c.home, c.temp = home, []string{"/tmp"}
 	c.desktop, c.done = filepath.Join(home, "desktop"), filepath.Join(home, "handled.json") // never the owner's
 	c.run = func(context.Context) ([]byte, error) { return json.Marshal(*list) }
+	c.models = func(context.Context) []session.Model { return program.Program{}.ParseModels("") }
 	clock := time.Now()
 	c.now = func() time.Time { clock = clock.Add(2 * fresh); return clock } // never the list from before
 	return &client{c: c}, list, home

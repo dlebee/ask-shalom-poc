@@ -2,25 +2,82 @@ package claude
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
-// Claude Code has no command that lists models, so these are its aliases for the latest of each; [1m]
-// asks for the big window.
-func (Program) Models() []string { return nil }
+// Models has Claude Code say what the owner's account can use. It has no command for that, but tells every program that
+// starts it this way; no model is asked anything.
+func (Program) Models() []string {
+	return []string{"sh", "-c", `printf '%s\n' '{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}' | claude -p --input-format stream-json --output-format stream-json --verbose --no-session-persistence`}
+}
 
-func (Program) ParseModels(string) []session.Model {
-	efforts := []string{"low", "medium", "high", "xhigh", "max"}
+var family = regexp.MustCompile(`[a-z]+`)
+
+// ParseModels reads that. Without an answer it is Claude's names for the latest of each; [1m] asks for the big window.
+func (Program) ParseModels(out string) []session.Model {
 	both := []session.Window{{Size: "200k"}, {Size: "1m", Costly: true}}
+	var all, older []session.Model
+	had := map[string]bool{}
+	for line := range strings.Lines(out) {
+		var e struct {
+			Type     string
+			Response struct {
+				Response struct {
+					Models []struct {
+						Value, ResolvedModel, DisplayName string
+						Overflow                          bool
+						SupportedEffortLevels             []string
+					}
+				}
+			}
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || e.Type != "control_response" {
+			continue
+		}
+		for _, x := range e.Response.Response.Models {
+			m := session.Model{ID: x.Value, Name: x.DisplayName, Is: x.ResolvedModel, Default: x.Value == "default", Efforts: x.SupportedEffortLevels}
+			if m.ID == "" {
+				continue
+			}
+			if m.Name == "" {
+				m.Name = m.ID
+			}
+			if m.ID == "opus" || m.ID == "sonnet" {
+				m.Windows = both
+			}
+			kind := family.FindString(strings.TrimPrefix(m.ID, "claude-"))
+			if m.Older = x.Overflow && had[kind]; m.Older {
+				older = append(older, m)
+			} else {
+				all = append(all, m)
+			}
+			had[kind] = true
+		}
+	}
+	if len(all) > 0 {
+		for i := range all {
+			if all[i].Default {
+				all[i].Name = "Default"
+				for _, m := range all {
+					if !m.Default && m.Is == all[i].Is {
+						all[i].Name = "Default, " + m.Name
+					}
+				}
+			}
+		}
+		return append(all, older...)
+	}
+	efforts := []string{"low", "medium", "high", "xhigh", "max"}
 	return []session.Model{
 		{ID: "default", Name: "Account default", Default: true, Efforts: efforts},
 		{ID: "opus", Name: "Opus, latest", Windows: both, Efforts: efforts},
-		{ID: "sonnet", Name: "Sonnet, latest", Windows: both, Efforts: efforts},
-		{ID: "haiku", Name: "Haiku, latest"},
 		{ID: "fable", Name: "Fable, latest", Efforts: efforts},
+		{ID: "sonnet", Name: "Sonnet, latest", Windows: both, Efforts: efforts},
+		{ID: "haiku", Name: "Haiku, latest", Efforts: efforts},
 	}
 }
 
