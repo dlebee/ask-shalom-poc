@@ -31,14 +31,16 @@ var (
 	ErrSignIn = errors.New("it isn't signed in on this computer")
 	// ErrTrust: the owner hasn't said yet that the program may work in this folder.
 	ErrTrust = errors.New("this folder isn't trusted yet")
+	// ErrElsewhere: another program has this conversation open. Only Grok's says so.
+	ErrElsewhere = errors.New("it is open in another program")
 	// ErrCannot: this program, or this version of it, doesn't offer that.
 	ErrCannot = errors.New("the program doesn't offer that")
 	// ErrGone: the program has ended.
 	ErrGone = errors.New("the program has ended")
 )
 
-// Cursor is Cursor's command. trust says the owner trusts the folders it will work in: without it those they didn't
-// trust in Cursor itself give ErrTrust.
+// Cursor is Cursor's command. trust says the owner trusts the folder it is started in (Options.Dir), and only that one: any
+// other they didn't trust in Cursor itself gives ErrTrust.
 func Cursor(bin string, trust bool) []string {
 	if trust {
 		return []string{bin, "--trust", "acp"}
@@ -130,6 +132,8 @@ func (e *Error) Is(target error) bool {
 		return e.Code == -32000
 	case ErrTrust:
 		return strings.Contains(e.Message, "Workspace Trust Required")
+	case ErrElsewhere:
+		return strings.Contains(string(e.Data), "held_by_other_process")
 	case ErrCannot:
 		return e.Code == -32601
 	}
@@ -284,6 +288,10 @@ func (c *Conn) call(ctx context.Context, method string, params, into any) error 
 	if err != nil {
 		return err
 	}
+	return c.answer(ctx, id, w, into)
+}
+
+func (c *Conn) answer(ctx context.Context, id int, w chan message, into any) error {
 	defer c.forget(id)
 	select {
 	case m := <-w:
@@ -569,7 +577,7 @@ const (
 )
 
 // Prompt sends a message and waits for the end of the turn: why it ended, Done or another. When ctx ends the turn is
-// cancelled. A message sent during a turn ends that one as Cancelled: to wait for it is up to the caller.
+// cancelled. A message sent during a turn ends that one with Cursor and waits for its end with Grok: Cancel first, or wait.
 func (c *Conn) Prompt(ctx context.Context, session, text string, pictures ...Picture) (string, error) {
 	parts := []any{obj{"type": "text", "text": text}}
 	if len(pictures) > 0 && !c.Can.Pictures {
@@ -595,6 +603,11 @@ func (c *Conn) Prompt(ctx context.Context, session, text string, pictures ...Pic
 		}
 		c.mu.Unlock()
 	}()
+	id, w, err := c.ask("session/prompt", obj{"sessionId": session, "prompt": parts})
+	if err != nil {
+		return "", err
+	}
+	// Only now: told to cancel before it has the message, the program would go on with it.
 	quit := context.AfterFunc(ctx, func() {
 		c.mu.Lock()
 		now := c.turns[session] == t // not the one after it
@@ -611,7 +624,7 @@ func (c *Conn) Prompt(ctx context.Context, session, text string, pictures ...Pic
 	var v struct {
 		Why string `json:"stopReason"`
 	}
-	err := c.call(patient, "session/prompt", obj{"sessionId": session, "prompt": parts}, &v)
+	err = c.answer(patient, id, w, &v)
 	if ctx.Err() != nil && (err != nil || v.Why == Cancelled) {
 		return Cancelled, ctx.Err()
 	}

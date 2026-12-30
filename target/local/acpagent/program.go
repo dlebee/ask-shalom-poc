@@ -81,11 +81,10 @@ func (p *Program) Role() string {
 
 func (p *Program) Sessions() target.SessionClient { return &client{p} }
 
-// SignedOut: the program is there and has no account. It has a sign-in of its own, which is the owner's to do.
-func (p *Program) SignedOut() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.signedOut
+// Missing says why it can't be added on this computer, if so.
+func (p *Program) Missing() error {
+	_, err := p.command()
+	return err
 }
 
 // Near has it offer the folders another program works in, to start in.

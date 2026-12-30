@@ -88,6 +88,8 @@ func ProgramLabel(kind string) string {
 		return "Grok Build"
 	case "codex":
 		return "ChatGPT"
+	case "cursor":
+		return "Cursor"
 	}
 	return kind
 }

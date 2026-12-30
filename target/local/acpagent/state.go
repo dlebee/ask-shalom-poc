@@ -27,6 +27,7 @@ const (
 	keepFor  = 14 * 24 * time.Hour // older ones are left out
 	most     = 60                  // there can be thousands, of scripts
 	openWait = 30 * time.Second
+	letGo    = 10 * time.Minute // one nobody used or looked at for so long is closed, so that a terminal can have it
 )
 
 type state struct {
@@ -68,10 +69,13 @@ type conv struct {
 	started  time.Time
 	active   time.Time
 	answered time.Time
-	turn     int // counts them; the one that counts is the last
 	running  bool
+	stop     context.CancelFunc // of the turn under way
+	now      bool               // the first of later goes even if this turn is cancelled
 	asks     []*ask
 	later    []string
+
+	looked time.Time // when it was last read here
 
 	saved time.Time // when the program last wrote it, as listed; another date means another program wrote
 	mine  bool      // written here since
@@ -121,6 +125,8 @@ func (p *Program) say(err error, dir string) error {
 		return fmt.Errorf("%s isn't signed in on this Mac", p.name)
 	case errors.Is(err, acp.ErrTrust):
 		return fmt.Errorf("%s doesn't trust the folder %s yet: %s", p.name, dir, p.trust)
+	case errors.Is(err, acp.ErrElsewhere):
+		return fmt.Errorf("it is open in another %s window. Go on there, or close it there first", p.name)
 	case errors.Is(err, context.DeadlineExceeded):
 		return errors.New(p.name + " didn't answer in time")
 	}
@@ -137,9 +143,12 @@ func (p *Program) list(ctx context.Context) ([]row, error) {
 	if bad != nil || p.signedOut {
 		wait = again
 	}
-	never := p.at.IsZero()
+	never, out := p.at.IsZero(), p.signedOut
 	p.mu.Unlock()
 	if !never && age < wait {
+		if out {
+			return nil, p.say(acp.ErrSignIn, "")
+		}
 		if bad != nil && rows == nil {
 			return nil, bad
 		}
@@ -157,16 +166,39 @@ func (p *Program) list(ctx context.Context) ([]row, error) {
 		}
 	}
 	rows = p.rows
-	out := p.signedOut
+	out = p.signedOut
 	c := p.conn
 	p.mu.Unlock()
+	p.release(c)
 	if out && c != nil { // the owner may sign in meanwhile; only a new process sees that
 		c.Stop()
+	}
+	if out {
+		return nil, p.say(acp.ErrSignIn, "")
 	}
 	if err != nil && rows == nil {
 		return nil, err
 	}
 	return p.states(rows), nil
+}
+
+// release closes what wasn't used for a while.
+func (p *Program) release(c *acp.Conn) {
+	if c == nil || !c.Can.Close {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id, k := range p.convs {
+		if k.on == c && !k.running && p.now().Sub(k.active) > letGo && p.now().Sub(k.looked) > letGo {
+			k.on = nil
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), slow)
+				defer cancel()
+				_ = c.Close(ctx, id)
+			}()
+		}
+	}
 }
 
 func (p *Program) read(ctx context.Context) ([]row, error) {
@@ -469,18 +501,19 @@ func (p *Program) ask(ctx context.Context, a acp.Ask) string {
 	}
 }
 
-// begin starts a turn with text. A turn under way ends by it. With mu held.
+// begin starts a turn with text, when none is under way. With mu held.
 func (p *Program) begin(c *acp.Conn, k *conv, text string) {
 	p.add(k, session.RoleYou, text, false)
-	k.turn++
 	k.running, k.mine, k.active, k.answered, k.atWork = true, true, p.now(), time.Time{}, nil
 	if k.started.IsZero() {
 		k.started = p.now()
 	}
-	go p.run(c, k, k.turn, text)
+	ctx, stop := context.WithCancel(context.Background())
+	k.stop, k.now = stop, false
+	go p.run(ctx, c, k, text)
 }
 
-func (p *Program) run(c *acp.Conn, k *conv, turn int, text string) {
+func (p *Program) run(ctx context.Context, c *acp.Conn, k *conv, text string) {
 	var pics []acp.Picture
 	if c.Can.Pictures {
 		said, found := pictures.Attach(p.pictures(), text)
@@ -489,15 +522,16 @@ func (p *Program) run(c *acp.Conn, k *conv, turn int, text string) {
 		}
 		text = said
 	}
-	why, err := c.Prompt(context.Background(), k.id, text, pics...)
+	why, err := c.Prompt(ctx, k.id, text, pics...)
+	if ctx.Err() != nil && why == acp.Cancelled {
+		err = nil
+	}
 	if err != nil {
 		err = p.say(err, k.cwd)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if k.turn != turn {
-		return // the user sent something else instead
-	}
+	k.stop()
 	k.running, k.open, k.atWork, k.plan, k.mine = false, false, nil, nil, true
 	p.stale()
 	if err != nil {
@@ -510,11 +544,14 @@ func (p *Program) run(c *acp.Conn, k *conv, turn int, text string) {
 	case acp.Done:
 		k.answered = p.now()
 	case acp.Cancelled:
+		if k.now {
+			break
+		}
 		p.add(k, session.RoleNote, "Stopped.", false)
 	default:
 		p.add(k, session.RoleNote, p.name+" ended the turn: "+strings.ReplaceAll(why, "_", " ")+".", false)
 	}
-	if len(k.later) > 0 && why != acp.Cancelled {
+	if len(k.later) > 0 && (why != acp.Cancelled || k.now) {
 		next := k.later[0]
 		k.later = k.later[1:]
 		p.begin(c, k, next)

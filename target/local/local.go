@@ -11,7 +11,9 @@ import (
 	"sync"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
+	"github.com/dlebee/ask-shalom-poc/target/local/acpagent"
 	"github.com/dlebee/ask-shalom-poc/target/local/claude"
 	"github.com/dlebee/ask-shalom-poc/target/local/codex"
 	"github.com/dlebee/ask-shalom-poc/target/local/here"
@@ -45,6 +47,8 @@ var programs = []struct {
 }{
 	{kind: "claude", open: func() Program { return claude.New() }},
 	{kind: codex.Kind, agent: "chatgpt", open: func() Program { return codex.New() }, missing: codex.Missing},
+	{kind: acpagent.KindCursor, agent: "cursor", open: func() Program { return acpagent.Cursor() }, missing: func() error { return acpagent.Cursor().Missing() }},
+	{kind: acpagent.KindGrok, agent: "grok-build", open: func() Program { return acpagent.Grok() }, missing: func() error { return acpagent.Grok().Missing() }},
 }
 
 // Ref is this computer, as settings keep it. Its Context has the kinds of the programs to show, with commas between; empty is
@@ -115,7 +119,36 @@ func Open(_ context.Context, ref target.Ref) (target.Target, error) {
 			t.agents = append(t.agents, a)
 		}
 	}
+	t.meet()
 	return t, nil
+}
+
+// meet has Cursor and Grok Build offer the folders of the others to start in, and one conversation shown once.
+func (t *Target) meet() {
+	var cursor *acpagent.Program
+	for _, a := range t.agents {
+		p, ok := a.Program.(*acpagent.Program)
+		if !ok {
+			continue
+		}
+		p.Near(t.folders)
+		if p.Kind() == acpagent.KindCursor {
+			cursor = p
+		} else if cursor != nil {
+			p.Without(cursor)
+		}
+	}
+}
+
+// folders are those that Claude and ChatGPT work in.
+func (t *Target) folders(ctx context.Context) (out []session.Workspace) {
+	for _, a := range t.agents {
+		if _, ok := a.Program.(*acpagent.Program); !ok {
+			l, _ := a.Sessions().Workspaces(ctx)
+			out = append(out, l...)
+		}
+	}
+	return out
 }
 
 func (t *Target) Ref() target.Ref { return t.ref }

@@ -178,6 +178,11 @@ func (c *client) give(ctx context.Context, name, text string, now bool) error {
 			k.later = slices.Delete(k.later, i, i+1)
 		}
 	}
+	if k.running { // Cursor would end the turn by it, Grok would let it wait: end that first, then it goes
+		k.later, k.now = append([]string{text}, k.later...), true
+		k.stop()
+		return nil
+	}
 	c.p.begin(conn, k, text)
 	return nil
 }
@@ -202,15 +207,14 @@ func (c *client) Stop(ctx context.Context, name string) error {
 		return err
 	}
 	c.p.mu.Lock()
+	defer c.p.mu.Unlock()
 	k := c.p.convs[r.id]
-	if k == nil || !k.running || k.on == nil {
-		c.p.mu.Unlock()
+	if k == nil || !k.running {
 		return fmt.Errorf("%s isn't doing anything", r.Name)
 	}
-	conn := k.on
-	k.later = nil
-	c.p.mu.Unlock()
-	return conn.Cancel(r.id)
+	k.later, k.now = nil, false
+	k.stop()
+	return nil
 }
 
 // Answer gives leave once, or refuses. It never gives it for good: that is for the program's own settings.
@@ -256,6 +260,7 @@ func (c *client) Chat(ctx context.Context, name string) (session.Chat, error) {
 	}
 	c.p.mu.Lock()
 	defer c.p.mu.Unlock()
+	k.looked = c.p.now()
 	out := session.Chat{Available: true, Messages: append([]session.Message{}, k.msgs...)}
 	for _, id := range k.atWork {
 		if i, ok := k.tools[id]; ok {
