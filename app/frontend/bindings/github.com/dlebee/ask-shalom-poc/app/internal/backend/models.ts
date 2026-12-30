@@ -232,6 +232,16 @@ export interface CreateAgentRequest {
 }
 
 /**
+ * Drop is a file dropped at X, Y of the window. The window takes it with TakeDropped, by its ID.
+ */
+export interface Drop {
+    "id": number;
+    "x": number;
+    "y": number;
+    "problem"?: string;
+}
+
+/**
  * FileAt says that Shalom wants a file shown.
  */
 export interface FileAt {

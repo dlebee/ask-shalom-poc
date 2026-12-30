@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { Host, Model, ModelPick, ProgramChoice, Size, TargetView } from '../api'
-import { errText } from './common'
+import { errText, Scrim } from './common'
 import { ModelFields } from './Models'
 import { SizeFields } from './Size'
 
@@ -78,7 +78,7 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
   }
 
   return (
-    <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <Scrim onClose={onClose}>
       <div class="dialog" role="dialog" aria-modal="true" aria-label="Create an agent">
       <form class="stack-2" style={{ gap: '14px' }} onSubmit={submit}>
         <h1>Create an agent</h1>
@@ -149,6 +149,6 @@ export function CreateAgent({ onClose, onCreated }: { onClose: () => void; onCre
         </div>
       </form>
       </div>
-    </div>
+    </Scrim>
   )
 }

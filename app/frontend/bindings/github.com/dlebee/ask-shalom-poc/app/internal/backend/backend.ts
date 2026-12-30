@@ -572,6 +572,13 @@ export function TakeBack(): $CancellablePromise<void> {
 }
 
 /**
+ * TakeDropped is that file as a data: URL, once. "": it isn't there.
+ */
+export function TakeDropped(id: number): $CancellablePromise<string> {
+    return $Call.ByID(4261682331, id);
+}
+
+/**
  * TakeOver gets a session from its own program, once the user has said yes there.
  */
 export function TakeOver(p: $models.PaneRef): $CancellablePromise<void> {

@@ -35,7 +35,7 @@ function verdict(s: SessionView, last: string): { how: 'you' | 'busy' | 'calm' |
 // followRobot keeps the ring around its robot, and all of it in the window. It gives how far off the robot that is.
 export function followRobot(el: HTMLElement, { body: b }: Spot, wide: number, high: number) {
   const half = Math.min(90, Math.hypot(b.r - b.l, b.b - b.t) / 2), r = Math.max(80, half + 38)
-  const card = el.dataset.saying === 'yes', side = card ? 180 : r + 44, below = card ? half + 180 : r + 210
+  const card = el.dataset.saying === 'yes', side = card ? 180 : r + 44, below = card ? half + 20 + Math.max(160, el.querySelector<HTMLElement>('.wheel-card')?.offsetHeight ?? 0) : r + 210
   const keep = (at: number, from: number, to: number) => Math.max(from, Math.min(Math.max(from, to), at))
   const mx = (b.l + b.r) / 2, my = (b.t + b.b) / 2, x = keep(mx, side, wide - side), y = keep(my, card ? half + 8 : r + 40, high - below)
   el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
@@ -67,7 +67,7 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
     if (busy) return
     setBusy(true)
     setError('')
-    try { await Backend.SendDirect(pane, t); if (alive.current) onClose() } catch (e) { if (alive.current) { setError(errText(e)); setBusy(false) } }
+    try { await Backend.SendDirect(pane, t); if (alive.current) onClose() } catch (e) { if (alive.current) { setError(errText(e)); setBusy(false); setText(t) /* it says where its pictures are */ } }
   }
   const asks = shownState(s) === 'needs-you'
   // Where it stands and what you could answer, by a model on this Mac. Without one there is just what we know.
@@ -123,9 +123,8 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
       ) : (
         <div class="wheel-card" role="dialog" aria-label={`Message ${s.name}`}>
           <div class="wheel-to"><span>To <b>{s.name}</b></span><button class="icon-btn" aria-label="Close" title="Close" onClick={onClose}>×</button></div>
-          <Composer key={saying} info={info} to={pane} placeholder="What should it do?" text={text} setText={setText} onSend={send} listen={saying === 'talk'} noCall />
+          <Composer key={saying} info={info} to={pane} placeholder="What should it do?" text={text} setText={setText} onSend={send} listen={saying === 'talk'} busy={busy} noCall />
           {error && <p class="form-error" role="alert">{error}</p>}
-          {text.trim() && <button class="btn btn-hi" disabled={busy} onClick={() => send(text.trim())}>{busy ? 'Sending…' : 'Send'}</button>}
         </div>
       )}
     </div>

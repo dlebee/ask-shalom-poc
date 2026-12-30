@@ -16,6 +16,7 @@ export type {
     ConfigFile,
     Conversation,
     CreateAgentRequest,
+    Drop,
     FileAt,
     FileView,
     PaneOutput,

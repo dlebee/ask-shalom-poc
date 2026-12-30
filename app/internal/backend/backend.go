@@ -45,6 +45,7 @@ const (
 	EventContext    = "context"    // session.Context, of Shalom's own model
 	EventVoice      = "voice"      // VoiceState
 	EventVoiceSetup = "voiceSetup" // VoiceSetup, while its model downloads
+	EventDropped    = "dropped"    // Drop, a picture another program gave
 	EventTerminals  = "terminals"  // []Terminal, that sessions opened in the app
 	EventSpeaking   = "speaking"   // string: the key given to ReadAloud, "" when it is quiet
 )
@@ -68,6 +69,7 @@ func init() {
 	application.RegisterEvent[VoiceState](EventVoice)
 	application.RegisterEvent[VoiceSetup](EventVoiceSetup)
 	application.RegisterEvent[string](EventSpeaking)
+	application.RegisterEvent[Drop](EventDropped)
 	application.RegisterEvent[[]Terminal](EventTerminals)
 }
 
@@ -117,6 +119,7 @@ type Backend struct {
 	reminded reminder
 	follows  follows // progress.go
 	plans    plans   // usage.go
+	drops    drops   // drops.go
 
 	runs      runs.All // what Run was pressed on, and what sessions had run
 	terminals []Terminal

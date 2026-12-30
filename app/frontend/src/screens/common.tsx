@@ -1,8 +1,15 @@
 // Small pieces shared by the screens.
+import type { ComponentChildren } from 'preact'
+import { createPortal } from 'preact/compat'
 import { useState } from 'preact/hooks'
 import { agentColor } from '../agentColor'
 import { Backend } from '../api'
 import type { PaneRef, Timing } from '../api'
+
+// Scrim lies over the whole window, wherever what opens it is, with a dialog in its middle.
+export function Scrim({ onClose, children }: { onClose?: () => void; children: ComponentChildren }) {
+  return createPortal(<div class="scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose?.() }}>{children}</div>, document.body)
+}
 
 export function ModeBadge({ mode }: { mode: string }) {
   if (mode === 'real') return null

@@ -1,12 +1,30 @@
 // Pictures pasted or dropped into a message. They are saved where the session runs, and the message names them.
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import { Backend } from '../api'
-import type { PaneRef } from '../api'
+import { Backend, EV, on } from '../api'
+import type { Drop, PaneRef } from '../api'
+import { errText } from './common'
 
 export type Picture = { id: number; url: string } // a data: URL
 
 const markRE = /\s*\[picture, open it to see it: ([^\]\n]+)\]/g
+
+// What another program gave (a screenshot dragged as it was made) goes to the message box under the pointer.
+export const GIVEN = 'picture-given'
+
+export function takeGiven(problem: (text: string) => void): () => void {
+  const take = async (d: Drop) => {
+    const at = document.elementFromPoint(d.x, d.y)
+    if (d.problem) throw new Error(`That picture didn’t arrive: ${d.problem}`)
+    const url = await Backend.TakeDropped(d.id)
+    const type = url.slice(5, url.indexOf(';'))
+    if (!type.startsWith('image/')) throw new Error('Only pictures can be dropped here.')
+    const raw = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0))
+    const taken = !at?.dispatchEvent(new CustomEvent(GIVEN, { bubbles: true, cancelable: true, detail: [new File([raw], 'picture', { type })] }))
+    if (!taken) throw new Error('Drop a picture on a conversation, or on the message box of a robot.')
+  }
+  return on<Drop>(EV.Dropped, (d) => { take(d).catch((e) => problem(errText(e))) })
+}
 
 export const picturesIn = (l: DataTransfer | null) => [...(l?.files ?? [])].filter((f) => f.type.startsWith('image/'))
 

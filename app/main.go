@@ -150,6 +150,7 @@ func main() {
 		URL:              "/" + os.Getenv("ASKSHALOM_START"),
 	})
 	stayAwake()
+	takeDrops(be.Dropped)
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

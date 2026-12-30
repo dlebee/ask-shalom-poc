@@ -7,7 +7,7 @@ import type { AppInfo, PaneRef, Transcript, VoiceSetup, VoiceState } from '../ap
 import { MicIcon, MicOffIcon, PhoneIcon, SendIcon, StopIcon } from '../icons'
 import { openSound } from '../livecall'
 import { errText, took } from './common'
-import { Chosen, picturesIn, readPicture, withPictures } from './Pictures'
+import { Chosen, GIVEN, picturesIn, readPicture, withPictures } from './Pictures'
 import type { Picture } from './Pictures'
 import { VoiceSetupDialog, whoName } from './VoiceButtons'
 
@@ -19,10 +19,11 @@ const quiet = 2300 // ms after a sentence without another word: you are done. It
 
 let owner: object | null = null // the message box the words go to: several can be on screen
 
-export function Composer({ info, to, placeholder, text, setText, onSend, listen, noCall, onLater, typing }: {
+export function Composer({ info, to, placeholder, text, setText, onSend, listen, noCall, onLater, typing, busy }: {
+  busy?: boolean // it is being sent
   typing?: number // the cursor goes to the box when this changes, and at the start unless it is 0
   onLater?: (t: string) => void // it is at work: send now, or for when it is done
-  listen?: boolean; noCall?: boolean // listen starts right away
+  listen?: boolean; noCall?: boolean // listen starts right away; noCall: a small card, with Send below
   info: AppInfo; to: PaneRef | null; placeholder: string; text: string; setText: (t: string) => void; onSend: (t: string) => void
 }) {
   const voice = useContext(Voice)
@@ -100,7 +101,6 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
   const [saving, setSaving] = useState(false)
   const add = async (files: File[]) => {
     setError('')
-    if (noCall) return setError('Open the session to send it a picture.')
     try { for (const f of files) { const p = await readPicture(f); setPics((l) => [...l, p].slice(-6)) } } catch (e) { setError(errText(e)) }
   }
 
@@ -109,7 +109,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
   const drop = useRef(add)
   drop.current = add
   useEffect(() => {
-    const area = root.current!.closest<HTMLElement>('.middle') ?? root.current!
+    const area = root.current!.closest<HTMLElement>('.middle, .space') ?? root.current!
     let t = 0
     const off = () => { clearTimeout(t); area.classList.remove('dropping') }
     const over = (e: DragEvent) => {
@@ -127,14 +127,16 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
       if (l.length) void drop.current(l).then(() => box.current?.focus())
       else setError('Only pictures can be dropped here.')
     }
+    const given = (e: Event) => { e.preventDefault(); void drop.current((e as CustomEvent<File[]>).detail).then(() => box.current?.focus()) }
+    area.addEventListener(GIVEN, given)
     area.addEventListener('dragover', over)
     area.addEventListener('drop', dropped)
-    return () => { off(); area.removeEventListener('dragover', over); area.removeEventListener('drop', dropped) }
+    return () => { off(); area.removeEventListener(GIVEN, given); area.removeEventListener('dragover', over); area.removeEventListener('drop', dropped) }
   }, [])
 
   const submit = async (later = false) => {
     const go = later && onLater ? onLater : onSend
-    if (dictating || saving || !text.trim() && !pics.length) return
+    if (dictating || saving || busy || !text.trim() && !pics.length) return
     setError('')
     if (!pics.length) return go(text.trim())
     setSaving(true)
@@ -146,7 +148,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
     setSaving(false)
   }
 
-  const ready = !noCall && !dictating && !ending && (!!text.trim() || pics.length > 0) // with noCall the card around it has the button
+  const ready = !dictating && !ending && (!!text.trim() || pics.length > 0)
 
   return (
     <div class="compose" ref={root}>
@@ -171,8 +173,9 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
           </button>
         )}
         {ready && onLater && <button type="button" class="btn btn-outline later-btn" disabled={saving} title="It reads this once it is done with what it is doing (⌥ Enter)" onClick={() => void submit(true)}>When it’s done</button>}
-        {ready && <button type="submit" class="send-btn" disabled={saving} title={onLater ? 'It reads this at its next step, and goes on (Enter)' : 'Send (Enter)'}><SendIcon />{onLater ? 'Send now' : 'Send'}</button>}
+        {ready && !noCall && <button type="submit" class="send-btn" disabled={saving} title={onLater ? 'It reads this at its next step, and goes on (Enter)' : 'Send (Enter)'}><SendIcon />{onLater ? 'Send now' : 'Send'}</button>}
       </form>
+      {ready && noCall && <button type="button" class="btn btn-hi" disabled={saving || busy} onClick={() => void submit()}>{saving || busy ? 'Sending…' : 'Send'}</button>}
       {setup && <VoiceSetupDialog setup={setup} onClose={() => setSetup(null)} />}
     </div>
   )

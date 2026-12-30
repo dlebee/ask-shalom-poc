@@ -29,6 +29,11 @@ export const Context = "context";
 export const Current = "current";
 
 /**
+ * Name of the custom event "dropped".
+ */
+export const Dropped = "dropped";
+
+/**
  * Name of the custom event "file".
  */
 export const File = "file";

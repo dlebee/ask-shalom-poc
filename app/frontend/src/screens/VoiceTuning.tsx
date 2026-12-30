@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { Settings, VoiceExtras, VoiceLoad, VoiceSettings } from '../api'
-import { errText } from './common'
+import { errText, Scrim } from './common'
 
 type Props = { v: VoiceSettings; save: (patch: Partial<VoiceSettings>) => void; onSettings: (s: Settings) => void }
 
@@ -113,7 +113,7 @@ function Teach({ onClose, onSettings }: { onClose: () => void; onSettings: (s: S
     try { onSettings(await Backend.LearnVoice()); setState('done') } catch (e) { setError(errText(e)); setState('ready') }
   }
   return (
-    <div class="scrim">
+    <Scrim>
       <div class="dialog" role="dialog" aria-label="Teach it my voice">
         <h1>{state === 'done' ? 'Got it' : 'Read this aloud'}</h1>
         {state === 'done' ? <p class="note">From now on Shalom only listens to you. You can turn that off in Settings › Voice.</p> : (
@@ -130,6 +130,6 @@ function Teach({ onClose, onSettings }: { onClose: () => void; onSettings: (s: S
           {state !== 'done' && <button type="button" class="btn btn-primary" disabled={state === 'on'} onClick={start}>{state === 'on' ? 'Listening…' : 'Start'}</button>}
         </div>
       </div>
-    </div>
+    </Scrim>
   )
 }

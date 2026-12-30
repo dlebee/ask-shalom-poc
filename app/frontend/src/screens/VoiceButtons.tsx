@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { PaneRef, VoiceSetup } from '../api'
 import { SpeakerIcon, StopIcon } from '../icons'
-import { errText, refName } from './common'
+import { errText, refName, Scrim } from './common'
 
 export const whoName = (to: PaneRef | null | undefined) => (to ? refName(to) : 'Shalom')
 
@@ -51,13 +51,13 @@ export function VoiceSetupDialog({ setup, onClose }: { setup: VoiceSetup; onClos
     return () => removeEventListener('keydown', key)
   }, [])
   return (
-    <div class="scrim">
+    <Scrim>
       <div class="dialog" role="dialog" aria-label="Set up voice">
         <h1>Set up voice</h1>
         <VoiceSetupBody setup={setup} />
         <div class="actions"><button type="button" class="btn btn-outline" onClick={onClose}>Close</button></div>
       </div>
-    </div>
+    </Scrim>
   )
 }
 

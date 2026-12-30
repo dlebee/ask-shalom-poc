@@ -7,7 +7,8 @@ import { forksOf, isComputer } from '../workspaces'
 import { DotsIcon } from '../icons'
 import { OwnerMark } from './Owner'
 import { SessionModelDialog } from './Models'
-import { errText } from './common'
+import { errText, Scrim } from './common'
+import { takeGiven } from './Pictures'
 
 export type OpenMenu = (e: MouseEvent, p: PaneRef, s: SessionView, snooze?: boolean) => void
 export type SetDone = (p: PaneRef, s: SessionView, done: boolean) => void
@@ -48,6 +49,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   const [naming, setNaming] = useState<{ p: PaneRef; s: SessionView; to: string } | null>(null)
   const [model, setModel] = useState<{ p: PaneRef; s: SessionView } | null>(null)
   const first = useRef<HTMLButtonElement>(null)
+  useEffect(() => takeGiven((text) => setSays({ text, bad: true })), [])
 
   useEffect(() => {
     if (!menu) return
@@ -148,7 +150,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
       )}
       {model && <SessionModelDialog pane={model.p} model={model.s.model} context={model.s.context} s={model.p.target === 'this-mac' ? model.s : undefined} hand={hand} onClose={() => setModel(null)} />}
       {naming && (
-        <div class="scrim" onClick={() => setNaming(null)}>
+        <Scrim onClose={() => setNaming(null)}>
           <form class="dialog archive-ask" aria-label={`Rename ${naming.s.name}`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} onSubmit={(e) => { e.preventDefault(); void rename() }}>
             <b>Rename the session</b>
             <input class="input" aria-label="Its new name" maxLength={120} value={naming.to} ref={(i) => { if (i && !i.dataset.on) { i.dataset.on = '1'; i.focus(); i.select() } }} onInput={(e) => setNaming({ ...naming, to: e.currentTarget.value })} />
@@ -158,10 +160,10 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
               <button type="button" class="btn btn-outline" onClick={() => setNaming(null)}>Cancel</button>
             </span>
           </form>
-        </div>
+        </Scrim>
       )}
       {asking && (
-        <div class="scrim" onClick={() => setAsking(null)}>
+        <Scrim onClose={() => setAsking(null)}>
           <div class="dialog archive-ask" role="dialog" aria-modal="true" aria-label={`Archive ${asking.s.name}?`} onClick={(e) => e.stopPropagation()}>
             <b>Archive “{asking.s.name}” in Claude too?</b>
             {asking.more.map((m) => <span key={m} class="small">{m}</span>)}
@@ -170,7 +172,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
               <button class="btn btn-outline" onClick={() => setAsking(null)}>Cancel</button>
             </span>
           </div>
-        </div>
+        </Scrim>
       )}
       {says && (
         <div class="toast" role={says.bad ? 'alert' : 'status'}>

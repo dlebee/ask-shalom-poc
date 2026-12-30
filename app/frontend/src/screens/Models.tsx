@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact'
 import { Backend } from '../api'
 import type { Model, ModelPick, PaneRef, SessionView, Settings, VoiceSettings } from '../api'
 import type { Hand } from './Archive'
-import { ModelUse, errText, modelName, modelWords, useText } from './common'
+import { ModelUse, errText, modelName, modelWords, useText, Scrim } from './common'
 import type { Use } from './common'
 
 const own = 'standard'
@@ -65,7 +65,7 @@ function ModelDialog({ title, note, context, load, now, save, onClose, children 
     try { await save(pick); onClose() } catch (err) { setError(errText(err)); setBusy(false) }
   }
   return (
-    <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <Scrim onClose={onClose}>
       <div class="dialog" role="dialog" aria-modal="true" aria-label={title}>
         <form class="stack-2" style={{ gap: '14px' }} onSubmit={submit}>
           <h1>{title}</h1>
@@ -82,7 +82,7 @@ function ModelDialog({ title, note, context, load, now, save, onClose, children 
           </div>
         </form>
       </div>
-    </div>
+    </Scrim>
   )
 }
 
@@ -119,7 +119,7 @@ export function SessionModelDialog({ pane, model, context, s, hand, onClose }: {
     return [{ id: name, name: `${modelName(name).name} · now`, efforts: kind ? kind.efforts : ms[0]?.efforts }, ...ms.map((x) => ({ ...x, default: false }))] as Model[]
   }
   if (elsewhere(s)) return (
-    <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <Scrim onClose={onClose}>
       <div class="dialog archive-ask" role="dialog" aria-modal="true" aria-label={`Model for ${pane.session}`}>
         <b>{modelWords(model) || 'Its model'}</b>
         <span class="small">{s!.owner === 'terminal' ? 'This session is open in a terminal. Change its model there, with /model.' : `This session is open in Claude Desktop, which runs it. Change its model there${s!.handover ? ', or take it over and change it here' : ''}.`}</span>
@@ -128,7 +128,7 @@ export function SessionModelDialog({ pane, model, context, s, hand, onClose }: {
           <button class="btn btn-outline" onClick={onClose}>Close</button>
         </span>
       </div>
-    </div>
+    </Scrim>
   )
   return <ModelDialog title={`Model for ${pane.session}`} context={context} load={load} now={now} save={(p) => Backend.SetSessionModel(pane, p)} onClose={onClose}
     note={!s ? 'Only this session changes. It keeps its conversation.' : `Only this session changes, ${s.state === 'running' ? 'the model at its next step, the effort from your next message' : 'from your next message'}. It keeps its conversation.${(context?.used ?? 0) > 180_000 ? ' That is long: a model with less room sums it up first.' : ''}`} />
