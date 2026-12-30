@@ -378,6 +378,13 @@ export function SendLater(p: $models.PaneRef, text: string): $CancellablePromise
 }
 
 /**
+ * SendNow has a session read one of those at its next step after all.
+ */
+export function SendNow(p: $models.PaneRef, text: string): $CancellablePromise<void> {
+    return $Call.ByID(3368654106, p, text);
+}
+
+/**
  * SendToAgent sends to the session of an agent that fits (pick), else its newest, else a new one, and
  * says which.
  */

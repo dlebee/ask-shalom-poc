@@ -132,6 +132,8 @@ type Handover interface {
 // is for right away: a session at work gets it at its next step.
 type Later interface {
 	SendLater(ctx context.Context, name, text string) error
+	// SendNow has it read one of those at its next step after all.
+	SendNow(ctx context.Context, name, text string) error
 }
 
 // Renamer is a SessionClient whose sessions can get another name. It returns the one they are called by from then on.

@@ -583,6 +583,19 @@ func (b *Backend) SendDirect(p PaneRef, text string) error { return b.sendDirect
 // SendLater has a session of this computer read it once it is done with what it is doing.
 func (b *Backend) SendLater(p PaneRef, text string) error { return b.sendDirect(p, text, true) }
 
+// SendNow has a session read one of those at its next step after all.
+func (b *Backend) SendNow(p PaneRef, text string) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	if l, ok := sc.(target.Later); ok {
+		return l.SendNow(context.Background(), p.Session, text)
+	}
+	return errors.New("only sessions of this computer can do that")
+}
+
 func (b *Backend) sendDirect(p PaneRef, text string, later bool) error {
 	if _, s, err := b.pick(context.Background(), p); err != nil {
 		return err

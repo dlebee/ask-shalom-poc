@@ -138,6 +138,33 @@ func TestWakeForReal(t *testing.T) {
 	if !strings.Contains(all, "you: stop after") || strings.Contains(all, "echo four\n") && !strings.Contains(all, "steered") || !strings.HasSuffix(all, "42") || strings.Index(all, "you: what is 6") < strings.Index(all, "you: stop after") {
 		t.Error("not steered, or not in order")
 	}
+	// One that waits is sent now after all.
+	start = time.Now()
+	say(func() error {
+		return c.Send(t.Context(), name, "Again, in four separate calls, never at once: sleep 2; echo five / sleep 2; echo six / sleep 2; echo seven / sleep 2; echo eight. Then say: finished.")
+	})
+	time.Sleep(1500 * time.Millisecond)
+	const sooner = "Stop after the call you are in, and say only: promoted."
+	say(func() error { return c.SendLater(t.Context(), name, sooner) })
+	say(func() error { return c.SendNow(t.Context(), name, sooner) })
+	for s := now(); s.State != "idle" && time.Since(start) < 50*time.Second; s = now() {
+		if s.State == "needs-you" {
+			say(func() error { return c.Answer(t.Context(), name, true) })
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	chat, _ = c.Chat(t.Context(), name)
+	last := chat.Messages[len(chat.Messages)-1].Text
+	told := 0
+	for _, m := range chat.Messages {
+		if m.Text == sooner {
+			told++
+		}
+	}
+	t.Logf("sooner: %q after %v, told %d times", last, time.Since(start).Round(100*time.Millisecond), told)
+	if !strings.Contains(strings.ToLower(last), "promoted") || told != 1 || len(chat.Sent) != 0 {
+		t.Error("not sooner")
+	}
 	if _, err := os.Stat(filepath.Join(dir, "made.txt")); err != nil {
 		t.Error("approved, not done:", err)
 	}

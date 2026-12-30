@@ -132,6 +132,8 @@ const take = async ($: $) => {
     for (const name of all.filter(n => n.endsWith('.handover'))) void handOver($, `${box()}/${name}`).catch(() => {})
     const names = all.filter(n => n.endsWith('.txt')).sort()
     for (const name of names) {
+      // One for later stays there until this is done, so that the user can still have it read sooner. Then one at a time.
+      if (isBusy && !name.endsWith('.now.txt')) continue
       const at = `${box()}/${name}`, mine = `${at}.taken`
       try { await $.fs.rename(at, mine) } catch { continue } // the app took it back
       const text = await $.fs.read(mine)
@@ -139,7 +141,10 @@ const take = async ($: $) => {
       // A message must never land on a question that is the user's to answer.
       if (isAsking) await $.fs.write(`${at.slice(0, -4)}.refused`, 'it is asking you something')
       // One for now goes into the work at its next step, any other waits until that is done.
-      else void $.prompt.submit({ text: `From the user, through Ask Shalom: ${text}`, wait: !(isBusy && name.endsWith('.now.txt')) }).catch((e: unknown) => $.ui.log(`Ask Shalom's message didn't arrive: ${String(e)}`))
+      else {
+        void $.prompt.submit({ text: `From the user, through Ask Shalom: ${text}`, wait: !(isBusy && name.endsWith('.now.txt')) }).catch((e: unknown) => $.ui.log(`Ask Shalom's message didn't arrive: ${String(e)}`))
+        if (!name.endsWith('.now.txt')) break
+      }
     }
   } finally { isTaking = false }
 }

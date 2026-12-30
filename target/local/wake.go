@@ -37,8 +37,10 @@ type turn struct {
 type run struct {
 	pid  int
 	more func(text string, look []pictures.Picture, later bool) bool // false: it is ending, and didn't take them
-	wait func() error
-	stop func()
+	// sooner has it read one of those for later at its next step.
+	sooner func(text string) error
+	wait   func() error
+	stop   func()
 }
 
 // leave is for when the session has been opened in Claude as well: two of them don't see what the other does. Ours
@@ -243,7 +245,7 @@ func startClaude(j job) (r run, err error) {
 	gone := make(chan error, 1)
 	go func() { gone <- cmd.Wait() }()
 	r.pid, r.stop = cmd.Process.Pid, func() { _ = cmd.Process.Signal(syscall.SIGTERM) }
-	r.more = h.more
+	r.more, r.sooner = h.more, h.sooner
 	r.wait = func() error {
 		defer out.Close()
 		var at int64
@@ -289,8 +291,9 @@ type host struct {
 	asks func([]ask)
 	open []ask
 
-	unread map[string]bool // messages it hasn't come to yet
-	lines  int             // heard so far
+	unread map[string]map[string]any // messages it hasn't come to yet, by id
+	taking map[string]string         // which of those is asked back, by request
+	lines  int                       // heard so far
 	closed bool
 
 	done  bool
@@ -312,7 +315,8 @@ func (h *host) say(v any) error {
 // more gives it another message while it is at work.
 func (h *host) more(text string, look []pictures.Picture, later bool) bool {
 	id := newID()
-	b, err := json.Marshal(message(id, text, look, later))
+	m := message(id, text, look, later)
+	b, err := json.Marshal(m)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err != nil || h.closed {
@@ -322,10 +326,54 @@ func (h *host) more(text string, look []pictures.Picture, later bool) bool {
 		return false
 	}
 	if h.unread == nil {
-		h.unread = map[string]bool{}
+		h.unread = map[string]map[string]any{}
 	}
-	h.unread[id] = true
+	h.unread[id] = m
 	return true
+}
+
+// sooner takes a message for later back, and gives it again for now. One that it has come to can't be taken back.
+func (h *host) sooner(text string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, m := range h.unread {
+		content := m["message"].(map[string]any)["content"]
+		if parts, ok := content.([]any); ok {
+			content = parts[len(parts)-1].(map[string]any)["text"]
+		}
+		if m["priority"] != "later" || content != text || h.closed {
+			continue
+		}
+		req := newID()
+		b, _ := json.Marshal(map[string]any{"type": "control_request", "request_id": req, "request": map[string]any{"subtype": "cancel_async_message", "message_uuid": id}})
+		if h.taking == nil {
+			h.taking = map[string]string{}
+		}
+		h.taking[req] = id
+		_, err := h.in.Write(append(b, '\n'))
+		return err
+	}
+	return nil
+}
+
+// back is the answer to that.
+func (h *host) back(req string, taken bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	id := h.taking[req]
+	delete(h.taking, req)
+	m := h.unread[id]
+	if m == nil || !taken {
+		return
+	}
+	delete(h.unread, id)
+	delete(m, "priority")
+	id = newID()
+	m["uuid"] = id
+	if b, err := json.Marshal(m); err == nil {
+		h.unread[id] = m
+		_, _ = h.in.Write(append(b, '\n'))
+	}
 }
 
 // over ends it after its answer, unless a message still waits. That one it comes to by itself; if it doesn't, it isn't
@@ -375,6 +423,12 @@ func (h *host) hear(line []byte) {
 			Tool    string          `json:"tool_name"`
 			Input   json.RawMessage `json:"input"`
 		} `json:"request"`
+		Response struct {
+			ID       string `json:"request_id"`
+			Response struct {
+				Cancelled bool `json:"cancelled"`
+			} `json:"response"`
+		} `json:"response"`
 	}
 	if line = bytes.TrimSpace(line); len(line) == 0 {
 		return
@@ -399,6 +453,8 @@ func (h *host) hear(line []byte) {
 			}
 		}
 		h.over()
+	case "control_response":
+		h.back(e.Response.ID, e.Response.Response.Cancelled)
 	case "control_cancel_request":
 		h.drop(e.ID)
 	case "control_request":

@@ -1,5 +1,6 @@
-// Finds room for the robots' labels: none covers another one or another robot. Without the room for all it says, a
-// label has only the name, then a shorter one, and then none until the mouse is on its robot.
+// Finds room for the robots' labels: none covers another one, nor another robot if it can. Without the room for all it says, a
+// label has only the name, then a shorter one, then one above its head, then one
+// in front of another robot, and then none until the mouse is on its robot.
 import type { Box, Spot } from './space'
 
 export type Label = Spot & { name: string; text: string; fork: boolean; more: boolean; sign: boolean; first: number } // the highest first
@@ -37,20 +38,22 @@ export function layLabels(all: Label[], wide: number, high: number): Map<string,
     if (l.text) tries.unshift(['all', Math.min(all, room)])
     const z = Math.max(1, 1000 - Math.round(l.far * 8))
     let got: Placed | null = null
-    const fit = (how: Placed['how'], w: number, bodies: boolean) => {
+    const fit = (how: Placed['how'], w: number, bodies: boolean, above = false) => {
       const h = (how === 'all' ? 38 : 22) * size, full = w + extra
+      const y = above ? l.body.t - h - 4 - (l.text ? (l.body.b - l.body.t) * 0.45 : 0) : l.y // what it does floats over its head
+      if (y < 2) return false
       for (const shift of [0, -0.25, 0.25]) {
         const x = Math.max(2, Math.min(wide - full - 2, l.x - full / 2 + shift * full))
-        const box = { l: x - 2, t: l.y - 1, r: x + full + 2, b: l.y + h + 1 }
+        const box = { l: x - 2, t: y - 1, r: x + full + 2, b: y + h + 1 }
         if (taken.some((t) => hits(t, box)) || bodies && ls.some((o) => o.key !== l.key && o.far !== Infinity && hits(o.body, box))) continue
         taken.push(box)
-        got = { x, y: l.y, w, z, how, size }
+        got = { x, y, w, z, how, size }
         return true
       }
       return false
     }
-    // What matters most right now keeps its name, even in front of another robot.
-    if (!tries.some(([how, w]) => fit(how, w, true)) && l.first > 1) fit('name', Math.min(name, room, 110), false)
+    // Each keeps its name: in front of another robot where nothing else is left, but never over another name.
+    if (![false, true].some((above) => tries.some(([how, w]) => fit(how, w, true, above)))) [110, 56 * size].some((w) => [false, true].some((above) => fit('name', Math.min(name, room, w), false, above)))
     out.set(l.key, got ?? { x: l.x - (Math.min(all, 340) + extra) / 2, y: l.y, w: Math.min(all, 340), z, how: l.first === 4 ? 'all' : 'none', size })
   }
   return out

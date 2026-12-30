@@ -697,3 +697,5 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .current-list > button:hover, .current-list > button:focus-visible, .current-list > button[aria-current=true] { background: var(--active); }
 .current-list .session-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .speed { display: flex; flex-direction: column; gap: 6px; font-size: 13px; max-width: 320px; }
+.bubble-me.sending:has(.send-now) { opacity: 1; }
+.send-now { display: block; margin: 6px 0 0 auto; }

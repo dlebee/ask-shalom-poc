@@ -206,8 +206,10 @@ function pack(sizes: Size[], gap: number, ratio: number): Size & { at: { x: numb
   return { w, d: Math.max(0, d), at }
 }
 
+const BEHIND = 1.35 // how much further apart robots are from front to back: the name of one is seen over the head of the next
+
 // cluster puts circles close together, the first or the biggest in the middle, and says how big a circle around all is.
-function cluster(rs: number[], gap: number, ratio = 1, hub = false): { r: number; at: { x: number; z: number }[] } {
+function cluster(rs: number[], gap: number, ratio = 1, hub = false, deeper = 1): { r: number; at: { x: number; z: number }[] } {
   if (!rs.length) return { r: 0, at: [] } // no sessions yet
   const order = rs.map((_, i) => i).sort((a, b) => (hub ? Number(b === 0) - Number(a === 0) : 0) || rs[b] - rs[a] || a - b)
   const put: { x: number; z: number; r: number; i: number }[] = []
@@ -235,6 +237,7 @@ function cluster(rs: number[], gap: number, ratio = 1, hub = false): { r: number
     }
     put.push({ ...best, r, i })
   }
+  for (const p of put) p.z *= deeper
   // The smallest circle around them, near enough: go towards what sticks out most, less and less.
   const c = { x: 0, z: 0 }
   const out = () => put.reduce((m, p) => { const d = Math.hypot(p.x - c.x, p.z - c.z) + p.r; return d > m.d ? { d, p } : m }, { d: 0, p: put[0] })
@@ -424,8 +427,8 @@ export class Space {
   private shape() { return Math.min(1.3, Math.max(0.6, this.camera.aspect * 1.4)) }
   private laid = 0 // for this shape
 
-  private disc(text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material): Disc {
-    const c = cluster(on.map((x) => x.r), gap), o = new THREE.Group()
+  private disc(text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material, deeper = 1): Disc {
+    const c = cluster(on.map((x) => x.r), gap, 1, false, deeper), o = new THREE.Group()
     const tall = Math.min(most, Math.max(0.36, c.r * 0.22)), name = text ? tall + 0.1 : 0 // small on a small one
     const r = Math.max(c.r, 1.2) + edge + name / 2
     o.add(mesh(new THREE.CylinderGeometry(r, r, high, 72), m, 0, high / 2))
@@ -437,7 +440,7 @@ export class Space {
 
   private roundArea(a: Area): Disc {
     const base = new THREE.Color(a.color)
-    const folders = a.folders.map((f) => this.disc(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.group(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62))))
+    const folders = a.folders.map((f) => this.disc(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.group(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
     return a.flat ? folders[0] : this.disc(a.name, 0.8, '#FFFFFF', folders, 0.15, 0.2, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)))
   }
 
@@ -445,7 +448,7 @@ export class Space {
   private group(b: Bot, color: string, deep = 0): Disc {
     const scale = [1, SMALL][deep] ?? 0.52, own = ROOM * ([1, 0.76][deep] ?? 0.66)
     const o = new THREE.Group(), kids = b.forks.map((f) => this.group(f, color, deep + 1))
-    const c = cluster([kids.length ? own * 1.15 : own, ...kids.map((k) => k.r)], 0.02, 1, true), back = own * 0.3 // its label is before it
+    const c = cluster([kids.length ? own * 1.15 : own, ...kids.map((k) => k.r)], 0.02, 1, true, BEHIND), back = own * 0.3 // its label is before it
     const at = kids.length ? c.at[0] : { x: 0, z: 0 }
     if (kids.length) {
       const high = 0.08 + deep * 0.05, line = paint(color, 0.35)

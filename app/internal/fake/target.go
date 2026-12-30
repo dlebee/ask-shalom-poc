@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,9 +50,10 @@ type fsession struct {
 	said  []session.Message // the conversation before lines
 	lines []string
 	queue []string
-	then  string // state once the queue is empty
-	ask   string // the ask that comes with then = needs-you
-	every int    // ticks between lines
+	later []string // said for when it is done
+	then  string   // state once the queue is empty
+	ask   string   // the ask that comes with then = needs-you
+	every int      // ticks between lines
 	tick  int
 }
 
@@ -614,6 +616,25 @@ func (s *sessions) Rename(_ context.Context, name, to string) (string, error) {
 
 // SendLater implements target.Later.
 func (s *sessions) SendLater(ctx context.Context, name, text string) error {
+	s.w.mu.Lock()
+	fs, err := s.get(name)
+	if err == nil && fs.State == "running" {
+		fs.later = append(fs.later, text)
+		s.w.mu.Unlock()
+		return nil
+	}
+	s.w.mu.Unlock()
+	return s.Send(ctx, name, text)
+}
+
+// SendNow implements target.Later.
+func (s *sessions) SendNow(ctx context.Context, name, text string) error {
+	s.w.mu.Lock()
+	fs, err := s.get(name)
+	if err == nil {
+		fs.later = slices.DeleteFunc(fs.later, func(t string) bool { return t == text })
+	}
+	s.w.mu.Unlock()
 	return s.Send(ctx, name, text)
 }
 
@@ -643,7 +664,11 @@ func (s *sessions) Chat(_ context.Context, name string) (session.Chat, error) {
 	if name == "wake-words" {
 		return session.Chat{Messages: []session.Message{}}, nil
 	}
-	return session.Chat{Available: true, Messages: basefake.Number(append(append([]session.Message{}, fs.said...), basefake.Conversation(fs.lines)...))}, nil
+	var sent []session.Sent
+	for _, t := range fs.later {
+		sent = append(sent, session.Sent{Text: t, Later: true})
+	}
+	return session.Chat{Available: true, Sent: sent, Messages: basefake.Number(append(append([]session.Message{}, fs.said...), basefake.Conversation(fs.lines)...))}, nil
 }
 
 // Open opens nothing: the demo has no Claude.

@@ -150,6 +150,23 @@ func TestLinkForReal(t *testing.T) {
 	}) {
 		t.Errorf("not shown: %+v", chat.Messages)
 	}
+	// One that waits is sent now after all: read during the work, so there is one result for both.
+	fmt.Fprintf(in, `{"type":"user","message":{"role":"user","content":%q}}`+"\n", "Again use Bash in four separate calls, never at once: sleep 2 / sleep 2 / sleep 2 / sleep 2. Then say: finished.")
+	time.Sleep(2500 * time.Millisecond)
+	const sooner = "Stop after the call you are in, and say only: promoted."
+	if err := c.SendLater(t.Context(), name, sooner); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1200 * time.Millisecond) // the link has seen it, and left it there
+	if chat, _ := c.Chat(t.Context(), name); len(chat.Sent) != 1 || !chat.Sent[0].Later {
+		t.Errorf("%+v", chat.Sent)
+	}
+	if err := c.SendNow(t.Context(), name, sooner); err != nil {
+		t.Fatal(err)
+	}
+	if got := (<-results).Text; !strings.Contains(strings.ToLower(got), "promoted") {
+		t.Errorf("not sooner: %q", got)
+	}
 	// Claude Desktop's tools, here a stand-in for them.
 	if err := os.MkdirAll(filepath.Join(cl.desktop, "o", "u"), 0o755); err != nil {
 		t.Fatal(err)

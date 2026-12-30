@@ -543,7 +543,7 @@ function LiveSession({ pane, workspace, own, file, small, onFile, onOpen }: { pa
         : onPage ? <LivePage key={page!.path} pane={pane} page={page!} />
         : !own && talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
         : list ? <FileList files={made} />
-        : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={(talk?.sent ?? []).map((x) => x.text)} late={(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)} onSeen={() => {}}
+        : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={(talk?.sent ?? []).map((x) => x.text)} late={(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)} onSeen={() => {}} onNow={(t) => void Backend.SendNow(pane, t).catch(() => {})}
             onAnswer={(yes) => { Backend.AnswerSession(pane, yes).catch((e) => console.warn(errText(e))) }} />}
       </Files.Provider>
     </div>
@@ -571,9 +571,16 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
   const view = choice === 'page' && page ? 'page' : noChat ? 'term' : choice && choice !== 'page' ? choice : 'chat'
   const made = (talk?.files ?? []).filter((f) => f.listed)
   const [late, setLate] = useState<string[]>([]) // of those, the ones for when it is done
+  const [soon, setSoon] = useState<string[]>([]) // and of those, the ones that shall not wait after all
+  const now = async (t: string) => {
+    setError('')
+    setSoon((l) => [...l, t])
+    try { await Backend.SendNow(pane, t) } catch (err) { setError(errText(err)); setSoon((l) => l.filter((x) => x !== t)) }
+  }
   const send = async (t: string, later = false) => {
     setError('')
     setText('')
+    setSoon((l) => l.filter((x) => x !== t))
     setLate((l) => (later ? [...l, t] : l.filter((x) => x !== t)))
     if (!t.startsWith('/')) setSent((s) => [...s, t]) // the program's own commands aren't part of the chat
     try { await (view === 'term' ? Backend.TypeInTerminal(pane, t) : later ? Backend.SendLater(pane, t) : Backend.SendDirect(pane, t)) } catch (err) {
@@ -631,7 +638,7 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
       </div>}
           {view === 'term' ? <DirectTerm pane={pane} />
             : view === 'files' ? <FileList files={made} />
-            : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[...sent, ...(talk?.sent ?? []).map((x) => x.text).filter((t) => !sent.some((s) => squash(s) === squash(t)))]} late={[...late, ...(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)]} onSeen={setSent} onAnswer={answer} />}
+            : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[...sent, ...(talk?.sent ?? []).map((x) => x.text).filter((t) => !sent.some((s) => squash(s) === squash(t)))]} late={[...late, ...(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)].filter((t) => !soon.includes(t))} onNow={(t) => void now(t)} onSeen={setSent} onAnswer={answer} />}
           {error && <p class="form-error" role="alert">{error}</p>}
           <Composer info={info} to={pane} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />
         </div>}

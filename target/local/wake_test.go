@@ -275,7 +275,7 @@ func TestOnTheirWay(t *testing.T) {
 	now := time.Now()
 	c.now = func() time.Time { return now }
 	put := func() {
-		c.given["a"] = []given{{session.Sent{Text: "one"}, now}, {session.Sent{Text: "two", Later: true}, now}}
+		c.given["a"] = []given{{Sent: session.Sent{Text: "one"}, at: now}, {Sent: session.Sent{Text: "two", Later: true}, at: now}}
 	}
 	put()
 	if s := c.onTheirWay("a", "running", nil); len(s) != 2 || !s[1].Later {
@@ -291,5 +291,40 @@ func TestOnTheirWay(t *testing.T) {
 	}
 	if s := c.onTheirWay("a", "idle", said); len(s) != 0 {
 		t.Fatal(s)
+	}
+}
+
+// One for later is taken back and given again, unless Claude has come to it.
+func TestSooner(t *testing.T) {
+	var in wire
+	h := &host{in: &in, asks: func([]ask) {}}
+	h.more("one", nil, true)
+	h.more("two", nil, true)
+	last := func() (m struct {
+		UUID, Priority, Type string
+		ID                   string `json:"request_id"`
+		Request              struct {
+			UUID string `json:"message_uuid"`
+		}
+	}) {
+		all := strings.Split(strings.TrimSpace(in.String()), "\n")
+		if err := json.Unmarshal([]byte(all[len(all)-1]), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	two := last().UUID
+	if err := h.sooner("two"); err != nil || last().Request.UUID != two {
+		t.Fatal(err, last())
+	}
+	h.hear([]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"` + last().ID + `","response":{"cancelled":true}}}`))
+	if m := last(); m.Type != "user" || m.Priority != "" || m.UUID == two || len(h.unread) != 2 {
+		t.Fatal(m, h.unread)
+	}
+	_ = h.sooner("one")
+	req := last()
+	h.hear([]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"` + req.ID + `","response":{"cancelled":false}}}`))
+	if last().ID != req.ID || len(h.unread) != 2 {
+		t.Fatal("sent twice")
 	}
 }

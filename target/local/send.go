@@ -13,6 +13,7 @@ import (
 	"time"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/pictures"
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
@@ -121,7 +122,8 @@ func (c *client) SendLater(ctx context.Context, name, text string) error {
 // given is a text that a session has taken, until it is in the conversation.
 type given struct {
 	session.Sent
-	at time.Time
+	at   time.Time
+	file string // where a session that is open in Claude finds it
 }
 
 // onTheirWay are the texts given to a session that aren't in its conversation yet. Those of a session that has stopped
@@ -131,6 +133,9 @@ func (c *claude) onTheirWay(id, state string, msgs []session.Message) []session.
 	c.given[id] = slices.DeleteFunc(c.given[id], func(g given) bool {
 		over := state != string(v1.SessionRunning) && state != string(v1.SessionNeedsYou) && c.now().Sub(g.at) > arrives
 		if over || asked(msgs, sent{text: g.Text, at: g.at}) >= 0 {
+			if g.file != "" {
+				_ = os.Remove(g.file) // it must not arrive much later, when nobody expects it
+			}
 			return true
 		}
 		out = append(out, g.Sent)
@@ -144,9 +149,43 @@ func (c *client) send(ctx context.Context, name, text string, later bool) error 
 	if err == nil && id != "" {
 		c.c.mu.Lock()
 		defer c.c.mu.Unlock()
-		c.c.given[id] = append(c.c.given[id], given{session.Sent{Text: strings.TrimSpace(text), Later: later}, c.c.now()})
+		c.c.given[id] = append(c.c.given[id], given{Sent: session.Sent{Text: strings.TrimSpace(text), Later: later}, at: c.c.now(), file: c.c.sent[id].file})
 	}
 	return err
+}
+
+// SendNow implements target.Later. One that it has come to meanwhile is as good.
+func (c *client) SendNow(ctx context.Context, name, text string) error {
+	r, err := c.c.find(ctx, name)
+	if err != nil {
+		return err
+	}
+	text = strings.TrimSpace(text)
+	c.c.mu.Lock()
+	defer c.c.mu.Unlock()
+	all := c.c.given[r.id]
+	i := slices.IndexFunc(all, func(g given) bool { return g.Later && g.Text == text })
+	if i < 0 {
+		return nil
+	}
+	if at := all[i].file; at != "" {
+		soon := strings.TrimSuffix(at, ".txt") + ".now.txt"
+		if os.Rename(at, soon) != nil {
+			return fmt.Errorf("%s has it already, and reads it once it is done. To send it earlier next time, update the extension in Settings", r.Name)
+		}
+		if s, ok := c.c.sent[r.id]; ok && s.file == at {
+			s.file = soon
+			c.c.sent[r.id] = s
+		}
+		all[i].file = soon
+	} else if t := c.c.turns[r.id]; t.atWork() && t.run.sooner != nil {
+		words, _ := pictures.Attach(c.c.pictures(), text)
+		if err := t.run.sooner(words); err != nil {
+			return fmt.Errorf("not sent earlier: %w", err)
+		}
+	}
+	all[i].Later = false
+	return nil
 }
 
 // sendTo returns the session that has it now, "" when the text was the answer to its question.
