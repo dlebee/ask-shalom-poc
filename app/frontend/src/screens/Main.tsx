@@ -45,7 +45,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   // The session you open yourself is the one Shalom means from then on.
   const mean = (p: PaneRef | null) => { if (p?.session) void Backend.SetCurrent(p) }
   const setSelected = (p: PaneRef | null) => { setSpace(false); select(p); mean(p) }
-  const openBeside = (p: PaneRef) => { setBeside(p); mean(p) }
+  const [opened, setOpened] = useState(0) // how often you opened one there: each time you can type at once
+  const openBeside = (p: PaneRef) => { setBeside(p); mean(p); setOpened((n) => n + 1) }
   useEffect(() => localStorage.setItem('last.view', JSON.stringify({ space, selected, beside })), [space, selected, beside])
   // After a start the agents come one by one. What was open waits for its own, and goes if that never comes.
   const [early, setEarly] = useState(true)
@@ -138,7 +139,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
             {beside && !comes(beside) && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
               <aside class="beside" style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
-                <Direct setDone={setDone} hand={hand} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
+                <Direct setDone={setDone} hand={hand} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} typing={opened} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
                   onAgent={() => setSelected({ ...beside, session: '' })} onFull={() => setSelected(beside)} onClose={() => { setBeside(null); setRoomy(false) }} onRight={setRoomy} />
               </aside>
             </>}
@@ -587,7 +588,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
 }
 
 // With onClose it stands beside something else, and onFull gives it the whole window.
-function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { setDone: SetDone; hand: Hand; onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
+function Direct({ typing, setDone: finish, hand, info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { typing?: number; setDone: SetDone; hand: Hand; onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
   const [done, setDone] = useState('') // marked here, not in the list yet
   const it = agent?.sessions?.find((s) => s.name === pane.session), waits = it?.waiting
   const own = !!agent && isComputer(agent) // its chat and files: the rest is in the program on that computer
@@ -673,7 +674,7 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
             : view === 'files' ? <FileList files={made} />
             : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[...sent, ...(talk?.sent ?? []).map((x) => x.text).filter((t) => !sent.some((s) => squash(s) === squash(t)))]} late={[...late, ...(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)].filter((t) => !soon.includes(t))} onNow={(t) => void now(t)} onSeen={setSent} onAnswer={answer} />}
           {error && <p class="form-error" role="alert">{error}</p>}
-          <Composer info={info} to={pane} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />
+          <Composer info={info} to={pane} typing={typing} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />
         </div>}
         {right && wide && <Divider label="File width" of={share} step={-3} at={(x, row) => ((row.right - x) / row.width) * 100} />}
         {right && <div class="split-file" style={wide ? { flex: `0 0 ${share.size}%` } : undefined}>{right}</div>}

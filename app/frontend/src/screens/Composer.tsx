@@ -19,7 +19,8 @@ const quiet = 2300 // ms after a sentence without another word: you are done. It
 
 let owner: object | null = null // the message box the words go to: several can be on screen
 
-export function Composer({ info, to, placeholder, text, setText, onSend, listen, noCall, onLater }: {
+export function Composer({ info, to, placeholder, text, setText, onSend, listen, noCall, onLater, typing }: {
+  typing?: number // the cursor goes to the box when this changes, and at the start unless it is 0
   onLater?: (t: string) => void // it is at work: send now, or for when it is done
   listen?: boolean; noCall?: boolean // listen starts right away
   info: AppInfo; to: PaneRef | null; placeholder: string; text: string; setText: (t: string) => void; onSend: (t: string) => void
@@ -39,6 +40,8 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
   const dictating = voice.mode === 'dictate' && owner === me
   const dictate = () => { owner = me; return begin('dictate') }
   const shown = dictating ? join(text, live) : text
+
+  useEffect(() => { if (typing) box.current?.focus({ preventScroll: true }) }, [typing])
 
   const dropped = useDropped()
   useEffect(() => on<Transcript>(EV.Transcript, (t) => { if (!t.dropped) setLive(t.text) }), [])

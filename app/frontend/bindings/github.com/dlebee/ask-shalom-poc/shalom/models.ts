@@ -20,6 +20,11 @@ export interface Transcript {
     "doubt"?: boolean;
 
     /**
+     * Unclear: the words are a guess, because it was hardly speech. Not good enough to stop an answer being read.
+     */
+    "unclear"?: boolean;
+
+    /**
      * Dropped is what somebody else said, left out on purpose. It comes alone, after the final transcript
      * it was cut from, and is only for showing.
      */
