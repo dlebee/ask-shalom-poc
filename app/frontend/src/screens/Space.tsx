@@ -6,7 +6,9 @@ import { Backend, type AgentView, type AppInfo, type PaneRef, type SessionView }
 import { agentColor } from '../agentColor'
 import { type Doing, doing, doingAll } from '../doing'
 import { type Bot, FLY, Space, type Area } from '../space'
-import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
+import { HOME, byWorkspace, canStart, madeFrom, shownState } from '../workspaces'
+import type { StartAt } from './Agent'
+import { PlusIcon } from '../icons'
 import { useConversation } from './Chat'
 import { MiniPage } from './Files'
 import type { Hand, OpenMenu, SetDone } from './Archive'
@@ -55,12 +57,12 @@ const calm = (s: SessionView): Doing => {
 }
 
 // agents have only the sessions that the menu shows too.
-export default function SpaceView({ onNew, info, agents, byFolder, time, picked, onOpen, onPick, onMenu, onModel, setDone }: { onNew: () => void; onModel: Hand; info: AppInfo; setDone: SetDone;
+export default function SpaceView({ onNew, info, agents, byFolder, time, picked, onOpen, onPick, onMenu, onModel, setDone }: { onNew: (at?: StartAt) => void; onModel: Hand; info: AppInfo; setDone: SetDone;
   byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onPick: (p: PaneRef) => void; onMenu: OpenMenu
 }) {
   const host = useRef<HTMLDivElement>(null)
   const space = useRef<Space | null>(null)
-  const labels = useRef(new Map<string, HTMLElement>()), cards = useRef(new Map<string, HTMLElement>())
+  const labels = useRef(new Map<string, HTMLElement>()), cards = useRef(new Map<string, HTMLElement>()), pluses = useRef(new Map<string, HTMLElement>())
   useEffect(() => { // it is only found out while somebody looks
     const look = () => { if (!document.hidden) void Backend.Follow() }
     look()
@@ -82,7 +84,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
     }
     // In the order of names, so that nobody jumps around while you look.
     const folders = byWorkspace(a).filter((g) => g.sessions.length > 0).sort((x, y) => x.name.localeCompare(y.name))
-      .map((g) => ({ key: `${key}//${g.name}`, name: g.name === HOME ? '' : g.name, ones: g.sessions.map((s) => one(s)).sort((x, y) => x.s.name.localeCompare(y.s.name)) }))
+      .map((g) => ({ key: `${key}//${g.name}`, name: g.name === HOME ? '' : g.name, work: g.name, ones: g.sessions.map((s) => one(s)).sort((x, y) => x.s.name.localeCompare(y.s.name)) }))
     return { key, a, folders }
   }).filter((x) => x.folders.length > 0)
   const flat = (o: One): One[] => [o, ...o.forks.flatMap(flat)]
@@ -118,7 +120,15 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
   useEffect(() => {
     const el = host.current!
     try {
-      space.current = new Space(el, (spots) => {
+      space.current = new Space(el, (spots, doors) => {
+        for (const d of doors) {
+          const b = pluses.current.get(d.key)
+          if (!b) continue
+          const size = Math.max(20, Math.min(34, d.size * 0.85))
+          b.style.visibility = d.far === Infinity || d.wide < 70 ? 'hidden' : 'visible' // too small to hit the right one
+          b.style.transform = `translate(${(d.x - size / 2).toFixed(1)}px, ${(d.y - size / 2).toFixed(1)}px)`
+          b.style.width = b.style.height = `${size.toFixed(1)}px`
+        }
         const mid = ring.current && spots.find((p) => p.key === ringed.current)
         if (mid) {
           const off = followRobot(ring.current!, mid, el.clientWidth, el.clientHeight), what = `${ringed.current} ${ring.current!.dataset.saying}`
@@ -229,6 +239,10 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
         onContextMenu={(e) => { if (!(e.target instanceof HTMLCanvasElement)) return; e.preventDefault(); const s = under(e); if (s) onMenu(e, s.pane, s.s) }}>
         <div class="space-labels">
           <div class="bot-says" ref={bubble} aria-hidden="true"><span>{''}</span></div>
+          {areas.filter((x) => canStart(x.a)).flatMap((x) => x.folders.map((f) => { const what = `New session in ${f.work}${areas.length > 1 ? `, with ${x.a.name}` : ''}`; return (
+            <button key={`new ${f.key}`} class="folder-new" aria-label={what} title={what} ref={(el) => { if (el) pluses.current.set(f.key, el); else pluses.current.delete(f.key) }}
+              onClick={() => onNew({ agent: x.key, workspace: f.work })}><PlusIcon /></button>
+          ) }))}
           {all.map((x) => { const bar = barOf(x.s), page = x.s.page; return (bar || page) && (
             <div key={`card ${x.key}`} class="bot-card" data-page={page ? 'yes' : undefined} data-bar={bar ? 'yes' : undefined} ref={(el) => { if (el) cards.current.set(x.key, el); else cards.current.delete(x.key) }}>
               {page && <MiniPage pane={x.pane} page={page} scale={PAGE} />}
@@ -258,7 +272,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
       <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}{owners.length > 0 && <span class="space-who">{owners.map((o) => <OwnerMark key={o} of={o} words />)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot for what you can do, double-click to open it</span><div class="space-tools" role="group" aria-label="Move the view">
         {([['Closer', '+', { nearer: 0.7 }], ['Further away', '−', { nearer: 1.43 }], ['Turn left', '↺', { turn: 0.4 }], ['Turn right', '↻', { turn: -0.4 }]] as const).map(([what, sign, by]) => <button key={what} class="icon-btn" aria-label={what} title={what} onClick={() => space.current?.step(by)}>{sign}</button>)}
         <button class="icon-btn" aria-label={round ? 'Square sections' : 'Round sections'} title={round ? 'Square sections' : 'Round sections'} onClick={() => { space.current?.shapes(!round); setRound(!round) }}>{round ? '▢' : '◯'}</button>
-        <button class="btn btn-primary btn-sm" onClick={onNew}>New session</button>
+        <button class="btn btn-primary btn-sm" onClick={() => onNew()}>New session</button>
         <button class="btn btn-outline btn-sm" aria-pressed={strolls} title={strolls ? 'Everybody back to their place' : 'Let them walk about'} onClick={() => { space.current?.stroll(!strolls); setStrolls(!strolls) }}>{strolls ? 'Stop walking' : 'Let them walk'}</button>
         <button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button>
       </div></div>

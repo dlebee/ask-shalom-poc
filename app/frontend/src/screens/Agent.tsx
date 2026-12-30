@@ -142,16 +142,21 @@ const NEW = '\n' // no name: a workspace that is to be added
 
 // here: on this computer, where any folder will do.
 // StartSession is for the menu and the 3D view: first where, then the same form as an agent's own page.
-export function StartSession({ agents, onStarted, onNewAgent, onClose }: { agents: AgentView[]; onStarted: (p: PaneRef) => void; onNewAgent: () => void; onClose: () => void }) {
+export type StartAt = { agent?: string; workspace?: string } // the agent as target/namespace/name
+
+export function StartSession({ at: asked, agents, onStarted, onNewAgent, onClose }: { at: StartAt; agents: AgentView[]; onStarted: (p: PaneRef) => void; onNewAgent: () => void; onClose: () => void }) {
   const all = agents.filter(canStart), id = (a: AgentView) => `${a.target}/${a.namespace}/${a.name}`
-  const [at, setAt] = useState(() => localStorage.getItem('start.agent') ?? '')
+  const [at, setAt] = useState(() => asked.agent ?? localStorage.getItem('start.agent') ?? '')
   const a = all.find((x) => id(x) === at) ?? all[0]
+  const from = all.find((x) => id(x) === asked.agent)
+  const startIn = asked.workspace && a && (a === from || a.computer && from?.computer) ? asked.workspace : HOME // the programs of this computer share its folders
+  const path = a !== from && startIn !== HOME ? from?.workspaces?.find((w) => w.name === startIn)?.path : '' // the other program may not know it by its name
   return (
     <Scrim onClose={onClose}>
       <div class="dialog start-session" role="dialog" aria-modal="true" aria-label="New session" onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
         <h1>New session</h1>
         {all.length > 1 && <div class="pills" role="group" aria-label="With">{all.map((x) => <button type="button" key={id(x)} class="pill" aria-pressed={x === a} onClick={() => { setAt(id(x)); localStorage.setItem('start.agent', id(x)) }}><Avatar of={x} small /> {x.computer ? `${x.program === 'claude' ? 'Claude' : x.programLabel} on this Mac` : x.name}</button>)}</div>}
-        {a ? <NewSession key={id(a)} here={a.computer} agentRef={{ target: a.target, namespace: a.namespace, agent: a.name, session: '' }} workspaces={a.workspaces ?? []} startIn={HOME} onCancel={onClose} onStarted={(p) => { onClose(); onStarted(p) }} />
+        {a ? <NewSession key={id(a)} here={a.computer} agentRef={{ target: a.target, namespace: a.namespace, agent: a.name, session: '' }} workspaces={a.workspaces ?? []} startIn={startIn} path={path} onCancel={onClose} onStarted={(p) => { onClose(); onStarted(p) }} />
           : <><p>Nothing here can start a session yet. Add a target in Settings first.</p><button type="button" class="btn btn-outline" onClick={onClose}>Close</button></>}
         {!!onNewAgent && agents.some((x) => !x.computer) && <button type="button" class="link-btn" onClick={() => { onClose(); onNewAgent() }}>Create a new agent instead…</button>}
       </div>
@@ -159,8 +164,8 @@ export function StartSession({ agents, onStarted, onNewAgent, onClose }: { agent
   )
 }
 
-function NewSession({ here, agentRef, workspaces, startIn, onCancel, onStarted }: {
-  here?: boolean; agentRef: PaneRef; workspaces: Workspace[]; startIn: string; onCancel: () => void; onStarted: (p: PaneRef) => void
+function NewSession({ here, agentRef, workspaces, startIn, path, onCancel, onStarted }: {
+  here?: boolean; agentRef: PaneRef; workspaces: Workspace[]; startIn: string; path?: string; onCancel: () => void; onStarted: (p: PaneRef) => void
 }) {
   const [work, setWork] = useState(startIn)
   const [repo, setRepo] = useState('')
@@ -183,7 +188,7 @@ function NewSession({ here, agentRef, workspaces, startIn, onCancel, onStarted }
     setBusy(true)
     setError('')
     try {
-      let to = work
+      let to = path && work === startIn ? path : work
       if (work === NEW && here) to = folder.trim()
       else if (work === NEW) {
         const w = await Backend.AddWorkspace(agentRef, { name: folder.trim(), repo: repo.trim() })
@@ -199,11 +204,11 @@ function NewSession({ here, agentRef, workspaces, startIn, onCancel, onStarted }
     <form class="new-session" onSubmit={start}>
       <div class="field">
         <label for="ns-name">Session name</label>
-        <input id="ns-name" ref={first} class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} placeholder={here ? 'From its task' : 'docs'} autoComplete="off" />
+        <input id="ns-name" ref={here ? undefined : first} class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} placeholder={here ? 'From its task' : 'docs'} autoComplete="off" />
       </div>
       <div class="field grow">
         <label for="ns-prompt">{here ? 'First task' : 'First task (optional)'}</label>
-        <input id="ns-prompt" class="input" value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} placeholder="Run the tests and fix what fails" autoComplete="off" />
+        <input id="ns-prompt" ref={here ? first : undefined} class="input" value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} placeholder="Run the tests and fix what fails" autoComplete="off" />
       </div>
       <div class="field">
         <label for="ns-work">{here ? 'Folder' : 'Workspace'}</label>

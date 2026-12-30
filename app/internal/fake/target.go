@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -586,6 +587,9 @@ func (s *sessions) Start(_ context.Context, req session.StartRequest) (session.S
 		return session.Session{}, fmt.Errorf("session %s already exists", name)
 	}
 	in, err := s.a.work.Find(req.Workspace)
+	if err != nil && s.Starts() { // any folder of the computer
+		in, err = path.Base(req.Workspace), nil
+	}
 	if err != nil {
 		return session.Session{}, err
 	}

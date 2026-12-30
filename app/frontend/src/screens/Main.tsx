@@ -8,7 +8,7 @@ import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, Pane
 import { Brand, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon, PlusIcon } from '../icons'
 import { agentColor } from '../agentColor'
 import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
-import { AgentScreen, StartSession } from './Agent'
+import { AgentScreen, StartSession, type StartAt } from './Agent'
 import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, clock, useArchive } from './Archive'
 import { SessionChat, squash, useConversation } from './Chat'
 import { CurrentSession } from './Current'
@@ -112,7 +112,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   const [view, setView] = useState(() => localStorage.getItem('menu.view') === 'recent' ? 'recent' : 'agents')
   const show = (v: string) => { setView(v); localStorage.setItem('menu.view', v) }
   const [startIn, setStartIn] = useState<{ workspace: string } | null>(null) // asked for in the menu, for the overview's form
-  const [starting, setStarting] = useState(false)
+  const [starting, setStarting] = useState<StartAt | null>(null)
   const width = useSize('menu', 184) // px
   const rail = width.size < 120 // too small for words: a picture for each session
   const side = { ...width, size: rail ? RAIL : width.size, set: (n: number) => width.set(n < 120 ? RAIL : n) }
@@ -133,11 +133,11 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
-        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent} onNewSession={() => setStarting(true)}
+        <Sidebar rail={rail} onWiden={side.reset} view={view} show={show} lately={lately} busyOnly={busyOnly} time={time} stays={stays} agents={agents} away={away} selected={space ? beside ?? undefined : selected} inSpace={space} onSpace={() => setSpace(!space)} onMenu={openMenu} onBack={bringBack} onNewAgent={onNewAgent} onNewSession={() => setStarting({})}
           onSelect={(p) => { setStartIn(null); if (space && p?.session) openBeside(p); else setSelected(p) }} onStartIn={(p, w) => { setStartIn({ workspace: w }); setSelected(p) }} />
         <Divider label="Menu width" of={side} step={rail ? 100 : 16} at={(x, row) => x - row.left} />
         {space ? (
-          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView onNew={() => setStarting(true)} info={info} byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} time={time} picked={beside} onOpen={openBeside} onPick={mean} onMenu={openMenu} onModel={openModel} setDone={setDone} />
+          <Suspense fallback={<section class="middle"><p class="note">Opening…</p></section>}><SpaceView onNew={(at) => setStarting(at ?? {})} info={info} byFolder={view === 'recent'} agents={agents.map((a) => ({ ...a, sessions: a.sessions.filter((s) => stays(a, s)) }))} time={time} picked={beside} onOpen={openBeside} onPick={mean} onMenu={openMenu} onModel={openModel} setDone={setDone} />
             {beside && !comes(beside) && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
               <aside class="beside" style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
@@ -163,7 +163,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
         )}
       </div>
       {ui}
-      {starting && <StartSession agents={agents} onNewAgent={onNewAgent} onClose={() => setStarting(false)} onStarted={(p) => { if (space) openBeside(p); else setSelected(p) }} />}
+      {starting && <StartSession at={starting} agents={agents} onNewAgent={onNewAgent} onClose={() => setStarting(null)} onStarted={(p) => { if (space) openBeside(p); else setSelected(p) }} />}
     </>
   )
 }

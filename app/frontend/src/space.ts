@@ -15,6 +15,8 @@ export type Area = { key: string; name: string; color: string; flat?: boolean; f
 // An area that is flat is one folder by itself.
 // Where a robot is in the window, in pixels: its label belongs at x, y; body is what shouldn't be covered.
 export type Spot = { key: string; x: number; y: number; far: number; room: number; body: Box; say?: string } // say: what it tells another robot
+// The place on a folder's floor for its add button, next to the name: size is how high the name is, wide the floor, in pixels.
+export type Door = { key: string; x: number; y: number; size: number; wide: number; far: number }
 export type Box = { l: number; t: number; r: number; b: number }
 
 const GOLD = 0xe0a93b, SKY = 0x5b9bd0, OLIVE = 0x7f9648, EMBER = 0xb5483a, PAPER = 0xfaf7f0, INK = 0x1b2a41
@@ -320,10 +322,10 @@ export class Space {
   private checked = 0
   private moved = false // by the user: then the view isn't changed any more
   private readonly host: HTMLElement
-  private readonly place: (spots: Spot[]) => void
+  private readonly place: (spots: Spot[], doors: Door[]) => void
 
   // place is told where the robots are, whenever that changes.
-  constructor(host: HTMLElement, place: (spots: Spot[]) => void) {
+  constructor(host: HTMLElement, place: (spots: Spot[], doors: Door[]) => void) {
     this.host = host
     this.place = place
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' })
@@ -518,22 +520,32 @@ export class Space {
   private shape() { return Math.min(1.3, Math.max(0.6, this.camera.aspect * 1.4)) }
   private laid = 0 // for this shape
 
-  private disc(text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material, deeper = 1): Disc {
+  private doors = new Map<string, { o: THREE.Object3D; tall: number; wide: number }>()
+  private door(key: string, on: THREE.Object3D, x: number, y: number, z: number, tall: number, wide: number) {
+    const o = new THREE.Object3D()
+    o.position.set(x, y, z)
+    on.add(o)
+    this.doors.set(key, { o, tall, wide })
+  }
+
+  private disc(key: string, text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material, deeper = 1): Disc {
     const c = cluster(on.map((x) => x.r), gap, 1, deeper), o = new THREE.Group()
     const tall = Math.min(most, Math.max(0.36, c.r * 0.22)), name = text ? tall + 0.1 : 0 // small on a small one
     const r = Math.max(c.r, 1.2) + edge + name / 2
     o.add(mesh(new THREE.CylinderGeometry(r, r, high, 72), m, 0, high / 2))
     on.forEach((x, i) => { x.o.position.set(c.at[i].x, high, c.at[i].z - name / 2); o.add(x.o) })
     const at = r - tall / 2 - 0.12, w = writing(text, tall, at * 2, ink)
+    const turn = w ? ((w.geometry as THREE.PlaneGeometry).parameters.width / 2 + tall * 0.6) / at : 0 // along the rim, after the name
     if (w) { bend(w, at); w.position.y = high + 0.012; o.add(w) }
+    if (key) this.door(key, o, Math.sin(turn) * at, high, Math.cos(turn) * at, tall, r * 2)
     o.userData.floor = { r, high }
     return { o, r }
   }
 
   private roundArea(a: Area): Disc {
     const base = new THREE.Color(a.color)
-    const folders = a.folders.map((f) => this.disc(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
-    return a.flat ? folders[0] : this.disc(a.name, 0.8, '#FFFFFF', folders, 0.15, 0.2, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)))
+    const folders = a.folders.map((f) => this.disc(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
+    return a.flat ? folders[0] : this.disc('', a.name, 0.8, '#FFFFFF', folders, 0.15, 0.2, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)))
   }
 
   // A robot, and next to it on the same floor those that were forked from it, each with a line to the one it is from:
@@ -587,7 +599,7 @@ export class Space {
   }
 
   // A plate with things on it, and its name at the front.
-  private plate(text: string, most: number, ink: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
+  private plate(key: string, text: string, most: number, ink: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
     const p = pack(on.map((x) => x.size), gap, ratio), o = new THREE.Group()
     const tall = Math.min(most, Math.max(0.38, p.w * 0.12)) // small on a small one
     const size = { w: Math.max(p.w, 2.4) + edge * 2, d: Math.max(p.d, 1) + edge * 2 + (text ? tall + 0.25 : 0) } // the name's room
@@ -596,6 +608,8 @@ export class Space {
     const name = writing(text, tall, size.w - 0.4, ink)
     name?.position.set(0, high + 0.012, size.d / 2 - tall / 2 - 0.16)
     if (name) o.add(name)
+    const end = name ? (name.geometry as THREE.PlaneGeometry).parameters.width / 2 + tall * 0.6 : 0
+    if (key) this.door(key, o, Math.min(end, size.w / 2 - 0.3), high, size.d / 2 - tall / 2 - 0.16, tall, size.w)
     o.userData.floor = { ...size, high }
     return { o, size }
   }
@@ -603,9 +617,9 @@ export class Space {
   private area(a: Area) {
     const base = new THREE.Color(a.color)
     const ratio = Math.min(2, this.shape())
-    const folders = a.folders.map((f) => this.plate(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, a.flat ? 0.35 : 0.25, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
+    const folders = a.folders.map((f) => this.plate(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, a.flat ? 0.35 : 0.25, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
     if (a.flat) return folders[0]
-    return this.plate(a.name, 0.8, '#FFFFFF', folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
+    return this.plate('', a.name, 0.8, '#FFFFFF', folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
   }
 
   // at is the session under a point of the window.
@@ -825,7 +839,13 @@ export class Space {
       const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, half = (tall / far) * 0.68 * size, mid = ((top.x + 1) / 2) * w
       spots.push({ key, x, y, far: v.z > 1 ? Infinity : far, room: (tall / far) * b.room, body: { l: Math.min(x, mid) - half, r: Math.max(x, mid) + half, t: ((1 - top.y) / 2) * h, b: y - 3 }, say: this.crowd.all.get(key)?.say || undefined })
     }
-    this.place(spots)
+    const doors = [...this.doors].map(([key, d]): Door => {
+      d.o.getWorldPosition(v)
+      const far = v.distanceTo(this.camera.position)
+      v.project(this.camera)
+      return { key, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, size: (tall / far) * d.tall, wide: (tall / far) * d.wide, far: v.z > 1 ? Infinity : far }
+    })
+    this.place(spots, doors)
   }
 
   private clear() {
@@ -838,6 +858,7 @@ export class Space {
     this.world = new THREE.Group()
     this.scene.add(this.world)
     this.bots.clear()
+    this.doors.clear()
     this.dropArcs()
   }
 }
