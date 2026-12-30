@@ -24,6 +24,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
 	"github.com/dlebee/ask-shalom-poc/target/local"
+	"github.com/dlebee/ask-shalom-poc/target/local/claude"
 )
 
 // Events the UI listens to.
@@ -361,16 +362,16 @@ func (b *Backend) AddComputer() (Settings, error) {
 }
 
 // Link is the state of Ask Shalom Link in the owner's Claude: missing, old or installed.
-func (b *Backend) Link() string { return local.LinkState(b.w.ClaudeDir) }
+func (b *Backend) Link() string { return claude.LinkState(b.w.ClaudeDir) }
 
 // InstallLink installs it or brings it up to date, RemoveLink takes it away; both say the state it is in then.
 func (b *Backend) InstallLink() (string, error) {
-	err := local.InstallLink(b.w.ClaudeDir)
+	err := claude.InstallLink(b.w.ClaudeDir)
 	return b.Link(), err
 }
 
 func (b *Backend) RemoveLink() (string, error) {
-	err := local.RemoveLink(b.w.ClaudeDir)
+	err := claude.RemoveLink(b.w.ClaudeDir)
 	return b.Link(), err
 }
 
