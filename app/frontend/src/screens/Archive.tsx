@@ -6,7 +6,7 @@ import type { AgentView, PaneRef, SessionView } from '../api'
 import { forksOf, isComputer } from '../workspaces'
 import { DotsIcon } from '../icons'
 import { OwnerMark } from './Owner'
-import { SessionModelDialog } from './Models'
+import { SessionModelPicker } from './Models'
 import { errText, Scrim } from './common'
 import { takeGiven } from './Pictures'
 
@@ -148,7 +148,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
           </>}
         </div>
       )}
-      {model && <SessionModelDialog pane={model.p} model={model.s.model} context={model.s.context} s={model.p.target === 'this-mac' ? model.s : undefined} hand={hand} onClose={() => setModel(null)} />}
+      {model && <SessionModelPicker pane={model.p} model={model.s.model} context={model.s.context} s={model.p.target === 'this-mac' ? model.s : undefined} hand={hand} onClose={() => setModel(null)} />}
       {naming && (
         <Scrim onClose={() => setNaming(null)}>
           <form class="dialog archive-ask" aria-label={`Rename ${naming.s.name}`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} onSubmit={(e) => { e.preventDefault(); void rename() }}>

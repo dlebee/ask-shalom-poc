@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { createPortal } from 'preact/compat'
 import type { ComponentChildren } from 'preact'
 import { Backend } from '../api'
 import type { Model, ModelPick, PaneRef, SessionView, Settings, VoiceSettings } from '../api'
 import type { Hand } from './Archive'
-import { ModelUse, errText, modelName, modelWords, useText, Scrim } from './common'
+import { ModelUse, errText, modelName, modelWords, useText } from './common'
 import type { Use } from './common'
 
 const own = 'standard'
@@ -44,54 +45,104 @@ export function ModelFields({ id, models, pick, onPick, none }: { id: string; mo
   )
 }
 
-function ModelDialog({ title, note, context, load, now, save, onClose, children }: {
-  children?: ComponentChildren
+// Where something was pressed last: a popover without a button of its own opens there.
+let pressed = { left: innerWidth / 2, right: innerWidth / 2, top: innerHeight / 3, bottom: innerHeight / 3 }
+addEventListener('pointerdown', (e) => { pressed = { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY } }, true)
+
+type By = { current: HTMLElement | null }
+
+// Popover stands next to what opened it, all of it in the window. A press beside it, or Escape, closes it.
+function Popover({ label, by, onClose, children }: { label: string; by?: By; onClose: () => void; children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  const from = useRef(pressed)
+  const close = useRef(onClose)
+  close.current = onClose
+  useLayoutEffect(() => {
+    const place = () => {
+      const r = by?.current?.getBoundingClientRect() ?? from.current, w = box.current!.offsetWidth, h = box.current!.offsetHeight
+      const below = r.bottom + 6 + h <= innerHeight - 8 || r.top < innerHeight - r.bottom
+      setAt({ left: Math.max(8, Math.min(r.left, innerWidth - w - 8)), top: Math.max(8, Math.min(below ? r.bottom + 6 : r.top - 6 - h, innerHeight - h - 8)) })
+    }
+    place()
+    const o = new ResizeObserver(place)
+    o.observe(box.current!)
+    const out = (e: PointerEvent) => { const t = e.target as Node; if (!box.current?.contains(t) && !by?.current?.contains(t)) close.current() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close.current(); by?.current?.focus() } }
+    addEventListener('pointerdown', out, true)
+    addEventListener('keydown', esc, true)
+    addEventListener('resize', place)
+    return () => { o.disconnect(); removeEventListener('pointerdown', out, true); removeEventListener('keydown', esc, true); removeEventListener('resize', place) }
+  }, [])
+  return createPortal(<div ref={box} class="popover" role="dialog" aria-label={label} style={at ?? { visibility: 'hidden' }}>{children}</div>, document.body)
+}
+
+function Choice({ name, all, now, onPick }: { name: string; all: { id: string; label: string; more?: string }[]; now: string; onPick: (id: string) => void }) {
+  return (
+    <div class="pop-choice" role="group" aria-label={name}>
+      <span>{name}</span>
+      <div>{all.map((x) => <button type="button" key={x.id} aria-pressed={x.id === now} title={x.more} onClick={() => onPick(x.id)}>{x.label}</button>)}</div>
+    </div>
+  )
+}
+
+// ModelPopover is the models as a list, with the effort and the context of the one picked under it. Each press counts at once.
+function ModelPopover({ title, by, note, context, load, now, save, onClose, children }: {
+  children?: ComponentChildren; by?: By
   title: string; note: string; context?: Use | null; load: () => Promise<Model[] | null>; now: (ms: Model[]) => ModelPick; save: (p: ModelPick) => Promise<void>; onClose: () => void
 }) {
   const [models, setModels] = useState<Model[] | null>(null)
   const [pick, setPick] = useState<ModelPick>({ model: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  const saved = useRef<ModelPick>({ model: '' }), last = useRef(0), line = useRef(Promise.resolve())
   useEffect(() => {
-    load().then((ms) => { setModels(ms ?? []); setPick(now(ms ?? [])) }).catch((e) => { setModels([]); setError(errText(e)) })
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    addEventListener('keydown', esc)
-    return () => removeEventListener('keydown', esc)
+    load().then((ms) => { const p = now(ms ?? []); saved.current = p; setModels(ms ?? []); setPick(p) }).catch((e) => { setModels([]); setError(errText(e)) })
   }, [])
-  const submit = async (e: Event) => {
-    e.preventDefault()
-    setBusy(true)
+  useEffect(() => { if (models) (list.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? list.current?.querySelector<HTMLElement>('button'))?.focus() }, [!models])
+  const change = (p: ModelPick) => {
+    const n = ++last.current
+    setPick(p)
     setError('')
-    try { await save(pick); onClose() } catch (err) { setError(errText(err)); setBusy(false) }
+    setBusy(true)
+    line.current = line.current.then(async () => { // one after the other; of quick presses only the last
+      if (n !== last.current) return
+      try { await save(p); saved.current = p } catch (e) { if (n === last.current) { setPick(saved.current); setError(errText(e)) } }
+      if (n === last.current) setBusy(false)
+    })
+  }
+  const m = models?.find((x) => x.id === pick.model), windows = m?.windows ?? [], efforts = m?.efforts ?? []
+  const choose = (x: Model) => { if (x.id !== pick.model) change({ model: x.id, effort: x.efforts?.includes(pick.effort ?? '') ? pick.effort : undefined }) }
+  const move = (e: KeyboardEvent) => {
+    const by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (!by) return
+    e.preventDefault()
+    const all = [...list.current!.querySelectorAll('button')], i = all.indexOf(document.activeElement as HTMLButtonElement)
+    all[(i + by + all.length) % all.length]?.focus()
   }
   return (
-    <Scrim onClose={onClose}>
-      <div class="dialog" role="dialog" aria-modal="true" aria-label={title}>
-        <form class="stack-2" style={{ gap: '14px' }} onSubmit={submit}>
-          <h1>{title}</h1>
-          <p class="note">{note}</p>
-          {useText(context) && <p class="note">Context: {useText(context)}.</p>}
-          {!models ? <p class="note">Reading the models…</p>
-            : models.length > 0 ? <ModelFields id="md" models={models} pick={pick} onPick={setPick} />
-            : !error && <p class="note">It lists no models. Is it signed in?</p>}
-          {children}
-          {error && <p class="form-error" role="alert">{error}</p>}
-          <div class="actions">
-            <button type="button" class="btn btn-outline" onClick={onClose}>Cancel</button>
-            <button type="submit" class="btn btn-primary" disabled={busy || !pick.model}>{busy ? 'Switching…' : children ? 'Save' : 'Use this model'}</button>
-          </div>
-        </form>
-      </div>
-    </Scrim>
+    <Popover label={title} by={by} onClose={onClose}>
+      {!models ? <p class="note">Reading the models…</p>
+        : models.length > 0 ? <div class="pop-list" ref={list} role="radiogroup" aria-label="Model" onKeyDown={move}>
+          {models.map((x) => <button type="button" role="radio" key={x.id} aria-checked={x.id === pick.model} onClick={() => choose(x)}><span>{x.name}</span>{x.default && <small>default</small>}<i aria-hidden="true">✓</i></button>)}
+        </div>
+        : !error && <p class="note">It lists no models. Is it signed in?</p>}
+      {efforts.length > 0 && <Choice name="Effort" now={pick.effort ?? ''} all={[{ id: '', label: own }, ...efforts.map((x) => ({ id: x, label: x }))]} onPick={(effort) => change({ ...pick, effort })} />}
+      {windows.length > 1 && <Choice name="Context" now={pick.window || windows[0].size} onPick={(window) => change({ ...pick, window })}
+        all={[...windows].sort((a, b) => tokens(a.size) - tokens(b.size)).map((w) => ({ id: w.size, label: w.size, more: [w === windows[0] && own, w.costly && 'Uses more of your plan'].filter(Boolean).join('. ') || undefined }))} />}
+      {children}
+      {error ? <p class="form-error" role="alert">{error}</p> : <p class="note small" aria-live="polite">{busy ? 'Switching…' : note}{!busy && useText(context) ? ` Context: ${useText(context)}.` : ''}</p>}
+    </Popover>
   )
 }
 
 const tokens = (size: string) => parseFloat(size) * (/m$/i.test(size) ? 1e6 : 1e3)
 
-function ModelButton({ model, context, what, gpt, onClick }: { model?: string; context?: Use | null; what: string; gpt?: boolean; onClick: () => void }) {
+function ModelButton({ of, open, model, context, what, gpt, onClick }: { of: By; open: boolean; model?: string; context?: Use | null; what: string; gpt?: boolean; onClick: () => void }) {
   const about = [gpt && `GPT Live hears you and speaks. ${modelName(model).name || 'Shalom\'s model'} picks the agent for what it hands over.`, model, useText(context), `Press to change ${what}`].filter(Boolean).join('\n')
   return (
-    <button type="button" class="model-btn" title={about} aria-label={about.replaceAll('\n', '. ')} onClick={onClick}>
+    <button ref={of as never} type="button" class="model-btn" aria-haspopup="dialog" aria-expanded={open} title={about} aria-label={about.replaceAll('\n', '. ')} onClick={onClick}>
       {gpt && <span class="use-name">GPT Live →</span>}
       <ModelUse model={model || 'Model'} context={context} />
       <svg class="model-more" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
@@ -102,8 +153,8 @@ function ModelButton({ model, context, what, gpt, onClick }: { model?: string; c
 // On this computer Claude Desktop runs the sessions that are open there, with its own choice.
 const elsewhere = (s?: SessionView) => !!s && ['desktop', 'terminal', 'codex'].includes(s.owner ?? '')
 
-// SessionModelDialog changes the model and effort of one session. s is there for one of this computer.
-export function SessionModelDialog({ pane, model, context, s, hand, onClose }: { pane: PaneRef; model?: string; context?: Use | null; s?: SessionView; hand?: Hand; onClose: () => void }) {
+// SessionModelPicker changes the model and effort of one session. s is there for one of this computer. by is its button.
+export function SessionModelPicker({ by, pane, model, context, s, hand, onClose }: { by?: By; pane: PaneRef; model?: string; context?: Use | null; s?: SessionView; hand?: Hand; onClose: () => void }) {
   const [, name = '', effort] = /^(.*?)(?: \((.+)\))?$/.exec(model ?? '') ?? []
   // From what the program shows, such as "Grok 4.7 (high)" with a 256k context.
   const now = (ms: Model[]): ModelPick => {
@@ -119,28 +170,24 @@ export function SessionModelDialog({ pane, model, context, s, hand, onClose }: {
     return [{ id: name, name: `${modelName(name).name} · now`, efforts: kind ? kind.efforts : ms[0]?.efforts }, ...ms.map((x) => ({ ...x, default: false }))] as Model[]
   }
   if (elsewhere(s)) return (
-    <Scrim onClose={onClose}>
-      <div class="dialog archive-ask" role="dialog" aria-modal="true" aria-label={`Model for ${pane.session}`}>
-        <b>{modelWords(model) || 'Its model'}</b>
-        <span class="small">{s!.owner === 'codex' ? 'This session is open in ChatGPT. Change its model there.' : s!.owner === 'terminal' ? 'This session is open in a terminal. Change its model there, with /model.' : `This session is open in Claude Desktop, which runs it. Change its model there${s!.handover ? ', or take it over and change it here' : ''}.`}</span>
-        <span class="ask-actions">
-          {s!.handover === 'can' && hand && <button class="btn btn-hi" disabled={s!.state === 'running' || s!.state === 'needs-you'} onClick={() => { hand(pane, s!); onClose() }}>Take over</button>}
-          <button class="btn btn-outline" onClick={onClose}>Close</button>
-        </span>
-      </div>
-    </Scrim>
+    <Popover label={`Model for ${pane.session}`} by={by} onClose={onClose}>
+      <b class="pop-title">{modelWords(model) || 'Its model'}</b>
+      <p class="note small">{s!.owner === 'codex' ? 'This session is open in ChatGPT. Change its model there.' : s!.owner === 'terminal' ? 'This session is open in a terminal. Change its model there, with /model.' : `This session is open in Claude Desktop, which runs it. Change its model there${s!.handover ? ', or take it over and change it here' : ''}.`}</p>
+      {s!.handover === 'can' && hand && <button class="btn btn-hi btn-sm" disabled={s!.state === 'running' || s!.state === 'needs-you'} onClick={() => { hand(pane, s!); onClose() }}>Take over</button>}
+    </Popover>
   )
-  return <ModelDialog title={`Model for ${pane.session}`} context={context} load={load} now={now} save={(p) => Backend.SetSessionModel(pane, p)} onClose={onClose}
-    note={!s ? 'Only this session changes. It keeps its conversation.' : `Only this session changes, ${s.state === 'running' ? 'the model at its next step, the effort from your next message' : 'from your next message'}. It keeps its conversation.${(context?.used ?? 0) > 180_000 ? ' That is long: a model with less room sums it up first.' : ''}`} />
+  return <ModelPopover by={by} title={`Model for ${pane.session}`} context={context} load={load} now={now} save={(p) => Backend.SetSessionModel(pane, p)} onClose={onClose}
+    note={!s ? 'Only this session changes. It keeps its conversation.' : `${s.state === 'running' ? 'The model counts from its next step, the effort from your next message' : 'Counts from your next message'}. It keeps its conversation.${(context?.used ?? 0) > 180_000 ? ' That is long: a model with less room sums it up first.' : ''}`} />
 }
 
 // The model a session uses now; press it to change it, for that session only.
 export function SessionModel({ pane, model, context, s, hand }: { pane: PaneRef; model?: string; context?: Use | null; s?: SessionView; hand?: Hand }) {
   const [open, setOpen] = useState(false)
+  const of = useRef<HTMLElement>(null)
   return (
     <>
-      <ModelButton model={model} context={context} what="this session's model" onClick={() => setOpen(true)} />
-      {open && <SessionModelDialog pane={pane} model={model} context={context} s={s} hand={hand} onClose={() => setOpen(false)} />}
+      <ModelButton of={of} open={open} model={model} context={context} what="this session's model" onClick={() => setOpen(!open)} />
+      {open && <SessionModelPicker by={of} pane={pane} model={model} context={context} s={s} hand={hand} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -174,7 +221,9 @@ export function SessionAsks({ pane, s }: { pane: PaneRef; s: SessionView }) {
 export function ShalomModel({ context, gpt, voice, onChanged }: { context?: Use | null; gpt?: boolean; voice: VoiceSettings; onChanged: (s: Settings) => void }) {
   const [engine, setEngine] = useState('')
   const [noGPT, setNoGPT] = useState('')
+  const of = useRef<HTMLElement>(null)
   const show = () => {
+    if (open) return setOpen(false)
     setEngine(voice.engine === 'gpt-live' ? voice.engine : 'local-parts')
     Backend.LiveProblem().then(setNoGPT)
     setOpen(true)
@@ -186,22 +235,23 @@ export function ShalomModel({ context, gpt, voice, onChanged }: { context?: Use 
   const now = (ms: Model[]) => ms.some((m) => m.id === pick.model) ? pick : { model: ms.find((m) => m.id === name)?.id ?? '' }
   return (
     <>
-      <ModelButton model={name} context={context} gpt={gpt} what="Shalom's model, or who you talk to on a call" onClick={show} />
-      {open && <ModelDialog title="Shalom's model and call" context={context} note={(gpt ? 'On this call GPT Live hears you and speaks. The model you pick here decides which agent gets what you said. ' : '') + "Shalom only passes your words to the right agent, so a small, quick model does well. The one on this Mac is private but gets mixed up more often, and more context takes more memory. Claude follows a conversation better; what you say to Shalom, and what it reads from your agents to answer, then goes to Anthropic, or to Cursor for the models of your Cursor account. Your conversation stays."}
+      <ModelButton of={of} open={open} model={name} context={context} gpt={gpt} what="Shalom's model, or who you talk to on a call" onClick={show} />
+      {open && <ModelPopover by={of} title="Shalom's model and call" context={context} note={(gpt ? 'On this call GPT Live hears you and speaks; this model picks the agent. ' : 'It only passes your words on, so a small, quick model does well. ') + "Models on this Mac are private. With the others, what you say to Shalom and what it reads from your agents goes to Anthropic, or to Cursor for the models of your Cursor account."}
         load={() => Backend.ShalomModels()} now={now} onClose={() => setOpen(false)}
         save={async (p) => {
-          if (p.model !== name || p.window !== pick.window || p.effort !== pick.effort) { const i = await Backend.SetShalomModel(p); setName(i.modelName); setPick(i.settings.shalom) }
-          if (engine !== voice.engine) onChanged(await Backend.SetVoice({ ...voice, engine }))
+          const i = await Backend.SetShalomModel(p)
+          setName(i.modelName)
+          setPick(i.settings.shalom)
         }}>
         <div class="field">
           <label for="md-engine">On a call you talk to</label>
-          <select id="md-engine" class="select" value={engine} onChange={(e) => setEngine(e.currentTarget.value)}>
+          <select id="md-engine" class="select" value={engine} onChange={(e) => { const to = e.currentTarget.value; setEngine(to); setNoGPT(''); Backend.SetVoice({ ...voice, engine: to }).then(onChanged).catch((x) => { setEngine(voice.engine); setNoGPT(errText(x)) }) }}>
             <option value="local-parts">This Mac: private, free, a little slower</option>
             <option value="gpt-live" disabled={!!noGPT && engine !== 'gpt-live'}>GPT Live: quicker, uses your ChatGPT plan</option>
           </select>
           {noGPT ? <p class="note small">GPT Live: {noGPT}</p> : <p class="note small">Counts from the next call.</p>}
         </div>
-      </ModelDialog>}
+      </ModelPopover>}
     </>
   )
 }
