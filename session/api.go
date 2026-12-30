@@ -44,6 +44,12 @@ const (
 	SessionsFile = ".config/ask-shalom/sessions.json"
 )
 
+// What Session.Handover says: Ask Shalom can ask for the session, or has it.
+const (
+	CanHandOver = "can"
+	HandedOver  = "here"
+)
+
 type Session struct {
 	Name string `json:"name"`
 	// Workspace is the Name of the workspace it works in; "" is DefaultWorkspace.
@@ -63,6 +69,8 @@ type Session struct {
 	Ask string `json:"ask,omitempty"`
 	// AskThere: it can only be answered in the program itself, not through Ask Shalom.
 	AskThere bool `json:"askThere,omitempty"`
+	// Handover, for one that is open in a program of the owner's: CanHandOver or HandedOver.
+	Handover string `json:"handover,omitempty"`
 	// Worktree: it works in a git worktree of its workspace, on the owner's computer.
 	Worktree bool `json:"worktree,omitempty"`
 	// Waiting is what it needs from the user since it stopped, in few words. Unlike with State needs-you nothing

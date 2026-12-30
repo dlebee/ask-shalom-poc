@@ -1,5 +1,5 @@
 {
   "name": "ask-shalom-link",
-  "version": "0.2.0",
-  "description": "Lets the Ask Shalom app on this computer send messages to your open Claude sessions, and archive sessions in Claude Desktop"
+  "version": "0.3.0",
+  "description": "Lets the Ask Shalom app on this computer send messages to your open Claude sessions, take over a session when you say yes in Claude, and archive sessions in Claude Desktop"
 }

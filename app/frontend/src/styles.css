@@ -473,7 +473,7 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .context-menu button { border: 0; border-radius: 6px; background: transparent; color: var(--fg); font-size: 13px; text-align: left; padding: 6px 10px; }
 .context-menu button:hover:not(:disabled), .context-menu button:focus-visible { background: var(--active); }
 .context-menu button:disabled { color: var(--muted); opacity: .7; }
-.toast { position: fixed; z-index: 55; left: 50%; bottom: 74px; transform: translateX(-50%); max-width: min(620px, 90vw); display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; font-size: 13px; background: var(--panel); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
+.toast { position: fixed; z-index: 55; left: 50%; bottom: 74px; transform: translateX(-50%); max-width: min(620px, 90vw); display: flex; align-items: center; gap: 10px; padding: 8px 16px; font-size: 13px; color: var(--fg); background: var(--panel); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
 .archive-ask { width: 440px; }
 .away { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; font-size: 12.5px; color: var(--muted); min-width: 0; }
 .away .session-name { flex: 1; }
@@ -506,6 +506,7 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 
 .beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var(--side), 100% - 12px) - 12px); min-width: 0; display: flex; background: var(--bg); animation: beside .18s ease-out; }
 .beside .agent-head { flex-wrap: wrap; position: relative; padding-right: 34px; }
+.beside .head-tools { flex: 0 1 auto; justify-content: flex-start; }
 .beside .agent-head .icon-btn[aria-label^="Close"] { position: absolute; top: 0; right: 0; }
 @keyframes beside { from { transform: translateX(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .beside { animation: none; } }

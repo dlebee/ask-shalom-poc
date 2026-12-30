@@ -113,10 +113,12 @@ func (c *claude) wake(r row, text string) error {
 	}
 	t.run = run
 	c.turns[r.id], c.at = t, time.Time{}
+	c.working(r.id, run.pid)
 	go func() {
 		err := run.wait()
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		c.working(r.id, 0)
 		t.over, t.asks, c.at = c.now(), nil, time.Time{}
 		if err != nil && !t.left {
 			t.why = err.Error()

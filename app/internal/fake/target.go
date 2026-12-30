@@ -87,6 +87,9 @@ func NewWorld(seed bool) *World {
 			if w := map[string]string{"Old checkout": "Say which payment form to keep.", "Try another payment form": "Approve the new form's colours."}[s[0]]; w != "" {
 				fs.Waiting = w
 			}
+			if s[0] == "Checkout bug" || s[0] == "Storefront redesign" {
+				fs.Handover = session.CanHandOver
+			}
 			if s[0] == "Checkout bug" {
 				fs.WaitsOn = []string{"Checkout fix, take two"}
 			}
@@ -476,6 +479,28 @@ func (s *sessions) List(context.Context) ([]session.Session, error) {
 }
 
 // Archive is Claude Desktop's on this computer; elsewhere there is none.
+// TakeOver implements target.Handover: here the user says yes after three seconds.
+func (s *sessions) TakeOver(_ context.Context, name string) error {
+	time.Sleep(3 * time.Second)
+	return s.hand(name, session.HandedOver)
+}
+
+// GiveBack implements target.Handover.
+func (s *sessions) GiveBack(_ context.Context, name string) error {
+	return s.hand(name, session.CanHandOver)
+}
+
+func (s *sessions) hand(name, to string) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return err
+	}
+	fs.Handover = to
+	return nil
+}
+
 func (s *sessions) Archive(_ context.Context, name string) (string, error) {
 	s.w.mu.Lock()
 	defer s.w.mu.Unlock()

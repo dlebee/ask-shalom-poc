@@ -126,6 +126,13 @@ export function ForgetVoice(): $CancellablePromise<$models.Settings> {
 }
 
 /**
+ * GiveBack returns it.
+ */
+export function GiveBack(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(1491313586, p);
+}
+
+/**
  * Handled takes a session off those that wait for the user: what it needed was done somewhere else.
  */
 export function Handled(p: $models.PaneRef): $CancellablePromise<void> {
@@ -484,6 +491,13 @@ export function Suggest(p: $models.PaneRef): $CancellablePromise<session$0.Sugge
  */
 export function TakeBack(): $CancellablePromise<void> {
     return $Call.ByID(2240142608);
+}
+
+/**
+ * TakeOver gets a session from its own program, once the user has said yes there.
+ */
+export function TakeOver(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(1870640221, p);
 }
 
 export function Targets(): $CancellablePromise<$models.TargetView[] | null> {

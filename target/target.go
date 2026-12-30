@@ -121,6 +121,13 @@ type Window interface {
 	Open(ctx context.Context, name string) error
 }
 
+// Handover is a SessionClient that can get a session from the program it is open in, when the user agrees there, and
+// give it back.
+type Handover interface {
+	TakeOver(ctx context.Context, name string) error
+	GiveBack(ctx context.Context, name string) error
+}
+
 // Folders is a SessionClient whose sessions work in folders of this computer. Folder is a session's.
 type Folders interface {
 	Folder(ctx context.Context, name string) (string, error)

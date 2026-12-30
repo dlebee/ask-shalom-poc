@@ -365,6 +365,11 @@ export interface SessionView {
     "askThere"?: boolean;
 
     /**
+     * session.CanHandOver or HandedOver
+     */
+    "handover"?: string;
+
+    /**
      * put away here; the menu keeps it apart
      */
     "archived"?: boolean;

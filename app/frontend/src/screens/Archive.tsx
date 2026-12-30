@@ -8,6 +8,14 @@ import { errText } from './common'
 
 export type OpenMenu = (e: MouseEvent, p: PaneRef, s: SessionView) => void
 export type SetDone = (p: PaneRef, s: SessionView, done: boolean) => void
+export type Hand = (p: PaneRef, s: SessionView) => void
+
+// HandButton takes a session over from Claude Desktop, or gives it back.
+export function HandButton({ p, s, hand }: { p: PaneRef; s: SessionView; hand: Hand }) {
+  if (!s.handover) return null
+  const here = s.handover === 'here', busy = s.state === 'running' || s.state === 'needs-you'
+  return <button class="btn btn-outline btn-sm" disabled={busy} title={busy ? 'It is still at work' : here ? 'Ask Shalom has it. Give it back to go on in Claude' : 'Go on with it here. Claude asks you first'} onClick={() => hand(p, s)}>{here ? 'Give back to Claude' : 'Take over'}</button>
+}
 
 export const canBeDone = (s: SessionView) => !s.done && s.state !== 'running' && s.state !== 'needs-you'
 
@@ -17,9 +25,9 @@ export function DoneButton({ p, s, setDone }: { p: PaneRef; s: SessionView; setD
   return <button class="done-btn" aria-label={`Done with ${s.name} for now`} title="Done for now. It comes back when something happens in it" onClick={(e) => { e.stopPropagation(); setDone(p, s, true) }}>✓</button>
 }
 
-type Says = { text: string; bad?: boolean; undo?: () => void }
+type Says = { text: string; bad?: boolean; passing?: boolean; undo?: () => void }
 
-export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; setDone: SetDone; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
+export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; setDone: SetDone; hand: Hand; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
   const [menu, setMenu] = useState<{ x: number; y: number; p: PaneRef; s: SessionView } | null>(null)
   const [asking, setAsking] = useState<{ p: PaneRef; s: SessionView; more: string[] } | null>(null)
   const [says, setSays] = useState<Says | null>(null)
@@ -36,7 +44,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
     return () => { removeEventListener('pointerdown', close); removeEventListener('keydown', key); removeEventListener('blur', close) }
   }, [menu])
   useEffect(() => {
-    if (!says || (!says.undo && !says.bad)) return
+    if (!says || (!says.undo && !says.bad && !says.passing)) return
     const t = setTimeout(() => setSays(null), says.bad ? 20000 : 10000)
     return () => clearTimeout(t)
   }, [says])
@@ -60,6 +68,14 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
       setSays(done ? { text: `Done with ${s.name} for now. It comes back when something happens in it.`, undo: () => setDone(p, s, false) } : null)
     } catch (e) { setSays({ text: errText(e), bad: true }) }
   }
+  const hand: Hand = async (p, s) => {
+    const back = s.handover === 'here'
+    setSays({ text: back ? `Giving ${s.name} back…` : `Say yes in Claude, and ${s.name} goes on here.` })
+    try {
+      await (back ? Backend.GiveBack(p) : Backend.TakeOver(p))
+      setSays({ text: back ? `${s.name} is Claude's again. What was said here is in it.` : `${s.name} is with you here now. It stays in Claude's list.`, passing: true })
+    } catch (e) { setSays({ text: errText(e), bad: true }) }
+  }
   // What else goes with it in Claude is said before, not after.
   const choose = (p: PaneRef, s: SessionView) => {
     setMenu(null)
@@ -74,13 +90,14 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   }
   const busy = menu && (menu.s.state === 'running' || menu.s.state === 'needs-you')
   return {
-    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 190), y: Math.min(e.clientY, innerHeight - 125), p, s }) },
-    bringBack, setDone,
+    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 190), y: Math.min(e.clientY, innerHeight - (s.handover ? 160 : 125)), p, s }) },
+    bringBack, setDone, hand,
     ui: <>
       {menu && (
         <div class="context-menu" role="menu" aria-label={menu.s.name} style={{ left: `${menu.x}px`, top: `${menu.y}px` }} onPointerDown={(e) => e.stopPropagation()}>
           <button role="menuitem" ref={first} onClick={() => { onOpen(menu.p); setMenu(null) }}>Open</button>
           {!menu.s.archived && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : 'It comes back when something happens in it'} onClick={() => { setDone(menu.p, menu.s, !menu.s.done); setMenu(null) }}>{menu.s.done ? 'Active again' : 'Done for now'}</button>}
+          {!menu.s.archived && menu.s.handover && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => { hand(menu.p, menu.s); setMenu(null) }}>{menu.s.handover === 'here' ? 'Give back to Claude' : 'Take over from Claude'}</button>}
           {menu.s.archived
             ? <button role="menuitem" onClick={() => { bringBack(menu.p, '', menu.s.name); setMenu(null) }}>Bring back</button>
             : <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => choose(menu.p, menu.s)}>Archive</button>}

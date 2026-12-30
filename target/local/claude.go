@@ -219,7 +219,11 @@ func (c *claude) once(list []listing) (out []listing) {
 	for _, s := range list {
 		t := c.turns[s.ID]
 		mine := t.atWork() && s.PID == t.run.pid
-		if t.atWork() && !mine {
+		away := c.taken(s.ID)
+		if away && !mine { // Claude's own process for it only waits until it is given back
+			s.Status, s.PID = session.Asleep, 0
+		}
+		if t.atWork() && !mine && !away {
 			t.leave()
 		}
 		i, twice := at[s.ID]
@@ -228,7 +232,11 @@ func (c *claude) once(list []listing) (out []listing) {
 			out = append(out, s)
 			continue
 		}
-		if first := out[i]; !mine && (t.atWork() && first.PID == t.run.pid || s.StartedAt > first.StartedAt) {
+		if first := out[i]; away {
+			if mine {
+				out[i] = s
+			}
+		} else if !mine && (t.atWork() && first.PID == t.run.pid || s.StartedAt > first.StartedAt) {
 			out[i] = s
 		}
 	}

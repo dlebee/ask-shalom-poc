@@ -167,6 +167,33 @@ func (b *Backend) OpenThere(p PaneRef) error {
 	return o.Open(context.Background(), p.Session)
 }
 
+// TakeOver gets a session from its own program, once the user has said yes there.
+func (b *Backend) TakeOver(p PaneRef) error {
+	return b.handover(p, target.Handover.TakeOver)
+}
+
+// GiveBack returns it.
+func (b *Backend) GiveBack(p PaneRef) error {
+	return b.handover(p, target.Handover.GiveBack)
+}
+
+func (b *Backend) handover(p PaneRef, do func(target.Handover, context.Context, string) error) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	h, ok := sc.(target.Handover)
+	if !ok {
+		return errors.New("that session is Ask Shalom's already")
+	}
+	if err := do(h, context.Background(), p.Session); err != nil {
+		return err
+	}
+	b.emit(EventAgents, b.agents(context.Background()))
+	return nil
+}
+
 // AnswerSession approves or declines what a session asks, from the agent overview. An open card for
 // it in Shalom's chat is marked answered too.
 func (b *Backend) AnswerSession(p PaneRef, approve bool) error {

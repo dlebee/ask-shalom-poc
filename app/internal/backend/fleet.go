@@ -97,6 +97,7 @@ type SessionView struct {
 	Active   int64    `json:"active"`            // when it was last used, ms since 1970; now while it works or needs you
 	Ask      string   `json:"ask,omitempty"`
 	AskThere bool     `json:"askThere,omitempty"`
+	Handover string   `json:"handover,omitempty"` // session.CanHandOver or HandedOver
 	Archived bool     `json:"archived,omitempty"` // put away here; the menu keeps it apart
 	Done     bool     `json:"done,omitempty"`     // the user is done with it for now; nothing happened in it since
 	Worktree bool     `json:"worktree,omitempty"` // it works in a git worktree, which may go when it is archived
@@ -195,7 +196,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()

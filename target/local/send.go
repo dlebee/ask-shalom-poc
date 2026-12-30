@@ -175,6 +175,7 @@ func put(box string, at time.Time, text string) (string, error) {
 // waiting sets what the list can't say: whether a session can receive, and that it is running while words
 // given to it wait for their turn, so its answer to something earlier isn't taken for the answer to them.
 func (c *claude) waiting(r *row) {
+	r.Handover = c.handover(*r)
 	t := c.turns[r.id]
 	if t.atWork() && !t.left {
 		if r.ours, r.State = true, string(v1.SessionRunning); len(t.asks) > 0 {
@@ -183,6 +184,9 @@ func (c *claude) waiting(r *row) {
 		return
 	} else if r.State == session.Asleep {
 		if t == nil || t.left {
+			if r.Handover == session.HandedOver {
+				r.ours, r.State = true, string(v1.SessionIdle)
+			}
 			return
 		}
 		r.ours, r.State = true, string(v1.SessionIdle) // it has just answered
