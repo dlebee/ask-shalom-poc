@@ -87,6 +87,20 @@ func Find(bin string) (string, error) {
 	return "", exec.ErrNotFound
 }
 
+// Grok is Grok Build's own program on this computer: the user's, else the copy the app got for its sign-ins. "": none.
+func Grok() string {
+	if p, err := Find("grok"); err == nil {
+		return p
+	}
+	if dir, err := os.UserConfigDir(); err == nil {
+		p := filepath.Join(dir, "Ask Shalom", "tools", "grok", ".grok", "bin", "grok")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
 func (m *Model) Name() string {
 	if m.Model == "" {
 		return string(m.Kind)

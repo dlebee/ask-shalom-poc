@@ -62,18 +62,7 @@ func Run(ctx context.Context, kind string, o Options) ([]byte, error) {
 // ---- Grok Build ----
 
 // GrokHere is Grok Build's own program on this computer: the user's, else the app's copy. "": there is none.
-func GrokHere() string {
-	if p, err := cli.Find("grok"); err == nil {
-		return p
-	}
-	if dir, err := os.UserConfigDir(); err == nil {
-		p := filepath.Join(dir, "Ask Shalom", "tools", "grok", ".grok", "bin", "grok")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	return ""
-}
+func GrokHere() string { return cli.Grok() }
 
 func grok(ctx context.Context, home string, o Options) ([]byte, error) {
 	bin := filepath.Join(o.Tools, "grok", ".grok", "bin", "grok")

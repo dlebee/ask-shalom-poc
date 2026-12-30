@@ -96,6 +96,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
       {says && <p class="note" role="status">{says}</p>}
       {error && <p class="form-error" role="alert">{error}</p>}
       {view?.error && ready && <p class="form-error" role="alert">Can't read its sessions: {view.error}</p>}
+      {agent.computer && agent.program === 'grok' && view?.error?.includes("isn't signed in") && <button class="btn btn-hi" onClick={() => { setError(''); Backend.SignInHere('Grok Build').catch((e) => setError(errText(e))) }}>Sign in…</button>}
       <div class="overview">
         {!ready && <p class="note">{agent.phase === 'Failed' ? `This agent failed to start. ${agent.message ?? ''}` : `This agent is starting. ${agent.message ?? ''}`}</p>}
         {ready && !view && <p class="note">Reading its sessions…</p>}
