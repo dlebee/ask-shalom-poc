@@ -1,43 +1,121 @@
-// Package local is this computer as a target: its one agent is the computer itself, and the agent's
-// sessions are the Claude sessions the owner already has open, in Claude Desktop or a terminal. It only
-// looks at them: nothing is installed, created or closed.
-//
-// The sessions are the owner's own. Listing them reads names, folders and states; a conversation is read
-// only when Chat is called for that one session, and is never written down or logged.
+// Package local is this computer as a target. It has an agent for each program the owner uses on it, and the agent's
+// sessions are the owner's own in that program (package claude, for one).
 package local
 
 import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
+	"strings"
+	"sync"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
-	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
+	"github.com/dlebee/ask-shalom-poc/target/local/claude"
+	"github.com/dlebee/ask-shalom-poc/target/local/codex"
+	"github.com/dlebee/ask-shalom-poc/target/local/here"
 )
 
 const (
 	Platform = "local"
-	// Name is what this computer is called unless its Ref says otherwise.
+	// Name is what this computer is called unless its Ref says otherwise, and so is Claude's agent on it.
 	Name = "this-mac"
 	// Namespace is only there because every agent has one.
 	Namespace = "local"
-
-	role = "This computer. Its sessions are the user's own Claude sessions, opened by the user; each works in one folder (workspace)."
 )
 
 func init() { target.Register(Platform, Open) }
 
-// Ref is this computer, as settings keep it.
+// Program is one the owner has sessions in on this computer.
+type Program interface {
+	Kind() string // as in v1.ProgramSpec
+	Role() string // for Shalom
+	Sessions() target.SessionClient
+	// WritePicture saves a picture where a session of it can read it, and says where that is.
+	WritePicture(name string, data []byte) (string, error)
+}
+
+// programs are the ones there can be. Agent is what its agent is called; empty: as the computer. Missing says why it can't be
+// added on this computer, if so; it may be left out.
+var programs = []struct {
+	kind, agent string
+	open        func() Program
+	missing     func() error
+}{
+	{kind: "claude", open: func() Program { return claude.New() }},
+	{kind: codex.Kind, agent: "chatgpt", open: func() Program { return codex.New() }, missing: codex.Missing},
+}
+
+// Ref is this computer, as settings keep it. Its Context has the kinds of the programs to show, with commas between; empty is
+// Claude alone.
 func Ref() target.Ref { return target.Ref{Name: Name, Platform: Platform} }
 
+// Shown are the kinds of the programs that ref shows.
+func Shown(ref target.Ref) []string {
+	if ref.Context == "" {
+		return []string{"claude"}
+	}
+	return strings.Split(ref.Context, ",")
+}
+
+// Missing says why the programs of that kind can't be added on this computer, if so.
+func Missing(kind string) error {
+	for _, p := range programs {
+		if p.kind == kind && p.missing != nil {
+			return p.missing()
+		}
+	}
+	return nil
+}
+
+// With is ref with the programs of that kind shown too, or not.
+func With(ref target.Ref, kind string, shown bool) (target.Ref, error) {
+	var kinds []string
+	known := false
+	for _, p := range programs { // in this order, however they were added
+		has := slices.Contains(Shown(ref), p.kind)
+		if p.kind == kind {
+			known, has = true, shown
+		}
+		if has {
+			kinds = append(kinds, p.kind)
+		}
+	}
+	if !known || len(kinds) == 0 {
+		return ref, errors.New("there is no program " + kind + " to show or hide here")
+	}
+	if ref.Context = strings.Join(kinds, ","); ref.Context == "claude" {
+		ref.Context = ""
+	}
+	return ref, nil
+}
+
+type agent struct {
+	name string
+	Program
+}
+
 type Target struct {
-	ref target.Ref
-	c   *claude
+	ref    target.Ref
+	agents []agent
 }
 
 func Open(_ context.Context, ref target.Ref) (target.Target, error) {
-	return &Target{ref: ref, c: newClaude()}, nil
+	t := &Target{ref: ref}
+	for _, kind := range Shown(ref) {
+		for _, p := range programs {
+			if p.kind != kind {
+				continue
+			}
+			a := agent{name: p.agent, Program: p.open()}
+			if a.name == "" {
+				a.name = t.name()
+			}
+			t.agents = append(t.agents, a)
+		}
+	}
+	return t, nil
 }
 
 func (t *Target) Ref() target.Ref { return t.ref }
@@ -49,16 +127,15 @@ func (t *Target) name() string {
 	return t.ref.Name
 }
 
+// Health is good as long as one program answers: the others' agents say what is wrong with them.
 func (t *Target) Health(ctx context.Context) (target.Health, error) {
-	if _, err := t.c.list(ctx); err != nil {
-		return target.Health{}, err
+	err := errors.New("no program of this computer is shown")
+	for _, a := range t.agents {
+		if _, err = a.Sessions().List(ctx); err == nil {
+			return target.Health{Reachable: true, DefinitionInstalled: true, ControllerState: "healthy", Message: "nothing to install"}, nil
+		}
 	}
-	return target.Health{Reachable: true, DefinitionInstalled: true, ControllerState: "healthy", Message: "nothing to install"}, nil
-}
-
-// onlyOwn says why something can't be done to the owner's own computer.
-func onlyOwn(what string) error {
-	return errors.New(what + ": this is your own computer, and Ask Shalom only uses the sessions you have open on it")
+	return target.Health{}, err
 }
 
 func (t *Target) InstallDefinition(context.Context) error { return nil } // there is nothing to install
@@ -67,140 +144,93 @@ func (t *Target) Hosts(context.Context) ([]target.Host, error) {
 	return []target.Host{{Name: t.name(), CPUs: runtime.NumCPU()}}, nil
 }
 
-func (t *Target) agent(rows []row) v1.Agent {
+func (t *Target) view(ctx context.Context, p agent) (v1.Agent, error) {
 	a := v1.Agent{
 		APIVersion: v1.APIVersion, Kind: v1.Kind,
-		Metadata: v1.ObjectMeta{Name: t.name(), Namespace: Namespace, Annotations: map[string]string{"askshalom.ai/role": role}},
-		Spec:     v1.AgentSpec{Program: v1.ProgramSpec{Kind: "claude"}},
+		Metadata: v1.ObjectMeta{Name: p.name, Namespace: Namespace, Annotations: map[string]string{"askshalom.ai/role": p.Role()}},
+		Spec:     v1.AgentSpec{Program: v1.ProgramSpec{Kind: p.Kind()}},
 		Status:   v1.AgentStatus{Phase: v1.PhaseReady, Host: t.name()},
 	}
-	for _, r := range rows {
-		a.Status.Sessions = append(a.Status.Sessions, v1.SessionBrief{Name: r.Name, State: v1.SessionState(r.State)})
+	list, err := p.Sessions().List(ctx)
+	for _, s := range list {
+		a.Status.Sessions = append(a.Status.Sessions, v1.SessionBrief{Name: s.Name, State: v1.SessionState(s.State)})
 	}
-	return a
+	return a, err
 }
 
+// ListAgents fails only when no program answers.
 func (t *Target) ListAgents(ctx context.Context, namespace string) ([]v1.Agent, error) {
 	if namespace != "" && namespace != Namespace {
 		return nil, nil
 	}
-	rows, err := t.c.list(ctx)
-	if err != nil {
-		return nil, err
+	out, errs := make([]v1.Agent, len(t.agents)), make([]error, len(t.agents))
+	var wg sync.WaitGroup
+	for i, a := range t.agents {
+		wg.Go(func() { out[i], errs[i] = t.view(ctx, a) })
 	}
-	return []v1.Agent{t.agent(rows)}, nil
+	wg.Wait()
+	for _, err := range errs {
+		if err == nil {
+			return out, nil
+		}
+	}
+	return nil, errors.Join(errs...)
 }
 
-func (t *Target) known(ref target.AgentRef) error {
-	if ref.Name != t.name() || ref.Namespace != "" && ref.Namespace != Namespace {
-		return errors.New("no agent " + ref.Namespace + "/" + ref.Name + " here: this computer is " + Namespace + "/" + t.name())
+func (t *Target) agent(ref target.AgentRef) (agent, error) {
+	var names []string
+	for _, a := range t.agents {
+		if ref.Name == a.name && (ref.Namespace == "" || ref.Namespace == Namespace) {
+			return a, nil
+		}
+		names = append(names, Namespace+"/"+a.name)
 	}
-	return nil
+	return agent{}, errors.New("no agent " + ref.Namespace + "/" + ref.Name + " here: this computer has " + strings.Join(names, ", "))
 }
 
 func (t *Target) GetAgent(ctx context.Context, ref target.AgentRef) (v1.Agent, error) {
-	if err := t.known(ref); err != nil {
+	a, err := t.agent(ref)
+	if err != nil {
 		return v1.Agent{}, err
 	}
-	rows, err := t.c.list(ctx)
-	return t.agent(rows), err
+	return t.view(ctx, a)
 }
 
 func (t *Target) CreateAgent(context.Context, v1.Agent) (v1.Agent, error) {
-	return v1.Agent{}, onlyOwn("an agent can't be created here")
+	return v1.Agent{}, here.OnlyOwn("an agent can't be created here")
 }
 
 func (t *Target) DeleteAgent(context.Context, target.AgentRef) error {
-	return onlyOwn("it can't be deleted. To stop showing it, remove it in Settings, Targets")
+	return here.OnlyOwn("it can't be deleted. To stop showing it, remove it in Settings, Targets")
 }
 
 func (t *Target) DefaultSize() v1.Size { return v1.Size{} }
 
 func (t *Target) Resize(context.Context, target.AgentRef, v1.Size) error {
-	return onlyOwn("it has no size to change")
+	return here.OnlyOwn("it has no size to change")
 }
 
 func (t *Target) SetLogin(context.Context, target.AgentRef, string, []byte) error {
-	return onlyOwn("there is nothing to sign in to; Claude has its own sign-in")
+	return here.OnlyOwn("there is nothing to sign in to; its program has its own sign-in")
 }
 
 func (t *Target) ReadFile(context.Context, target.AgentRef, string, int) ([]byte, error) {
 	return nil, errors.New("a file of this computer is opened from the session that mentions it")
 }
 
+// WritePicture implements target.Writer.
+func (t *Target) WritePicture(_ context.Context, ref target.AgentRef, name string, data []byte) (string, error) {
+	a, err := t.agent(ref)
+	if err != nil {
+		return "", err
+	}
+	return a.WritePicture(name, data)
+}
+
 func (t *Target) Sessions(_ context.Context, ref target.AgentRef) (target.SessionClient, error) {
-	if err := t.known(ref); err != nil {
-		return nil, err
-	}
-	return &client{c: t.c}, nil
-}
-
-type client struct{ c *claude }
-
-func (c *client) Close() error { return nil }
-
-func (c *client) List(ctx context.Context) ([]session.Session, error) {
-	rows, err := c.c.list(ctx)
+	a, err := t.agent(ref)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]session.Session, len(rows))
-	panes := c.c.panes()
-	for i, r := range rows {
-		out[i] = r.Session
-		panes[r.id].on(&out[i])
-	}
-	return out, nil
-}
-
-// Workspaces are the folders sessions are open in.
-func (c *client) Workspaces(ctx context.Context) ([]session.Workspace, error) {
-	rows, err := c.c.list(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out, seen := []session.Workspace{}, map[string]bool{}
-	for _, r := range rows {
-		if !seen[r.dir] {
-			seen[r.dir] = true
-			out = append(out, session.Workspace{Name: r.Workspace, Path: r.dir, Repo: origin(r.dir)})
-		}
-	}
-	return out, nil
-}
-
-func (c *client) AddWorkspace(context.Context, session.WorkspaceRequest) (session.Workspace, error) {
-	return session.Workspace{}, onlyOwn("a folder can't be added from here. Open a session in it in Claude and it shows up by itself")
-}
-
-func (c *client) Start(context.Context, session.StartRequest) (session.Session, error) {
-	return session.Session{}, onlyOwn("a session can't be started from here. Start it in Claude and it shows up by itself")
-}
-
-func (c *client) Stop(context.Context, string) error {
-	return onlyOwn("it can't be stopped from here. Close it in Claude")
-}
-
-func (c *client) Answer(ctx context.Context, name string, approve bool) error {
-	r, err := c.c.find(ctx, name)
-	if err != nil {
-		return err
-	}
-	return c.c.answer(r, approve, "")
-}
-
-func (c *client) Output(context.Context, string, int) (session.Output, error) {
-	return session.Output{}, errors.New("this session's screen is in Claude; here you can read its conversation")
-}
-
-func (c *client) Panes(ctx context.Context) ([]session.Pane, error) {
-	rows, err := c.c.list(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]session.Pane, len(rows))
-	for i, r := range rows {
-		out[i] = session.Pane{Name: r.Name, State: r.State, Title: r.Name}
-	}
-	return out, nil
+	return a.Sessions(), nil
 }

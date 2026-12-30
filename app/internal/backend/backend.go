@@ -24,6 +24,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
 	"github.com/dlebee/ask-shalom-poc/target/local"
+	"github.com/dlebee/ask-shalom-poc/target/local/claude"
 )
 
 // Events the UI listens to.
@@ -349,28 +350,69 @@ func (b *Backend) AddTarget(file ConfigFile, context string) (Settings, error) {
 }
 
 // AddComputer adds this computer, whose sessions are the owner's own.
-func (b *Backend) AddComputer() (Settings, error) {
-	return b.st.update(func(s *Settings) {
-		for _, r := range s.Targets {
-			if isComputer(r) {
-				return
-			}
+func (b *Backend) AddComputer() (Settings, error) { return b.ShowProgram("claude", true) }
+
+// ShowProgram adds the owner's sessions in one program of this computer, by its kind, or takes them away again.
+func (b *Backend) ShowProgram(kind string, shown bool) (Settings, error) {
+	if shown {
+		if err := local.Missing(kind); err != nil {
+			return b.st.get(), err
 		}
-		s.Targets = append(s.Targets, local.Ref())
+	}
+	var no error
+	s, err := b.st.update(func(s *Settings) {
+		i := slices.IndexFunc(s.Targets, isComputer)
+		if i < 0 && !shown {
+			return
+		}
+		ref := local.Ref()
+		if i >= 0 {
+			ref = s.Targets[i]
+		} else if kind != "claude" {
+			ref.Context = kind
+		}
+		if ref, no = local.With(ref, kind, shown); no != nil {
+			return
+		}
+		if i < 0 {
+			s.Targets = append(s.Targets, ref)
+		} else {
+			s.Targets[i] = ref
+		}
 	})
+	if err == nil {
+		err = no
+	}
+	b.fl.forgetWorkspaces()
+	return s, err
+}
+
+// StopSession ends what a session of this computer is doing, where its program lets others do that. The session stays.
+func (b *Backend) StopSession(p PaneRef) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	if s, ok := sc.(target.Starter); !ok || !s.Starts() {
+		return errors.New("that can only be stopped in its own program")
+	}
+	err = sc.Stop(context.Background(), p.Session)
+	go b.refresh(context.Background())
+	return err
 }
 
 // Link is the state of Ask Shalom Link in the owner's Claude: missing, old or installed.
-func (b *Backend) Link() string { return local.LinkState(b.w.ClaudeDir) }
+func (b *Backend) Link() string { return claude.LinkState(b.w.ClaudeDir) }
 
 // InstallLink installs it or brings it up to date, RemoveLink takes it away; both say the state it is in then.
 func (b *Backend) InstallLink() (string, error) {
-	err := local.InstallLink(b.w.ClaudeDir)
+	err := claude.InstallLink(b.w.ClaudeDir)
 	return b.Link(), err
 }
 
 func (b *Backend) RemoveLink() (string, error) {
-	err := local.RemoveLink(b.w.ClaudeDir)
+	err := claude.RemoveLink(b.w.ClaudeDir)
 	return b.Link(), err
 }
 

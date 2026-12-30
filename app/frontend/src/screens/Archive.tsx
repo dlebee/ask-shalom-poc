@@ -105,7 +105,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
     setNaming(null)
     if (!to.trim() || to.trim() === s.name) return
     setSays({ text: `Renaming ${s.name}… Claude may ask you first.` })
-    try { const q = await Backend.Rename(p, to.trim()); setSays({ text: `It is called ${q.session} now, in Claude too.`, passing: true }) } catch (e) { setSays({ text: errText(e), bad: true }) }
+    try { const q = await Backend.Rename(p, to.trim()); setSays({ text: `It is called ${q.session} now, in its own program too.`, passing: true }) } catch (e) { setSays({ text: errText(e), bad: true }) }
   }
   // What else goes with it in Claude is said before, not after.
   const choose = (p: PaneRef, s: SessionView) => {
@@ -154,7 +154,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
           <form class="dialog archive-ask" aria-label={`Rename ${naming.s.name}`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} onSubmit={(e) => { e.preventDefault(); void rename() }}>
             <b>Rename the session</b>
             <input class="input" aria-label="Its new name" maxLength={120} value={naming.to} ref={(i) => { if (i && !i.dataset.on) { i.dataset.on = '1'; i.focus(); i.select() } }} onInput={(e) => setNaming({ ...naming, to: e.currentTarget.value })} />
-            <span class="small">It gets this name in Claude too.</span>
+            <span class="small">It gets this name in its own program too.</span>
             <span class="ask-actions">
               <button class="btn btn-hi" disabled={!naming.to.trim()}>Rename</button>
               <button type="button" class="btn btn-outline" onClick={() => setNaming(null)}>Cancel</button>

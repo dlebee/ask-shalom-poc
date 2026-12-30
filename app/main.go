@@ -24,7 +24,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/target"
 	_ "github.com/dlebee/ask-shalom-poc/target/kevaso"
 	_ "github.com/dlebee/ask-shalom-poc/target/kubernetes"
-	"github.com/dlebee/ask-shalom-poc/target/local"
+	"github.com/dlebee/ask-shalom-poc/target/local/claude"
 )
 
 //go:embed all:frontend/dist
@@ -64,7 +64,7 @@ func wiring() backend.Wiring {
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
 			Model: model, Memory: mem, Voice: voice, Live: gptlive.New(voice), Vault: vault.New(),
-			ClaudeDir: local.ClaudeDir(), Elsewhere: presence.Elsewhere,
+			ClaudeDir: claude.ClaudeDir(), Elsewhere: presence.Elsewhere,
 			Choices: models.List, NewModel: models.Pick, Ollama: models.Ollama, Background: models.Background, Usage: usage.Read,
 		}
 	}

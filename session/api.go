@@ -50,11 +50,12 @@ const (
 	HandedOver  = "here"
 )
 
-// What Session.Owner says: who has the session now, on the owner's computer.
+// What Session.Owner says: who has the session now, on the owner's computer. InCodex is the ChatGPT app or its command.
 const (
 	InDesktop  = "desktop"
 	InTerminal = "terminal"
 	InShalom   = "shalom"
+	InCodex    = "codex"
 )
 
 // OwnerWords says that in a sentence, for a session on the owner's computer.
@@ -66,6 +67,8 @@ func OwnerWords(owner string) string {
 		return "Claude Code in a terminal has this session: it is open there."
 	case InShalom:
 		return "Ask Shalom has this session, not Claude Desktop."
+	case InCodex:
+		return "ChatGPT has this session: it is open there, in its app or in a terminal."
 	}
 	return "Nobody has this session open: not Ask Shalom, and not Claude Desktop."
 }

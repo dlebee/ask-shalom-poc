@@ -41,7 +41,7 @@ itself, and its sessions are the owner's own Claude sessions. Settings, Targets 
 Checked for real: the list on the owner's Mac (names, folders, states only), also with the short PATH of an app opened from
 Finder; sending to a throwaway `claude -p` session with the mod, idle (answer in 1.4 s) and while at work. In the
 app, with a stand-in `claude`: Settings, the overview, reading, sending, and the message without the mod.
-`LOCAL_LIST=1` and `LOCAL_SEND=<mod folder>` run the first two again (`go test ./target/local -v`).
+`LOCAL_LIST=1` and `LOCAL_SEND=<mod folder>` run the first two again (`go test ./target/local/claude -v`).
 
 Not checked: sending into a session inside Claude Desktop; the state `waiting` (assumed from the mod's own
 code, never seen in the list); Shalom routing by voice to these sessions; the menu's workspace level, which is in the other
@@ -118,24 +118,24 @@ the live pane leave out the computer's sessions until one is picked; the menu ha
 finds the session but often picks the wrong action (looks instead of sending): 2 of 8.
 
 **Forks and sleeping sessions (Dec 29).** `claude agents --json` lists only sessions Claude is running, and not where one
-came from. `target/local/family.go` reads that from Claude Desktop's own records (undocumented; without them only the
+came from. `target/local/claude/family.go` reads that from Claude Desktop's own records (undocumented; without them only the
 open ones are listed): a fork is under the first of its family that isn't archived, and all that were used in the last 14 days are
 listed. The menu folds the sleeping ones away, and Shalom's model gets the last 8 by name.
 
 **Claude Desktop isn't needed (Dec 29).** A session nobody has open is continued with `claude -p --resume` in its folder
-(`target/local/wake.go`): same conversation, in the permission mode and with the extra folders the session has in Claude Desktop ("never ask" becomes auto), else with the owner's settings. Its approvals and questions come to Ask Shalom (`--permission-prompt-tool stdio`, as the Agent SDK does it): Approve, Not
+(`target/local/claude/wake.go`): same conversation, in the permission mode and with the extra folders the session has in Claude Desktop ("never ask" becomes auto), else with the owner's settings. Its approvals and questions come to Ask Shalom (`--permission-prompt-tool stdio`, as the Agent SDK does it): Approve, Not
 yet, or words. It goes on when the app is closed; an approval nobody can give then counts as a no. When you open one in
 Claude while Ask Shalom is going on with it, there is one row, yours, messages go there, and Ask Shalom's run ends as soon as
 it would ask something. One that is open in
 Claude is never continued that way: a second Claude on an open conversation isn't seen by the first, and what it was told
 drops out once the first goes on (tried Dec 29).
 
-**Ask Shalom Link (Dec 29).** For those, `target/local/link` is a small Claude Code plugin that takes the messages the app
+**Ask Shalom Link (Dec 29).** For those, `target/local/claude/link` is a small Claude Code plugin that takes the messages the app
 leaves in `~/.shalom/claude/<id>.in`. Settings installs it by copying it to `~/.claude/skills/ask-shalom-link` (`link.go`), from where
 Claude loads it into every session it starts. The voice extension for Claude itself is another project, in its own repo.
 Checked with throwaway sessions of Claude Code, also the build Claude Desktop runs; not yet inside Claude Desktop.
 
-Checked: `LOCAL_WAKE=1 go test ./target/local -run TestWakeForReal`, and once with a session of Claude Desktop, which then
+Checked: `LOCAL_WAKE=1 go test ./target/local/claude -run TestWakeForReal`, and once with a session of Claude Desktop, which then
 had both messages. Not checked: Desktop opening a session while Ask Shalom's turn is still at work.
 
 **Files of this computer (Dec 29).** `target.Here`: a file opens only when the session mentions it, relative to the folder it

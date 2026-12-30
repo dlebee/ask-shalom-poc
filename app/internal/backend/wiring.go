@@ -86,6 +86,8 @@ func ProgramLabel(kind string) string {
 		return "Claude Code"
 	case "grok":
 		return "Grok Build"
+	case "codex":
+		return "ChatGPT"
 	}
 	return kind
 }

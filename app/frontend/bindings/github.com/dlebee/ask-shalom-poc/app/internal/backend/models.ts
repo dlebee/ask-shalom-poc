@@ -63,6 +63,11 @@ export interface AgentView {
      * one is read when the owner opens it or asks, and its last answer by the background model (waits.go); nothing can be created or changed on it.
      */
     "computer"?: boolean;
+
+    /**
+     * Starts: sessions can be started all the same, and what they do stopped.
+     */
+    "starts"?: boolean;
 }
 
 export interface AppInfo {

@@ -4,6 +4,7 @@ import { Logo, StarIcon } from '../icons'
 const says: Record<string, [string, string]> = {
   shalom: ['In Shalom', 'Ask Shalom has it: write to it here'],
   desktop: ['In Claude', 'It is open in Claude Desktop'],
+  codex: ['In ChatGPT', 'It is open in ChatGPT, in its app or in a terminal'],
   terminal: ['In a terminal', 'It is open in Claude Code in a terminal'],
 }
 

@@ -3,138 +3,61 @@
 package gptlive
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"io"
 	"os"
-	"os/exec"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
+	"github.com/dlebee/ask-shalom-poc/appserver"
 	"github.com/dlebee/ask-shalom-poc/shalom"
-	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 )
 
 // codex is one app-server. Its voice interface is marked experimental (thread/realtime; codex-cli 0.180.0).
 // With a ChatGPT sign-in the sound goes over WebRTC, which the window does; the words come here.
 type codex struct {
-	cmd  *exec.Cmd
-	in   io.WriteCloser
-	dir  string
-	said func(method string, params json.RawMessage) // called in order
+	*appserver.Client
+	dir string
 
 	mu     sync.Mutex
-	last   int
-	wait   map[int]chan codexLine
 	thread string
 }
 
-type codexLine struct {
-	ID     *int
-	Method string
-	Params json.RawMessage
-	Result json.RawMessage
-	Error  *struct{ Message string }
-}
-
+// startCodex has said called in order.
 func startCodex(said func(string, json.RawMessage)) (*codex, error) {
-	bin, err := cli.Find("codex")
-	if err != nil {
-		return nil, errors.New("Codex isn't installed on this Mac")
-	}
 	dir, err := os.MkdirTemp("", "askshalom-codex-") // an empty folder, so it sees no project
 	if err != nil {
 		return nil, err
 	}
-	c := &codex{dir: dir, said: said, wait: map[int]chan codexLine{}, cmd: exec.Command(bin, "app-server")}
-	c.cmd.Dir, c.cmd.WaitDelay = dir, time.Second
-	if c.in, err = c.cmd.StdinPipe(); err != nil {
-		return nil, err
-	}
-	out, err := c.cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := c.cmd.Start(); err != nil {
-		return nil, err
-	}
-	go c.read(out)
-	if _, err := c.ask("initialize", map[string]any{
-		"clientInfo":   map[string]any{"name": "ask-shalom", "title": "Ask Shalom", "version": "0.1"},
-		"capabilities": map[string]any{"experimentalApi": true},
-	}); err != nil {
-		c.close()
-		return nil, err
-	}
-	return c, c.send(map[string]any{"method": "initialized"})
-}
-
-func (c *codex) read(out io.Reader) {
-	s := bufio.NewScanner(out)
-	s.Buffer(nil, 64<<20)
-	for s.Scan() {
-		var l codexLine
-		if json.Unmarshal(s.Bytes(), &l) != nil {
-			continue
-		}
-		if l.Method == "" && l.ID != nil {
-			c.mu.Lock()
-			ch := c.wait[*l.ID]
-			delete(c.wait, *l.ID)
-			c.mu.Unlock()
-			if ch != nil {
-				ch <- l
-			}
-			continue
-		}
-		if l.Method == "turn/started" { // Codex would have its coding agent do what is handed over; Shalom does it
+	c, up := &codex{dir: dir}, make(chan struct{})
+	c.Client, err = appserver.Start(context.Background(), dir, func(e appserver.Event) {
+		if e.Method == "turn/started" { // Codex would have its coding agent do what is handed over; Shalom does it
 			var p struct {
 				ThreadID string
 				Turn     struct{ ID string }
 			}
-			_ = json.Unmarshal(l.Params, &p)
-			go c.ask("turn/interrupt", map[string]any{"threadId": p.ThreadID, "turnId": p.Turn.ID})
+			_ = json.Unmarshal(e.Params, &p)
+			go func() {
+				<-up
+				_, _ = c.ask("turn/interrupt", map[string]any{"threadId": p.ThreadID, "turnId": p.Turn.ID})
+			}()
 		}
-		c.said(l.Method, l.Params)
-	}
-	c.said("gone", nil)
-}
-
-func (c *codex) send(v any) error {
-	b, err := json.Marshal(v)
+		said(e.Method, e.Params)
+	})
 	if err != nil {
-		return err
+		_ = os.RemoveAll(dir)
+		return nil, err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	_, err = c.in.Write(append(b, '\n'))
-	return err
+	close(up)
+	return c, nil
 }
 
-func (c *codex) ask(method string, params any) (json.RawMessage, error) {
-	ch := make(chan codexLine, 1)
-	c.mu.Lock()
-	c.last++
-	id := c.last
-	c.wait[id] = ch
-	c.mu.Unlock()
-	if err := c.send(map[string]any{"id": id, "method": method, "params": params}); err != nil {
-		return nil, errors.New("Codex stopped")
-	}
-	select {
-	case l := <-ch:
-		if l.Error != nil {
-			return nil, errors.New("Codex: " + l.Error.Message)
-		}
-		return l.Result, nil
-	case <-time.After(30 * time.Second):
-		return nil, errors.New("Codex didn't answer")
-	}
+func (c *codex) ask(method string, params any) (r json.RawMessage, err error) {
+	err = c.Ask(context.Background(), method, params, &r)
+	return r, err
 }
 
 // call starts the voice session for the window's WebRTC offer. The answer comes as thread/realtime/sdp.
@@ -190,9 +113,7 @@ func (c *codex) hangUp() {
 
 func (c *codex) close() {
 	c.hangUp()
-	_ = c.in.Close()
-	_ = c.cmd.Process.Kill()
-	_ = c.cmd.Wait()
+	c.Close()
 	_ = os.RemoveAll(c.dir)
 }
 

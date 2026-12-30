@@ -93,3 +93,38 @@ func TestComputer(t *testing.T) {
 		t.Fatalf("%q", n)
 	}
 }
+
+// ChatGPT stands next to Claude on this computer. Its sessions can be started and stopped here, Claude's can't.
+func TestShowProgram(t *testing.T) {
+	if err := local.Missing("codex"); err != nil {
+		t.Skip(err)
+	}
+	b, err := backend.New(fake.Wiring(true), filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := b.ShowProgram("codex", true); err != nil || len(s.Targets) != 1 || s.Targets[0].Context != "codex" {
+		t.Fatal(s.Targets, err)
+	}
+	if s, err := b.AddComputer(); err != nil || len(s.Targets) != 1 || s.Targets[0].Context != "claude,codex" {
+		t.Fatal(s.Targets, err)
+	}
+	a := b.Agents()
+	if len(a) != 2 || a[0].Name != "chatgpt" || !a[0].Computer || !a[0].Starts || a[1].Starts {
+		t.Fatalf("%+v", a)
+	}
+	p := backend.PaneRef{Target: local.Name, Namespace: local.Namespace, Agent: "chatgpt", Session: "Price list import"}
+	if err := b.StopSession(p); err != nil {
+		t.Error(err)
+	}
+	p.Agent, p.Session = local.Name, "Checkout bug"
+	if err := b.StopSession(p); err == nil {
+		t.Error("stopped one that is open in Claude")
+	}
+	if s, err := b.ShowProgram("codex", false); err != nil || s.Targets[0] != local.Ref() {
+		t.Error(s.Targets, err)
+	}
+	if _, err := b.AddComputer(); err != nil || len(b.Agents()) != 1 {
+		t.Error("ChatGPT is still there")
+	}
+}

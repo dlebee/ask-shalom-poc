@@ -157,6 +157,9 @@ type Folders interface {
 	Folder(ctx context.Context, name string) (string, error)
 }
 
+// Starter is a SessionClient of the owner's computer where sessions can also be started, and what they do stopped.
+type Starter interface{ Starts() bool }
+
 // ErrArchiveHere: whoever shows the session can only stop showing it.
 var ErrArchiveHere = errors.New("its program has no archive")
 
