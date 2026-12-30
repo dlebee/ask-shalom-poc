@@ -269,6 +269,7 @@ func (m *Model) once(ctx context.Context, system, prompt string) (shalom.Message
 		cmd = exec.CommandContext(ctx, m.Bin, args...)
 	}
 	cmd.Dir = m.Workdir
+	cmd.Env = append(os.Environ(), inside)
 	cmd.WaitDelay = time.Second // a process it leaves behind may hold its output open
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
@@ -281,6 +282,9 @@ func (m *Model) once(ctx context.Context, system, prompt string) (shalom.Message
 	}
 	return res.message(m.Bin)
 }
+
+// inside keeps the link out of a process: it is no session of the user.
+const inside = "ASK_SHALOM_INSIDE=1"
 
 func claudeArgs(model, system, output string) []string {
 	args := []string{"-p", "--output-format", output, "--tools", "", "--strict-mcp-config",

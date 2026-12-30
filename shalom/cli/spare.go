@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"sync"
 	"time"
@@ -38,6 +39,7 @@ var spareFor = 30 * time.Minute
 
 func (s *spare) start(system string) (*waiting, error) {
 	cmd := exec.Command(s.bin, append(claudeArgs(s.model, system, "stream-json"), "--input-format", "stream-json", "--verbose")...)
+	cmd.Env = append(os.Environ(), inside)
 	cmd.Dir, cmd.WaitDelay = s.dir, time.Second
 	in, err := cmd.StdinPipe()
 	if err != nil {
