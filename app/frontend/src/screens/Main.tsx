@@ -4,15 +4,16 @@ import type { ComponentChildren } from 'preact'
 import { lazy, Suspense } from 'preact/compat'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
-import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef } from '../api'
+import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef, Renamed } from '../api'
 import { Brand, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon } from '../icons'
 import { agentColor } from '../agentColor'
 import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
 import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, useArchive } from './Archive'
-import { SessionChat, useConversation } from './Chat'
+import { SessionChat, squash, useConversation } from './Chat'
+import { CurrentSession } from './Current'
 import { SignInCard } from './SignIn'
-import { Avatar, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, stateLabel } from './common'
+import { Avatar, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, refName, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
 import { CallStrip, Composer, TalkButton, Voice } from './Composer'
 import { said } from './Pictures'
@@ -78,6 +79,12 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
     const offs = [
       on<ChatEntry>(EV.Chat, (e) => merge([e])),
       on<PaneRef>(EV.Focus, setFocus),
+      on<Renamed>(EV.Renamed, ({ from, to }) => {
+        select((p) => (same(p, from) ? to : p))
+        setBeside((p) => (same(p, from) ? to : p))
+        setFocus((p) => (same(p, from) ? to : p))
+      }),
+      on<Settings>(EV.Settings, onChanged),
       on<FileAt>(EV.File, (f) => { setFile(f); setSelected(null) }),
     ]
     return () => offs.forEach((f) => f())
@@ -103,7 +110,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
     <>
       <header class="topbar">
         <div class="topbar-left"><Brand /><ModeBadge mode={info.mode} /></div>
-        <div class="topbar-right"><TalkButton info={info} /><button class="link-btn" onClick={onSettings}><SlidersIcon />Settings</button></div>
+        <div class="topbar-right"><CurrentSession agents={agents} /><TalkButton info={info} /><button class="link-btn" onClick={onSettings}><SlidersIcon />Settings</button></div>
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>
@@ -341,7 +348,7 @@ function ShalomChat({ info, onChanged, chat, merge, hasAgents, onNewAgent, onAge
       const p = { target: r.target, namespace: r.namespace, agent: r.agent, session: r.session }
       r.session ? Backend.SetFocus(p) : onAgent(p)
     }}>
-      {r.dir === 'from' ? '←' : '→'} <Avatar of={agentOf(r)} small /> {r.agent}{r.session && ` · ${r.session}`}
+      {r.dir === 'from' ? '←' : '→'} <Avatar of={agentOf(r)} small /> {refName(r)}
     </button>
   )
 
@@ -486,7 +493,7 @@ function Live({ agents, focus, file, onFile, onOpen }: {
           <div class="pane-tabs" role="group" aria-label={many ? 'Sessions to show' : 'Session to show'}>
             {tabs.map((x) => (
               <button key={refKey(x.p)} aria-pressed={many ? shown.includes(x) : x === now} class={x.s.state === 'needs-you' ? 'needs' : ''} onClick={() => pick(x.p)}>
-                <span class={`dot dot-${x.s.state}`} /><Avatar of={agentOf(x.p)} small />{x.p.agent} · {x.p.session}
+                <span class={`dot dot-${x.s.state}`} /><Avatar of={agentOf(x.p)} small />{refName(x.p)}
               </button>
             ))}
           </div>
@@ -517,7 +524,7 @@ function LiveSession({ pane, workspace, own, file, small, onFile, onOpen }: { pa
   return (
     <div class={`pane${small ? ' small-pane' : ''}`}>
       {!file && <div class="pane-head">
-        <h2><Avatar of={agentOf(pane)} small /> {pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session}</h2>
+        <h2><Avatar of={agentOf(pane)} small /> {!own && <>{pane.agent} · </>}{workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session}</h2>
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
         {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
@@ -536,7 +543,7 @@ function LiveSession({ pane, workspace, own, file, small, onFile, onOpen }: { pa
         : onPage ? <LivePage key={page!.path} pane={pane} page={page!} />
         : !own && talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
         : list ? <FileList files={made} />
-        : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[]} onSeen={() => {}}
+        : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={(talk?.sent ?? []).map((x) => x.text)} late={(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)} onSeen={() => {}}
             onAnswer={(yes) => { Backend.AnswerSession(pane, yes).catch((e) => console.warn(errText(e))) }} />}
       </Files.Provider>
     </div>
@@ -596,7 +603,7 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
       <div class="agent-head">
         <div class="middle-head">
           {!onClose && <button class="back-btn" title={`All of ${pane.agent}'s sessions`} aria-label={`All of ${pane.agent}'s sessions`} onClick={onAgent}>←</button>}
-          <h1 title="Straight to this session, without Shalom"><Avatar of={agentOf(pane)} small /> {pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} {own && it && (it.owner ? <OwnerMark of={it.owner} words /> : <span class="owner chip" title="Write to it here, or open it in Claude">Not open anywhere</span>)} <SpeakerButton {...readSession(pane)} /></h1>
+          <h1 title="Straight to this session, without Shalom"><Avatar of={agentOf(pane)} small /> {!own && <>{pane.agent} · </>}{workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} {own && it && (it.owner ? <OwnerMark of={it.owner} words /> : <span class="owner chip" title="Write to it here, or open it in Claude">Not open anywhere</span>)} <SpeakerButton {...readSession(pane)} /></h1>
         </div>
         <div class="head-tools">
         {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
@@ -624,9 +631,9 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
       </div>}
           {view === 'term' ? <DirectTerm pane={pane} />
             : view === 'files' ? <FileList files={made} />
-            : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={sent} late={late} onSeen={setSent} onAnswer={answer} />}
+            : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[...sent, ...(talk?.sent ?? []).map((x) => x.text).filter((t) => !sent.some((s) => squash(s) === squash(t)))]} late={[...late, ...(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)]} onSeen={setSent} onAnswer={answer} />}
           {error && <p class="form-error" role="alert">{error}</p>}
-          <Composer info={info} to={pane} placeholder={`Message ${pane.agent} · ${pane.session}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />
+          <Composer info={info} to={pane} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />
         </div>}
         {right && wide && <Divider label="File width" of={share} step={-3} at={(x, row) => ((row.right - x) / row.width) * 100} />}
         {right && <div class="split-file" style={wide ? { flex: `0 0 ${share.size}%` } : undefined}>{right}</div>}

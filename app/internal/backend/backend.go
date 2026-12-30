@@ -29,6 +29,9 @@ import (
 const (
 	EventAgents     = "agents"     // []AgentView, on every refresh
 	EventChat       = "chat"       // ChatEntry, when Shalom says something on its own
+	EventCurrent    = "current"    // PaneRef, the session Shalom takes "it" for
+	EventRenamed    = "renamed"    // Renamed
+	EventSettings   = "settings"   // Settings, changed by asking Shalom
 	EventFocus      = "focus"      // PaneRef, the live pane changed session
 	EventTranscript = "transcript" // Transcript
 	EventSignIn     = "sign-in"    // SignInState
@@ -46,6 +49,9 @@ func init() {
 	application.RegisterEvent[[]AgentView](EventAgents)
 	application.RegisterEvent[ChatEntry](EventChat)
 	application.RegisterEvent[PaneRef](EventFocus)
+	application.RegisterEvent[PaneRef](EventCurrent)
+	application.RegisterEvent[Renamed](EventRenamed)
+	application.RegisterEvent[Settings](EventSettings)
 	application.RegisterEvent[Transcript](EventTranscript)
 	application.RegisterEvent[SignInState](EventSignIn)
 	application.RegisterEvent[session.Context](EventContext)
@@ -581,7 +587,7 @@ func (b *Backend) sendDirect(p PaneRef, text string, later bool) error {
 	if _, s, err := b.pick(context.Background(), p); err != nil {
 		return err
 	} else if s.State == "needs-you" {
-		return fmt.Errorf("%s is waiting for your answer first: approve it or not", p.Agent)
+		return fmt.Errorf("%s is waiting for your answer first: approve it or not", b.called(p))
 	}
 	b.working(p, time.Now())
 	err := b.typeIn(p, text, later)
@@ -703,6 +709,9 @@ func (b *Backend) setFocus(p PaneRef) {
 	b.focus = &p
 	b.mu.Unlock()
 	b.emit(EventFocus, p)
+	if p.Session != "" && b.st.get().Current == nil {
+		b.SetCurrent(p)
+	}
 }
 
 type PaneOutput struct {
@@ -834,15 +843,19 @@ func (b *Backend) isSaid(key string) bool {
 
 // answered says what an agent came back with, not only that it did. aloud: no call is saying it.
 func (b *Backend) answered(agent, name string, r *Route, took time.Duration, aloud bool) {
+	who := b.called(PaneRef{Target: r.Target, Agent: agent, Session: name})
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	full := b.lastAnswer(ctx, PaneRef{Target: r.Target, Namespace: r.Namespace, Agent: agent, Session: name})
 	text := gist(full)
 	if text == "" {
-		text = agent + " answered in " + name + "."
+		text = who + " answered."
+		if who != name {
+			text = agent + " answered in " + name + "."
+		}
 		full = text
 	} else {
-		full = agent + " answered. " + full
+		full = who + " answered. " + full
 	}
 	e := b.entry("shalom", text, r, nil)
 	if took > 0 {

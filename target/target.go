@@ -134,6 +134,11 @@ type Later interface {
 	SendLater(ctx context.Context, name, text string) error
 }
 
+// Renamer is a SessionClient whose sessions can get another name. It returns the one they are called by from then on.
+type Renamer interface {
+	Rename(ctx context.Context, name, to string) (string, error)
+}
+
 // Folders is a SessionClient whose sessions work in folders of this computer. Folder is a session's.
 type Folders interface {
 	Folder(ctx context.Context, name string) (string, error)

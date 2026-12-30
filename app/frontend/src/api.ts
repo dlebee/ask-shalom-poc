@@ -6,7 +6,7 @@ import * as Ev from '../bindings/events'
 export { Backend }
 export type {
   AgentOverview, AgentView, AppInfo, AskView, ChatEntry, ConfigFile, Conversation, CreateAgentRequest, FileAt, FileView, PaneOutput,
-  PaneRef, ProgramChoice, Route, SessionCard, SessionView, Settings, SignInState, TargetView, Timing, Transcript, VoiceExtras, VoiceLoad, VoiceSettings, VoiceSetup, VoiceState,
+  PaneRef, ProgramChoice, Renamed, Route, SessionCard, SessionView, Settings, SignInState, TargetView, Timing, Transcript, VoiceExtras, VoiceLoad, VoiceSettings, VoiceSetup, VoiceState,
 } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/backend'
 export type { State as VaultState } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/vault'
 export type { Size } from '../bindings/github.com/dlebee/ask-shalom-poc/api/v1'

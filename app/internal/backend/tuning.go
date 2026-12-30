@@ -3,6 +3,10 @@ package backend
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -30,7 +34,7 @@ func (b *Backend) tuner() (shalom.VoiceTuner, bool) {
 func (b *Backend) tuneVoice() {
 	if t, ok := b.tuner(); ok {
 		v := b.st.get().Voice
-		t.Tune(shalom.VoiceOptions{OnlyMe: v.OnlyMe, Speaker: v.Speaker})
+		t.Tune(shalom.VoiceOptions{OnlyMe: v.OnlyMe, Speaker: v.Speaker, Speed: v.Speed})
 	}
 }
 
@@ -98,13 +102,55 @@ func (b *Backend) voiceSetting(f func(*VoiceSettings)) (Settings, error) {
 	return s, err
 }
 
+// setVoice is Shalom's set_voice: the voice by its name, slower, faster or normal.
+func (b *Backend) setVoice(speaker, pace string) (string, error) {
+	if pace == "slower" || pace == "faster" { // small models fill in the other one too
+		speaker = ""
+	} else if speaker != "" {
+		pace = ""
+	}
+	x := b.VoiceExtras()
+	i := slices.IndexFunc(x.Speakers, func(n VoiceName) bool { return n.ID == strings.ToLower(speaker) })
+	if speaker != "" && (i < 0 || x.SpeakersMB > 0) {
+		return "", errors.New("that voice isn't here. The natural voices are installed in Settings, under Voice")
+	}
+	s, err := b.voiceSetting(func(v *VoiceSettings) {
+		if speaker != "" {
+			v.Speaker = x.Speakers[i].ID
+		}
+		if v.Speed <= 0 {
+			v.Speed = 1
+		}
+		switch pace {
+		case "slower":
+			v.Speed -= 0.15
+		case "faster":
+			v.Speed += 0.15
+		case "normal":
+			v.Speed = 1
+		}
+		v.Speed = math.Round(max(minSpeed, min(maxSpeed, v.Speed))*100) / 100
+	})
+	if err != nil {
+		return "", err
+	}
+	b.emit(EventSettings, s)
+	who, _, _ := strings.Cut(s.Voice.Speaker, " ")
+	if who == "" {
+		who = "this Mac's voice"
+	}
+	return fmt.Sprintf("You speak as %s now, at %g times the normal speed.", who, s.Voice.Speed), nil
+}
+
+const minSpeed, maxSpeed = 0.7, 1.6
+
 // TrySpeaker lets you hear a speaker without choosing it.
 func (b *Backend) TrySpeaker(id string) error {
 	t, ok := b.tuner()
 	if !ok {
 		return errNoTuner
 	}
-	t.Tune(shalom.VoiceOptions{OnlyMe: b.st.get().Voice.OnlyMe, Speaker: id})
+	t.Tune(shalom.VoiceOptions{OnlyMe: b.st.get().Voice.OnlyMe, Speaker: id, Speed: b.st.get().Voice.Speed})
 	defer b.tuneVoice()
 	return b.ReadAloud("speaker:"+id, "Hey, it's Shalom. Reviewer just finished the pipeline report. Want me to open it?")
 }

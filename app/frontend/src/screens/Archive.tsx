@@ -32,6 +32,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   const [menu, setMenu] = useState<{ x: number; y: number; p: PaneRef; s: SessionView } | null>(null)
   const [asking, setAsking] = useState<{ p: PaneRef; s: SessionView; more: string[] } | null>(null)
   const [says, setSays] = useState<Says | null>(null)
+  const [naming, setNaming] = useState<{ p: PaneRef; s: SessionView; to: string } | null>(null)
   const first = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -77,6 +78,13 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
       setSays({ text: back ? `${s.name} is Claude's again. What was said here is in it.` : `${s.name} is with you here now. It stays in Claude's list.`, passing: true })
     } catch (e) { setSays({ text: errText(e), bad: true }) }
   }
+  const rename = async () => {
+    const { p, s, to } = naming!
+    setNaming(null)
+    if (!to.trim() || to.trim() === s.name) return
+    setSays({ text: `Renaming ${s.name}… Claude may ask you first.` })
+    try { const q = await Backend.Rename(p, to.trim()); setSays({ text: `It is called ${q.session} now, in Claude too.`, passing: true }) } catch (e) { setSays({ text: errText(e), bad: true }) }
+  }
   // What else goes with it in Claude is said before, not after.
   const choose = (p: PaneRef, s: SessionView) => {
     setMenu(null)
@@ -91,19 +99,34 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   }
   const busy = menu && (menu.s.state === 'running' || menu.s.state === 'needs-you')
   return {
-    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 200), y: Math.min(e.clientY, innerHeight - (s.owner ? 190 : 125)), p, s }) },
+    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 200), y: Math.min(e.clientY, innerHeight - (s.owner ? 255 : 190)), p, s }) },
     bringBack, setDone, hand,
     ui: <>
       {menu && (
         <div class="context-menu" role="menu" aria-label={menu.s.name} style={{ left: `${menu.x}px`, top: `${menu.y}px` }} onPointerDown={(e) => e.stopPropagation()}>
           {menu.s.owner && <div class="menu-owner"><OwnerMark of={menu.s.owner} words /></div>}
           <button role="menuitem" ref={first} onClick={() => { onOpen(menu.p); setMenu(null) }}>Open</button>
+          {!menu.s.archived && <button role="menuitem" title="Shalom means this one when you don't name another" onClick={() => { void Backend.SetCurrent(menu.p); setMenu(null) }}>Talk to Shalom about it</button>}
+          {!menu.s.archived && menu.p.target === 'this-mac' && <button role="menuitem" onClick={() => { setNaming({ p: menu.p, s: menu.s, to: menu.s.name }); setMenu(null) }}>Rename…</button>}
           {!menu.s.archived && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : 'It comes back when something happens in it'} onClick={() => { setDone(menu.p, menu.s, !menu.s.done); setMenu(null) }}>{menu.s.done ? 'Active again' : 'Done for now'}</button>}
           {!menu.s.archived && menu.s.handover && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => { hand(menu.p, menu.s); setMenu(null) }}>{menu.s.handover === 'here' ? 'Give back to Claude' : 'Take over from Claude'}</button>}
           {!menu.s.archived && menu.s.owner === 'desktop' && !menu.s.handover && <button role="menuitem" disabled title="It runs with an older version of the extension. Update it in Settings, then quit Claude and open it again">Take over from Claude</button>}
           {menu.s.archived
             ? <button role="menuitem" onClick={() => { bringBack(menu.p, '', menu.s.name); setMenu(null) }}>Bring back</button>
             : <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => choose(menu.p, menu.s)}>Archive</button>}
+        </div>
+      )}
+      {naming && (
+        <div class="scrim" onClick={() => setNaming(null)}>
+          <form class="dialog archive-ask" aria-label={`Rename ${naming.s.name}`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} onSubmit={(e) => { e.preventDefault(); void rename() }}>
+            <b>Rename the session</b>
+            <input class="input" aria-label="Its new name" maxLength={120} value={naming.to} ref={(i) => { if (i && !i.dataset.on) { i.dataset.on = '1'; i.focus(); i.select() } }} onInput={(e) => setNaming({ ...naming, to: e.currentTarget.value })} />
+            <span class="small">It gets this name in Claude too.</span>
+            <span class="ask-actions">
+              <button class="btn btn-hi" disabled={!naming.to.trim()}>Rename</button>
+              <button type="button" class="btn btn-outline" onClick={() => setNaming(null)}>Cancel</button>
+            </span>
+          </form>
         </div>
       )}
       {asking && (

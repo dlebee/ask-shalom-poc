@@ -4,5 +4,5 @@ char *shalom_engine_start(int raw); // raw: no echo cancelling or clean-up. // N
 void shalom_engine_stop(void);
 int shalom_play(const char *path, int clip);
 void shalom_play_stop(void);
-void shalom_say(const char *text, int id);
+void shalom_say(const char *text, int id, float speed);
 void shalom_main_loop(void);

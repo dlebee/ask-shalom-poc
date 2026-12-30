@@ -90,9 +90,16 @@ func (b *Backend) router() *router.Router {
 	set.Open = b.w.Open
 	set.OnShow = func(tgt string, a target.AgentRef, p session.Pane) {
 		b.shown = &PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: p.Name}
+		b.SetCurrent(*b.shown)
 	}
-	set.Manage = func(_ context.Context, tgt string, a target.AgentRef, name, act string) (string, error) {
-		return b.manage(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}, act)
+	set.Manage = func(_ context.Context, tgt string, a target.AgentRef, name, act, title string) (string, error) {
+		return b.manage(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}, act, title)
+	}
+	if x := b.VoiceExtras(); len(x.Speakers) > 0 {
+		set.SetVoice = b.setVoice
+		for _, n := range x.Speakers {
+			set.Speakers = append(set.Speakers, n.ID)
+		}
 	}
 	set.OnFile = func(tgt string, a target.AgentRef, name, path string) {
 		p := PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}
@@ -101,8 +108,8 @@ func (b *Backend) router() *router.Router {
 	}
 	b.rt, b.rtKey = router.New(b.model, set, b.w.Memory), key
 	b.rt.Warm()
-	b.rt.Current = func() (string, string, bool) { // the session in the pane next to Shalom
-		f := b.Focus()
+	b.rt.Current = func() (string, string, bool) { // what the top bar shows
+		f := b.Current()
 		if f == nil {
 			return "", "", false
 		}

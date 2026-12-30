@@ -92,6 +92,14 @@ export interface Page {
 }
 
 /**
+ * Sent is one of those. Later: it was meant for when the session is done with what it is doing.
+ */
+export interface Sent {
+    "text": string;
+    "later"?: boolean;
+}
+
+/**
  * Suggestion is where a session stands and what the user could answer, by a small model on the user's machine.
  */
 export interface Suggestion {

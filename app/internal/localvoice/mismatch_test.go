@@ -31,7 +31,7 @@ func clips(t *testing.T, dir string, who int, texts []string) (out [][]float32) 
 			out = append(out, x)
 			continue
 		}
-		if _, _, err := k.say("Hi.", "heart"); err != nil {
+		if _, _, err := k.say("Hi.", "heart", 1); err != nil {
 			t.Fatal(err)
 		}
 		var a *sherpa.GeneratedAudio = k.tts.Generate(s, who, 1)

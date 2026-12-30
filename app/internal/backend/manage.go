@@ -12,7 +12,7 @@ import (
 
 // manage is what Shalom does with a session when asked to, by voice or in the chat: the actions of its menu. What
 // takes the user's yes in Claude goes on after it returns, and Shalom tells how it went.
-func (b *Backend) manage(p PaneRef, act string) (string, error) {
+func (b *Backend) manage(p PaneRef, act, title string) (string, error) {
 	var of []SessionView
 	computer := false
 	for _, a := range b.agents(context.Background()) {
@@ -62,6 +62,18 @@ func (b *Backend) manage(p PaneRef, act string) (string, error) {
 		return "Done with " + s.Name + " for now. It comes back when something happens in it.", b.SetDone(p, true)
 	case "not_done":
 		return s.Name + " is active again.", b.SetDone(p, false)
+	case "rename":
+		if title == "" {
+			return "", errors.New("ask the user for the new name")
+		}
+		go func() {
+			if to, err := b.Rename(p, title); err != nil {
+				b.report(s.Name + " isn't renamed: " + strings.TrimSuffix(err.Error(), ".") + ".")
+			} else {
+				b.report(s.Name + " is called " + to.Session + " now.")
+			}
+		}()
+		return "Renaming it to " + title + ". Claude may ask you first.", nil
 	case "archive":
 		// What goes with it is told in the menu, before it is done.
 		if s.Worktree {
@@ -100,7 +112,7 @@ func cantTake(s SessionView) string {
 // TakeOverAll has Claude ask the user for each session that can be taken over now, one after another.
 func (b *Backend) TakeOverAll(p PaneRef) (string, error) {
 	p.Session = tools.AllSessions
-	return b.manage(p, "take_over")
+	return b.manage(p, "take_over", "")
 }
 
 func (b *Backend) takeOverAll(p PaneRef, of []SessionView) (string, error) {

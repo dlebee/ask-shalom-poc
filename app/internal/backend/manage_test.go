@@ -79,3 +79,37 @@ func TestManage(t *testing.T) {
 	do("Tax letters", "archive", "Archiving", "")
 	told("Tax letters is archived.")
 }
+
+// The current session is the first one used, and then only what the user picks.
+func TestCurrent(t *testing.T) {
+	b, _, _ := setup(t)
+	if _, err := b.AddComputer(); err != nil {
+		t.Fatal(err)
+	}
+	bug, photos := *ref(t, b, "this-mac", "Checkout bug"), *ref(t, b, "this-mac", "Holiday photos")
+	if b.Current() != nil {
+		t.Fatal(b.Current())
+	}
+	b.SetFocus(bug)
+	if b.SetFocus(photos); *b.Current() != bug {
+		t.Fatal(b.Current())
+	}
+	if err := b.SetDone(bug, true); err != nil {
+		t.Fatal(err)
+	}
+	to, err := b.Rename(bug, "Checkout, blue")
+	if err != nil || to.Session != "Checkout, blue" || *b.Current() != to {
+		t.Fatal(to, err, b.Current())
+	}
+	for _, a := range b.Agents() {
+		for _, s := range a.Sessions {
+			if s.Name == to.Session && !s.Done {
+				t.Fatal("no longer done")
+			}
+		}
+	}
+	b.SetCurrent(backend.PaneRef{})
+	if b.SetFocus(photos); b.Current().Session != "" {
+		t.Fatal("picked by itself", b.Current())
+	}
+}

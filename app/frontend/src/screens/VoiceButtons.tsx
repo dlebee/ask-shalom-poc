@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { PaneRef, VoiceSetup } from '../api'
 import { SpeakerIcon, StopIcon } from '../icons'
-import { errText } from './common'
+import { errText, refName } from './common'
 
-export const whoName = (to: PaneRef | null | undefined) => (!to ? 'Shalom' : to.session ? `${to.agent} · ${to.session}` : to.agent)
+export const whoName = (to: PaneRef | null | undefined) => (to ? refName(to) : 'Shalom')
 
 // VoiceSetupBody says what listening still needs, and downloads what it can.
 export function VoiceSetupBody({ setup, onReady }: { setup: VoiceSetup; onReady?: () => void }) {

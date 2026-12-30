@@ -21,6 +21,9 @@ type Settings struct {
 	Shalom session.ModelPick `json:"shalom"`
 	// Ollama is where the local models run; empty: this Mac.
 	Ollama string `json:"ollama,omitempty"`
+	// Current is the session that Shalom takes "it" for: the first one used, until the user picks another. Without a
+	// session, they name one each time.
+	Current *PaneRef `json:"current,omitempty"`
 	// Archived are the sessions put away in this app only, by target/namespace/agent/session, and when (ms). One
 	// that is used after that is shown again.
 	Archived map[string]int64 `json:"archived,omitempty"`
@@ -29,14 +32,15 @@ type Settings struct {
 }
 
 type VoiceSettings struct {
-	Engine     string `json:"engine"` // who you are on a call with: gpt-live, else this Mac
-	Wake       bool   `json:"wake"`   // GPT Live waits for "Shalom" when a call has gone quiet
-	Quiet      int    `json:"quiet"`  // seconds of silence before GPT Live hangs up; 0 is a minute
-	PushToTalk bool   `json:"pushToTalk"`
-	LiveCall   bool   `json:"liveCall"`
-	ReadAloud  bool   `json:"readAloud"` // speak every answer, not only in a call
-	OnlyMe     bool   `json:"onlyMe"`    // hear the learned voice alone
-	Speaker    string `json:"speaker"`   // who speaks: "" is the Mac's own voice
+	Engine     string  `json:"engine"` // who you are on a call with: gpt-live, else this Mac
+	Wake       bool    `json:"wake"`   // GPT Live waits for "Shalom" when a call has gone quiet
+	Quiet      int     `json:"quiet"`  // seconds of silence before GPT Live hangs up; 0 is a minute
+	PushToTalk bool    `json:"pushToTalk"`
+	LiveCall   bool    `json:"liveCall"`
+	ReadAloud  bool    `json:"readAloud"` // speak every answer, not only in a call
+	OnlyMe     bool    `json:"onlyMe"`    // hear the learned voice alone
+	Speaker    string  `json:"speaker"`   // who speaks: "" is the Mac's own voice
+	Speed      float64 `json:"speed"`     // how fast: 1 is as it is, 0 the same
 }
 
 func defaultSettings() Settings {

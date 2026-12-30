@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -117,36 +118,68 @@ func (c *client) SendLater(ctx context.Context, name, text string) error {
 	return c.send(ctx, name, text, true)
 }
 
+// given is a text that a session has taken, until it is in the conversation.
+type given struct {
+	session.Sent
+	at time.Time
+}
+
+// onTheirWay are the texts given to a session that aren't in its conversation yet. Those of a session that has stopped
+// long ago won't get there any more. c.mu is held.
+func (c *claude) onTheirWay(id, state string, msgs []session.Message) []session.Sent {
+	var out []session.Sent
+	c.given[id] = slices.DeleteFunc(c.given[id], func(g given) bool {
+		over := state != string(v1.SessionRunning) && state != string(v1.SessionNeedsYou) && c.now().Sub(g.at) > arrives
+		if over || asked(msgs, sent{text: g.Text, at: g.at}) >= 0 {
+			return true
+		}
+		out = append(out, g.Sent)
+		return false
+	})
+	return out
+}
+
 func (c *client) send(ctx context.Context, name, text string, later bool) error {
+	id, err := c.sendTo(ctx, name, text, later)
+	if err == nil && id != "" {
+		c.c.mu.Lock()
+		defer c.c.mu.Unlock()
+		c.c.given[id] = append(c.c.given[id], given{session.Sent{Text: strings.TrimSpace(text), Later: later}, c.c.now()})
+	}
+	return err
+}
+
+// sendTo returns the session that has it now, "" when the text was the answer to its question.
+func (c *client) sendTo(ctx context.Context, name, text string, later bool) (string, error) {
 	c.c.mu.Lock()
 	c.c.at = time.Time{} // it may have been opened just now
 	c.c.mu.Unlock()
 	r, err := c.c.find(ctx, name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if r.State == string(v1.SessionNeedsYou) && r.AskThere {
-		return fmt.Errorf("not sent: %s is asking you something. Answer it in Claude first", r.Name)
+		return "", fmt.Errorf("not sent: %s is asking you something. Answer it in Claude first", r.Name)
 	}
 	if r.ours || r.State == session.Asleep {
 		if text = strings.TrimSpace(text); text == "" {
-			return errors.New("nothing to send")
+			return "", errors.New("nothing to send")
 		}
 		if r.State == string(v1.SessionNeedsYou) {
-			return c.c.answer(r, false, text)
+			return "", c.c.answer(r, false, text)
 		}
-		return c.c.wake(r, text, later)
+		return r.id, c.c.wake(r, text, later)
 	}
 	box := c.c.box(r)
 	if box == "" {
 		if LinkState(ClaudeDir()) == LinkMissing {
-			return fmt.Errorf("not sent: %s is open in Claude right now. To write to open sessions from here, install the extension in Settings, next to This Mac", r.Name)
+			return "", fmt.Errorf("not sent: %s is open in Claude right now. To write to open sessions from here, install the extension in Settings, next to This Mac", r.Name)
 		}
-		return fmt.Errorf("not sent: %s is open in Claude since before the extension was installed. It takes messages once Claude has started it again: quit Claude and open it", r.Name)
+		return "", fmt.Errorf("not sent: %s is open in Claude since before the extension was installed. It takes messages once Claude has started it again: quit Claude and open it", r.Name)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return errors.New("nothing to send")
+		return "", errors.New("nothing to send")
 	}
 	kind := ".now.txt"
 	if later {
@@ -154,13 +187,13 @@ func (c *client) send(ctx context.Context, name, text string, later bool) error 
 	}
 	file, err := put(box, kind, c.c.now(), text)
 	if err != nil {
-		return fmt.Errorf("not sent to %s: %w", r.Name, err)
+		return "", fmt.Errorf("not sent to %s: %w", r.Name, err)
 	}
 	c.c.mu.Lock()
 	c.c.sent[r.id] = sent{text: text, at: c.c.now(), busy: c.c.now(), file: file}
 	c.c.at = time.Time{} // it is running from now on
 	c.c.mu.Unlock()
-	return nil
+	return r.id, nil
 }
 
 // put leaves text in a box in one step, so it is never read half written.

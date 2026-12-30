@@ -36,7 +36,7 @@ func (k *kokoro) present() bool {
 	return err == nil
 }
 
-func (k *kokoro) say(text, speaker string) ([]float32, int, error) {
+func (k *kokoro) say(text, speaker string, speed float64) ([]float32, int, error) {
 	id, ok := speakerIDs[speaker]
 	if !ok || !k.present() {
 		return nil, 0, errors.New("no such speaker here")
@@ -56,7 +56,7 @@ func (k *kokoro) say(text, speaker string) ([]float32, int, error) {
 		k.idle = time.AfterFunc(idleAfter, k.close) // it takes half a gigabyte
 	}
 	k.idle.Reset(idleAfter)
-	a := k.tts.Generate(text, id, 1)
+	a := k.tts.Generate(text, id, float32(speed))
 	if a == nil || len(a.Samples) == 0 {
 		return nil, 0, errors.New("the speaker said nothing")
 	}

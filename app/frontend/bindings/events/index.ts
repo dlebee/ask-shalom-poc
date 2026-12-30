@@ -24,6 +24,11 @@ export const Chat = "chat";
 export const Context = "context";
 
 /**
+ * Name of the custom event "current".
+ */
+export const Current = "current";
+
+/**
  * Name of the custom event "file".
  */
 export const File = "file";
@@ -32,6 +37,16 @@ export const File = "file";
  * Name of the custom event "focus".
  */
 export const Focus = "focus";
+
+/**
+ * Name of the custom event "renamed".
+ */
+export const Renamed = "renamed";
+
+/**
+ * Name of the custom event "settings".
+ */
+export const Settings = "settings";
 
 /**
  * Name of the custom event "sign-in".

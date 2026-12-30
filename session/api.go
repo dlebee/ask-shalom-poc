@@ -200,6 +200,14 @@ type Chat struct {
 	// Available is false when this session has no conversation to show, only its terminal.
 	Available bool      `json:"available"`
 	Messages  []Message `json:"messages"`
+	// Sent are messages on their way: the program has them, but not in its conversation yet.
+	Sent []Sent `json:"sent,omitempty"`
+}
+
+// Sent is one of those. Later: it was meant for when the session is done with what it is doing.
+type Sent struct {
+	Text  string `json:"text"`
+	Later bool   `json:"later,omitempty"`
 }
 
 // Suggestion is where a session stands and what the user could answer, by a small model on the user's machine.

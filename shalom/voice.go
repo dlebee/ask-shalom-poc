@@ -55,8 +55,9 @@ type VoiceHinter interface{ Hint(names []string) }
 
 // VoiceOptions are the owner's choices.
 type VoiceOptions struct {
-	OnlyMe  bool   // listen to the learned voice alone
-	Speaker string // who speaks: "" is the system's voice, else a VoiceName.ID
+	OnlyMe  bool    // listen to the learned voice alone
+	Speaker string  // who speaks: "" is the system's voice, else a VoiceName.ID
+	Speed   float64 // 1 is as it is, 0 the same
 }
 
 // VoiceExtras is what a Voice can do beyond hearing and speaking, and what that still needs.

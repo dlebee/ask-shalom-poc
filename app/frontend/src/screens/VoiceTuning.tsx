@@ -40,6 +40,8 @@ export function VoiceTuning({ v, save, onSettings }: Props) {
   useEffect(() => { load() }, [])
   const mine = useExtra('mine', setX)
   const speakers = useExtra('speakers', (e) => { setX(e); if (!e.speakersMB && !v.speaker) save({ speaker: 'heart' }) })
+  const [speed, setSpeed] = useState(v.speed || 1)
+  useEffect(() => setSpeed(v.speed || 1), [v.speed])
   const [playing, setPlaying] = useState('')
   const [error, setError] = useState('')
   useEffect(() => on<string>(EV.Speaking, setPlaying), [])
@@ -86,6 +88,11 @@ export function VoiceTuning({ v, save, onSettings }: Props) {
             ))}
           </div>
         )}
+        <label class="speed">
+          <span><b>Speed</b> {speed === 1 ? 'normal' : `${speed}×`}</span>
+          <input type="range" min={0.7} max={1.6} step={0.05} value={speed} aria-label="How fast Shalom speaks" onInput={(e) => setSpeed(Number(e.currentTarget.value))} onChange={(e) => save({ speed: Number(e.currentTarget.value) })} />
+        </label>
+        <p class="note">You can also say it: “speak faster”, or “use Fenrir's voice”. On a call with GPT Live, GPT speaks with its own voice.</p>
         {error && <p class="form-error" role="alert">{error}</p>}
       </section>
       {teach && <Teach onClose={() => { setTeach(false); load() }} onSettings={onSettings} />}

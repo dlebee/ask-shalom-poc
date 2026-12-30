@@ -68,6 +68,7 @@ func TestManage(t *testing.T) {
 		"Take over the password vault session":                                  {"take_over", "Password vault"},
 		"Give this session back to Claude":                                      {"give_back", "Takeover test"},
 		"I'm done with the password vault for now":                              {"done", "Password vault"},
+		"Call this session Blue header":                                         {"rename", "Takeover test"},
 		"Archive the website copy session":                                      {"archive", "Website copy"},
 	} {
 		t.Run(q, func(t *testing.T) {
@@ -78,13 +79,50 @@ func TestManage(t *testing.T) {
 			}
 			defer done()
 			set := tools.New(nil)
-			set.Manage = func(context.Context, string, target.AgentRef, string, string) (string, error) { return "", nil }
+			set.Manage = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
+			set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "michael", "fenrir"}
 			a, err := m.Chat(t.Context(), []shalom.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: with}, {Role: "user", Content: q}}, New(m, set, nil).schema())
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("%+v %q", a.ToolCalls, a.Content)
 			if len(a.ToolCalls) == 0 || a.ToolCalls[0].Name != "manage_session" || a.ToolCalls[0].Arguments["action"] != want[0] || a.ToolCalls[0].Arguments["session"] != want[1] && (want[1] != "all" || a.ToolCalls[0].Arguments["agent"] != "all") {
+				t.Fail()
+			}
+		})
+	}
+}
+
+// TestSwitch: another current session, and its own voice, are its to change.
+func TestSwitch(t *testing.T) {
+	name := os.Getenv("ROUTE_MODEL")
+	if name == "" {
+		t.Skip("ROUTE_MODEL is not set")
+	}
+	const mac = `- agent id "this-mac": The user's own computer. Program claude. Sessions: Password vault (ready, Claude Desktop has it); Takeover test (ready, Ask Shalom has it)
+`
+	with := strings.Replace(note, "Current session: agent id \"home/agents/coder\", session \"panes\"", mac+"Current session: agent id \"this-mac\", session \"Takeover test\" (Ask Shalom has it)", 1)
+	for q, want := range map[string][3]string{
+		"Switch to the password vault session": {"show_pane", "session", "Password vault"},
+		"Let's try Fenrir":                     {"set_voice", "speaker", "fenrir"},
+		"Can you speak a bit faster?":          {"set_voice", "pace", "faster"},
+	} {
+		t.Run(q, func(t *testing.T) {
+			t.Parallel()
+			m, done, err := models.New(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer done()
+			set := tools.New(nil)
+			set.Manage = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
+			set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "michael", "fenrir"}
+			a, err := m.Chat(t.Context(), []shalom.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: with}, {Role: "user", Content: q}}, New(m, set, nil).schema())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%+v %q", a.ToolCalls, a.Content)
+			if len(a.ToolCalls) == 0 || a.ToolCalls[0].Name != want[0] || a.ToolCalls[0].Arguments[want[1]] != want[2] {
 				t.Fail()
 			}
 		})

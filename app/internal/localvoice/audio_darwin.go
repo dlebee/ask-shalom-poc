@@ -173,7 +173,7 @@ func shalomSaid(id C.int, p *C.float, n, rate C.int) {
 }
 
 // render makes text into sound with the system's synthesizer, kept in this process.
-func render(ctx context.Context, text string) ([]float32, int, error) {
+func render(ctx context.Context, text string, speed float64) ([]float32, int, error) {
 	r := &rendering{done: make(chan struct{})}
 	said.Lock()
 	if said.reqs == nil {
@@ -185,7 +185,7 @@ func render(ctx context.Context, text string) ([]float32, int, error) {
 	said.Unlock()
 	c := C.CString(text)
 	defer C.free(unsafe.Pointer(c))
-	C.shalom_say(c, id)
+	C.shalom_say(c, id, C.float(speed))
 	var err error
 	select {
 	case <-r.done:

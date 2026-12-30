@@ -30,7 +30,7 @@ export function useConversation(p: PaneRef, every = 1000): Conversation | null {
   return talk
 }
 
-const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
+export const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 export function SessionChat({ pane, own, talk, agent, sent, late, onSeen, onAnswer }: {
   pane: PaneRef; own: boolean; talk: Conversation | null; agent: string; sent: string[]; late?: string[]

@@ -44,11 +44,12 @@ type claude struct {
 	temp []string // sessions in these folders aren't the owner's work
 	now  func() time.Time
 
-	mu   sync.Mutex // held while claude runs: whoever comes meanwhile gets the same list
-	rows []row
-	at   time.Time
-	ids  map[string]string // every name seen -> its session, to know one again after a rename
-	sent map[string]sent   // by session: words given to it that it hasn't answered yet
+	mu    sync.Mutex // held while claude runs: whoever comes meanwhile gets the same list
+	rows  []row
+	at    time.Time
+	ids   map[string]string  // every name seen -> its session, to know one again after a rename
+	sent  map[string]sent    // by session: words given to it that it hasn't answered yet
+	given map[string][]given // on their way, by session
 
 	alive func(pid int) bool
 	show  func(url string) error // open.go
@@ -71,7 +72,7 @@ type claude struct {
 
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
-	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, mods: modDir(home), alive: alive, show: show, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
+	return &claude{run: runClaude, home: real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, show: show, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }

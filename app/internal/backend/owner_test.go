@@ -41,17 +41,25 @@ func TestAsksManage(t *testing.T) {
 		"I'm done with this session for now.":             "done",
 		"Mark this session as done":                       "done",
 		"Archive this session, please.":                   "archive",
+		"Rename this session to Blue Header.":             "rename Blue Header",
+		"Can you call this session “Checkout, part 2”":    "rename Checkout, part 2",
 		// Work for the session.
-		"Take over this session button should be bigger":           "",
-		"Take it over from where you stopped":                      "",
-		"Take this over":                                           "",
-		"Give it back to the user as JSON":                         "",
-		"I'm done with this function, delete it":                   "",
-		"Archive this session log to the backup folder":            "",
-		"I want to be able to take over all the sessions by voice": "",
-		"Don't archive this session":                               "",
+		"Rename this session variable to currentUser":                                      "",
+		"Rename this function to load":                                                     "",
+		"Call this session API from the settings page and show what comes back in a table": "",
+		"Take over this session button should be bigger":                                   "",
+		"Take it over from where you stopped":                                              "",
+		"Take this over":                                                                   "",
+		"Give it back to the user as JSON":                                                 "",
+		"I'm done with this function, delete it":                                           "",
+		"Archive this session log to the backup folder":                                    "",
+		"I want to be able to take over all the sessions by voice":                         "",
+		"Don't archive this session":                                                       "",
 	} {
-		act, all := asksManage(text)
+		act, all, title := asksManage(text)
+		if title != "" {
+			act += " " + title
+		}
 		if all {
 			act += " all"
 		}

@@ -149,7 +149,7 @@ static AVSpeechSynthesisVoice *bestVoice(void) {
 
 // shalom_say hands the sound of text to shalomSaid in pieces; the empty piece is the end. It needs the
 // app's main run loop.
-void shalom_say(const char *text, int id) {
+void shalom_say(const char *text, int id, float speed) {
   NSString *t = @(text);
   dispatch_async(dispatch_get_main_queue(), ^{
     static AVSpeechSynthesizer *synth; // the first use takes a second, later ones 30 ms
@@ -160,6 +160,8 @@ void shalom_say(const char *text, int id) {
     }
     AVSpeechUtterance *u = [AVSpeechUtterance speechUtteranceWithString:t];
     if (voice) u.voice = voice;
+    // The scale isn't even: 0.5 is normal, and near 0.6 it is twice as fast.
+    u.rate = AVSpeechUtteranceDefaultSpeechRate + (speed > 1 ? (speed - 1) * 0.16f : (speed - 1) * 0.9f);
     [synth writeUtterance:u toBufferCallback:^(AVAudioBuffer *b) {
       AVAudioPCMBuffer *p = (AVAudioPCMBuffer *)b;
       if (![p isKindOfClass:AVAudioPCMBuffer.class]) return;

@@ -138,6 +138,11 @@ export interface Conversation {
      */
     "available": boolean;
     "messages": session$0.Message[] | null;
+
+    /**
+     * on their way, also those said on a call
+     */
+    "sent"?: session$0.Sent[] | null;
     "state": string;
     "ask"?: string;
 
@@ -264,6 +269,14 @@ export interface ProgramChoice {
     "kind": string;
     "label": string;
     "available": boolean;
+}
+
+/**
+ * Renamed is a session that goes by another name.
+ */
+export interface Renamed {
+    "from": PaneRef;
+    "to": PaneRef;
 }
 
 /**
@@ -419,6 +432,12 @@ export interface Settings {
     "ollama"?: string;
 
     /**
+     * Current is the session that Shalom takes "it" for: the first one used, until the user picks another. Without a
+     * session, they name one each time.
+     */
+    "current"?: PaneRef | null;
+
+    /**
      * Archived are the sessions put away in this app only, by target/namespace/agent/session, and when (ms). One
      * that is used after that is shown again.
      */
@@ -553,6 +572,11 @@ export interface VoiceSettings {
      * who speaks: "" is the Mac's own voice
      */
     "speaker": string;
+
+    /**
+     * how fast: 1 is as it is, 0 the same
+     */
+    "speed": number;
 }
 
 export type VoiceSetup = shalom$0.VoiceSetup;

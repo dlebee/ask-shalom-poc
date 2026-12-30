@@ -39,7 +39,7 @@ type Tool struct {
 }
 
 // ManageActions are what manage_session can do.
-var ManageActions = []string{"take_over", "give_back", "done", "not_done", "archive"}
+var ManageActions = []string{"take_over", "give_back", "done", "not_done", "archive", "rename"}
 
 // AllSessions stands for every session of an agent.
 const AllSessions = "all"
@@ -56,7 +56,10 @@ type Set struct {
 	OnFile func(tgt string, a target.AgentRef, sessionName, path string)
 	// Manage does with a session (or "all") what isn't said to it: one of ManageActions. Nil where there is no app.
 	// No agent is the user's computer.
-	Manage func(ctx context.Context, tgt string, a target.AgentRef, sessionName, action string) (string, error)
+	Manage func(ctx context.Context, tgt string, a target.AgentRef, sessionName, action, title string) (string, error)
+	// SetVoice changes how Shalom itself speaks, and says how it does now. Nil where there is no app.
+	SetVoice func(speaker, pace string) (string, error)
+	Speakers []string // who can speak
 	// Open opens a target from its ref; nil is target.Open (the registered platforms).
 	Open target.Opener
 
@@ -302,6 +305,14 @@ func agentName(e entry) string {
 	return e.Agent.Metadata.Name
 }
 
+// place is what to call a session: one of the user's own computer goes by its name alone.
+func place(e entry, c target.SessionClient, name string) string {
+	if _, here := c.(target.Here); here {
+		return name
+	}
+	return agentName(e) + "/" + name
+}
+
 // withSession resolves the agent and runs f with its session client.
 func (s *Set) withSession(ctx context.Context, args map[string]any, f func(e entry, c target.SessionClient) (string, error)) (string, error) {
 	e, err := s.resolve(ctx, str(args, "agent"), str(args, "target"))
@@ -353,7 +364,7 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "read_panes", Description: "Read the status panes (one line per session) of one agent, or of every agent when agent is empty. Use it for 'what is going on' questions.",
 			Parameters: obj(map[string]any{"agent": prop("string", "Optional agent; empty for all agents."), "target": targetP})},
 			Call: s.readPanes},
-		{Tool: shalom.Tool{Name: "show_pane", Description: "Bring one session's pane forward on the user's screen.",
+		{Tool: shalom.Tool{Name: "show_pane", Description: "Bring one session forward on the user's screen and make it the current one. Also for 'switch to it' and 'let's talk about it'.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Terminal: true, Call: s.showPane},
 		{Tool: shalom.Tool{Name: "show_file", Description: "Open a page or file an agent already made (a report, dashboard, picture or document) on the user's screen. Use it for 'show me the report'. To have a new page made, send the request to the agent: it can show pages on its pane.",
@@ -400,9 +411,20 @@ func (s *Set) Tools() []Tool {
 		for _, a := range ManageActions {
 			acts = append(acts, a)
 		}
-		all = append(all, Tool{Tool: shalom.Tool{Name: "manage_session", Description: "Take over (own) a session of the user's computer from Claude Desktop, give it back, mark it done for now or not_done, or archive it. Nothing is said to the session.",
-			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "The session; \"all\" to take over or give back every one."), "action": map[string]any{"type": "string", "enum": acts, "description": "done: the user has finished with it for now. give_back: only when they say to give it back."}, "target": targetP}, "agent", "session", "action")},
+		all = append(all, Tool{Tool: shalom.Tool{Name: "manage_session", Description: "Take over (own) a session of the user's computer from Claude Desktop, give it back, mark it done for now or not_done, archive or rename it. Nothing is said to the session.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "The session; \"all\" to take over or give back every one."), "action": map[string]any{"type": "string", "enum": acts, "description": "done: the user has finished with it for now. give_back: only when they say to give it back."}, "title": prop("string", "rename: its new name."), "target": targetP}, "agent", "session", "action")},
 			Terminal: true, Call: s.manageSession})
+	}
+	if s.SetVoice != nil {
+		who := []any{}
+		for _, x := range s.Speakers {
+			who = append(who, x)
+		}
+		all = append(all, Tool{Tool: shalom.Tool{Name: "set_voice", Description: "Change your own voice or how fast you speak, when the user asks for that.",
+			Parameters: obj(map[string]any{"speaker": map[string]any{"type": "string", "enum": who}, "pace": map[string]any{"type": "string", "enum": []any{"slower", "faster", "normal"}}})},
+			Terminal: true, Call: func(_ context.Context, args map[string]any) (string, error) {
+				return s.SetVoice(str(args, "speaker"), str(args, "pace"))
+			}})
 	}
 	return all
 }
@@ -427,7 +449,7 @@ func (s *Set) manageSession(ctx context.Context, args map[string]any) (string, e
 		}
 	}
 	defer s.invalidate()
-	return s.Manage(ctx, e.Target, target.AgentRef{Namespace: e.Agent.Metadata.Namespace, Name: e.Agent.Metadata.Name}, name, act)
+	return s.Manage(ctx, e.Target, target.AgentRef{Namespace: e.Agent.Metadata.Namespace, Name: e.Agent.Metadata.Name}, name, act, str(args, "title"))
 }
 
 // Lookup returns a tool by name.
@@ -928,7 +950,7 @@ func (s *Set) sendToSession(ctx context.Context, args map[string]any) (string, e
 		if err := c.Send(ctx, str(args, "session"), text); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Sent to %s/%s.", agentName(e), str(args, "session")), nil
+		return "Sent to " + place(e, c, str(args, "session")) + ".", nil
 	})
 }
 
@@ -1071,7 +1093,7 @@ func (s *Set) answer(ctx context.Context, args map[string]any) (string, error) {
 		if !approve {
 			word = "Declined"
 		}
-		return fmt.Sprintf("%s for %s/%s.", word, agentName(e), str(args, "session")), nil
+		return word + " for " + place(e, c, str(args, "session")) + ".", nil
 	})
 }
 

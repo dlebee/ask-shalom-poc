@@ -268,3 +268,28 @@ func TestSaidMidway(t *testing.T) {
 		t.Error(m)
 	}
 }
+
+// A message is shown as on its way until it is in the conversation, or won't get there any more.
+func TestOnTheirWay(t *testing.T) {
+	c := newClaude()
+	now := time.Now()
+	c.now = func() time.Time { return now }
+	put := func() {
+		c.given["a"] = []given{{session.Sent{Text: "one"}, now}, {session.Sent{Text: "two", Later: true}, now}}
+	}
+	put()
+	if s := c.onTheirWay("a", "running", nil); len(s) != 2 || !s[1].Later {
+		t.Fatal(s)
+	}
+	said := []session.Message{{Role: session.RoleYou, Text: "one", At: now.Format(time.RFC3339)}}
+	if s := c.onTheirWay("a", "running", said); len(s) != 1 || s[0].Text != "two" {
+		t.Fatal(s)
+	}
+	now = now.Add(time.Hour)
+	if s := c.onTheirWay("a", "running", said); len(s) != 1 {
+		t.Fatal("dropped while it works", s)
+	}
+	if s := c.onTheirWay("a", "idle", said); len(s) != 0 {
+		t.Fatal(s)
+	}
+}

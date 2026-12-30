@@ -41,6 +41,11 @@ func (c *client) Chat(ctx context.Context, name string) (session.Chat, error) {
 		return session.Chat{}, err
 	}
 	chat, err := c.c.talk.read(transcript(c.c.home, r.id))
+	if err == nil {
+		c.c.mu.Lock()
+		chat.Sent = c.c.onTheirWay(r.id, r.State, chat.Messages)
+		c.c.mu.Unlock()
+	}
 	return allowed(chat, r.dir), err
 }
 

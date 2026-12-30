@@ -158,6 +158,9 @@ func TestLinkForReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	cl.at = time.Time{}
+	if taken, err := cl.request(t.Context(), filepath.Join(cl.mods, id+".in"), renames, []byte(`{"session":"local_other","title":"Blue header"}`), answers, nil); !taken || err != nil {
+		t.Error(taken, err)
+	}
 	if err := cl.archive(t.Context(), "local_other", true); err != nil {
 		t.Error(err)
 	}
@@ -165,7 +168,7 @@ func TestLinkForReal(t *testing.T) {
 		t.Error(err)
 	}
 	b, _ := os.ReadFile(asked)
-	if string(b) != `["archive_session", "local_other"]`+"\n"+`["unarchive_session", "local_other"]`+"\n" {
+	if string(b) != `["set_session_title", "local_other", "Blue header"]`+"\n"+`["archive_session", "local_other"]`+"\n"+`["unarchive_session", "local_other"]`+"\n" {
 		t.Errorf("asked %q", b)
 	}
 	_ = in.Close()

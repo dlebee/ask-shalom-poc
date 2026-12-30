@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -369,15 +370,18 @@ var errNoSynth = errors.New("the system's speech synthesizer didn't answer")
 // synthesizer has no run loop to work on.
 func (v *Voice) toWAV(ctx context.Context, text, path string) error {
 	v.mu.Lock()
-	slow, speaker := v.slow, v.opt.Speaker
+	slow, speaker, speed := v.slow, v.opt.Speaker, v.opt.Speed
 	v.mu.Unlock()
+	if speed <= 0 {
+		speed = 1
+	}
 	if speaker != "" {
-		if s, rate, err := v.k.say(text, speaker); err == nil {
+		if s, rate, err := v.k.say(text, speaker, speed); err == nil {
 			return errors.Join(ctx.Err(), os.WriteFile(path, wavBytes(s, rate), 0o600))
 		}
 	}
 	if !slow {
-		s, rate, err := render(ctx, text)
+		s, rate, err := render(ctx, text, speed)
 		if err == nil {
 			return os.WriteFile(path, wavBytes(s, rate), 0o600)
 		}
@@ -388,7 +392,7 @@ func (v *Voice) toWAV(ctx context.Context, text, path string) error {
 		v.slow = true
 		v.mu.Unlock()
 	}
-	cmd := exec.CommandContext(ctx, "/usr/bin/say", "-o", path, "--data-format=LEI16@22050", "-f", "-")
+	cmd := exec.CommandContext(ctx, "/usr/bin/say", "-o", path, "--data-format=LEI16@22050", "-r", strconv.Itoa(int(175*speed)), "-f", "-")
 	cmd.Stdin = strings.NewReader(text)
 	return cmd.Run()
 }

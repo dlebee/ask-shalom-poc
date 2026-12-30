@@ -139,3 +139,7 @@ export function OpenThere({ pane }: { pane: PaneRef }) {
     </div>
   )
 }
+
+// refName is what to call a session: one of this Mac goes by its own name.
+export const refName = (p: { target: string; agent: string; session?: string }) =>
+  !p.session ? p.agent : p.target === 'this-mac' ? p.session : `${p.agent} · ${p.session}`

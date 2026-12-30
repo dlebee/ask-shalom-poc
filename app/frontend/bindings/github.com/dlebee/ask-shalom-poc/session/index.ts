@@ -8,6 +8,7 @@ export type {
     Model,
     ModelPick,
     Page,
+    Sent,
     Suggestion,
     Window,
     Workspace,

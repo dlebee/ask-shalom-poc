@@ -1,12 +1,13 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-// Takes what the Ask Shalom app leaves for this session, messages and requests to archive a session, and nothing
-// else: no microphone, no network, and it reads nothing that is said here. The app's side is target/local/send.go
+// Takes what the Ask Shalom app leaves for this session, messages and requests to archive or rename a session, and
+// nothing else: no microphone, no network, and it reads nothing that is said here. The app's side is target/local/send.go
 // and archive.go.
 //
 // While the session is open, <id>.json in ~/.shalom/claude says that it takes messages. Each file <id>.in/*.txt is
 // one message, taken once, in the order of their names. For one that can't be delivered, <name>.refused says why.
-// <name>.archive asks Claude Desktop to archive a session, or to bring one back; <name>.done says that it did.
+// <name>.archive asks Claude Desktop to archive a session, or to bring one back, <name>.rename to give one another
+// name; <name>.done says that it did.
 //
 // <name>.handover asks for the session itself. Only the user gives it, here in Claude: then <id>.shalom says that Ask
 // Shalom has it, and this process ends, so that never two go on with one conversation. While that file is there, a
@@ -25,7 +26,7 @@ const box = () => `${dir}/${id}.in`
 const away = () => `${dir}/${id}.shalom`
 
 const announce = async ($: $) => {
-  await $.fs.write(`${about()}.part`, JSON.stringify({ id, pid, can: 'archive handover' }))
+  await $.fs.write(`${about()}.part`, JSON.stringify({ id, pid, can: 'archive handover rename' }))
   await $.fs.rename(`${about()}.part`, about())
 }
 
@@ -37,6 +38,20 @@ const archive = async ($: $, at: string) => {
     const want = JSON.parse(await $.fs.read(mine)) as { session: string; archive: boolean }
     const r = await $.mcp.call('ccd_session_mgmt', want.archive ? 'archive_session' : 'unarchive_session',
       { session_id: want.session, ...(want.archive ? { reason: 'You chose Archive in Ask Shalom' } : {}) })
+    if (r.isError) throw new Error(r.content.map(b => ('text' in b ? String(b.text) : '')).join(' '))
+    await $.fs.write(`${answer}.done`, '')
+  } catch (e) {
+    await $.fs.write(`${answer}.refused`, why(e))
+  } finally { await $.fs.remove(mine).catch(() => {}) }
+}
+
+const rename = async ($: $, at: string) => {
+  const mine = `${at}.taken`
+  try { await $.fs.rename(at, mine) } catch { return }
+  const answer = at.slice(0, -'.rename'.length)
+  try {
+    const want = JSON.parse(await $.fs.read(mine)) as { session: string; title: string }
+    const r = await $.mcp.call('ccd_session_mgmt', 'set_session_title', { session_id: want.session, title: want.title })
     if (r.isError) throw new Error(r.content.map(b => ('text' in b ? String(b.text) : '')).join(' '))
     await $.fs.write(`${answer}.done`, '')
   } catch (e) {
@@ -113,6 +128,7 @@ const take = async ($: $) => {
     if (!(await $.fs.exists(box()))) return
     const all = (await $.fs.list(box())).map(f => f.name)
     for (const name of all.filter(n => n.endsWith('.archive'))) void archive($, `${box()}/${name}`).catch(() => {}) // may wait for the user
+    for (const name of all.filter(n => n.endsWith('.rename'))) void rename($, `${box()}/${name}`).catch(() => {}) // the same
     for (const name of all.filter(n => n.endsWith('.handover'))) void handOver($, `${box()}/${name}`).catch(() => {})
     const names = all.filter(n => n.endsWith('.txt')).sort()
     for (const name of names) {

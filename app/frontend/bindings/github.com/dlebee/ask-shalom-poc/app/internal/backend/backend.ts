@@ -117,6 +117,13 @@ export function CreateAgent(req: $models.CreateAgentRequest): $CancellablePromis
     return $Call.ByID(2157760401, req);
 }
 
+/**
+ * Current is the session Shalom takes "it" for, nil before the first.
+ */
+export function Current(): $CancellablePromise<$models.PaneRef | null> {
+    return $Call.ByID(4025437857);
+}
+
 export function Focus(): $CancellablePromise<$models.PaneRef | null> {
     return $Call.ByID(4099357420);
 }
@@ -297,6 +304,13 @@ export function RemoveTarget(name: string): $CancellablePromise<$models.Settings
 }
 
 /**
+ * Rename gives a session another name, in its own program too, which may ask the user first.
+ */
+export function Rename(p: $models.PaneRef, name: string): $CancellablePromise<$models.PaneRef> {
+    return $Call.ByID(3334439782, p, name);
+}
+
+/**
  * ResizeAgent changes the fields size has. The agent starts again, whatever its sessions are doing: the
  * window has asked.
  */
@@ -369,6 +383,13 @@ export function SendLater(p: $models.PaneRef, text: string): $CancellablePromise
  */
 export function SendToAgent(p: $models.PaneRef, text: string): $CancellablePromise<$models.PaneRef> {
     return $Call.ByID(1903738052, p, text);
+}
+
+/**
+ * SetCurrent picks another. Without a session, none is meant unless the user names it.
+ */
+export function SetCurrent(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(11587657, p);
 }
 
 /**

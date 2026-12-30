@@ -514,7 +514,7 @@ func (b *Backend) outcome(ctx context.Context, run *voiceRun, d delivery, err er
 		defer leave(false)
 		if d.follow != nil { // Shalom passed it on: stay for the answer, unless you say something else
 			d.pane = d.follow
-			say("Sent to "+d.pane.Agent+".", "")
+			say("Sent to "+b.called(*d.pane)+".", "")
 			if ctx.Err() != nil {
 				return
 			}
@@ -594,12 +594,12 @@ const signIn = "sign in:"
 // question is what a waiting session asks, said aloud, and remembers that you heard it.
 func (b *Backend) question(run *voiceRun, p PaneRef, s SessionView) string {
 	if strings.HasPrefix(s.Ask, signIn) {
-		return p.Agent + " has to be signed in first."
+		return b.called(p) + " has to be signed in first."
 	}
 	b.mu.Lock()
 	run.asked[p] = s.Ask
 	b.mu.Unlock()
-	return p.Agent + " needs you. " + session.Aloud(s.Ask) + ". Yes or no?"
+	return b.called(p) + " needs you. " + session.Aloud(s.Ask) + ". Yes or no?"
 }
 
 // delivery is where your words went.
@@ -638,12 +638,12 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 	}
 	if ref, _ := b.ref(p.Target); isComputer(ref) && asksOwner(text) { // the session itself doesn't know
 		return delivery{unanswered: session.OwnerWords(s.Owner)}, nil
-	} else if act, all := asksManage(text); isComputer(ref) && act != "" { // nor can it do this
+	} else if act, all, title := asksManage(text); isComputer(ref) && act != "" { // nor can it do this
 		at := p
 		if all {
 			at.Session = tools.AllSessions
 		}
-		says, err := b.manage(at, act)
+		says, err := b.manage(at, act, title)
 		if err != nil {
 			says = strings.TrimSuffix(err.Error(), ".") + "."
 		}
@@ -663,7 +663,7 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 		return delivery{unanswered: "I'm not sure that was you. Say it again a little longer, like: yes, go ahead. Or click Approve."}, nil
 	}
 	if !clear {
-		return delivery{unanswered: "I didn't send that: " + p.Agent + " is waiting for a yes or a no. " + session.Aloud(s.Ask)}, nil
+		return delivery{unanswered: "I didn't send that: " + b.called(p) + " is waiting for a yes or a no. " + session.Aloud(s.Ask)}, nil
 	}
 	return delivery{pane: &p}, b.AnswerSession(p, yes)
 }
@@ -765,14 +765,19 @@ var manageAsks = []struct {
 	{"archive", false, regexp.MustCompile(asksTo + `archive ` + oneOf + forNow)},
 }
 
+var renameAsk = regexp.MustCompile(asksTo + `(?:rename ` + oneOf + ` (?:to|as)|(?:call|name) ` + oneOf + `|change the (?:name|title) of ` + oneOf + ` to) ["“]?(.+?)["”]?[.!]?$`)
+
 // asksManage: what to do with the session of the call, or with all, "" if it asks for nothing of the kind.
-func asksManage(text string) (act string, all bool) {
+func asksManage(text string) (act string, all bool, title string) {
+	if m := renameAsk.FindStringSubmatch(text); m != nil && len(strings.Fields(m[len(m)-1])) <= 8 {
+		return "rename", false, m[len(m)-1]
+	}
 	for _, m := range manageAsks {
 		if m.re.MatchString(text) {
-			return m.act, m.all
+			return m.act, m.all, ""
 		}
 	}
-	return "", false
+	return "", false, ""
 }
 
 // yesNo reads a spoken answer to a question that lets an agent act. Only a plain yes is a yes:

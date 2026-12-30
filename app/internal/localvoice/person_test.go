@@ -126,7 +126,7 @@ func TestSpeakers(t *testing.T) {
 	defer v.Close()
 	for i, s := range []string{"Hi.", "Reviewer finished the pipeline report.", "It's still open and waiting for your next message."} {
 		t0 := time.Now()
-		x, rate, err := v.k.say(s, "heart")
+		x, rate, err := v.k.say(s, "heart", 1)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -50,14 +50,14 @@ func (c *client) Unarchive(ctx context.Context, id string) error {
 }
 
 // carriers are the boxes of the sessions that can pass it on, that of the session itself last: archiving ends it.
-func (c *claude) carriers(host string) []string {
+func (c *claude) carriers(host, what string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var out []string
 	self := map[string]bool{}
 	for _, r := range c.rows {
 		a, ok := about(filepath.Join(c.mods, r.id+".json"))
-		if r.host == "" || !ok || a.ID != r.id || a.PID != r.pid || !a.can(archives) || !c.alive(a.PID) {
+		if r.host == "" || !ok || a.ID != r.id || a.PID != r.pid || !a.can(what) || !c.alive(a.PID) {
 			continue
 		}
 		box := filepath.Join(c.mods, r.id+".in")
@@ -73,7 +73,7 @@ func (c *claude) archive(ctx context.Context, host string, away bool) error {
 		return err
 	}
 	b, _ := json.Marshal(map[string]any{"session": host, "archive": away})
-	for _, box := range c.carriers(host) {
+	for _, box := range c.carriers(host, archives) {
 		taken, err := c.request(ctx, box, archives, b, answers, nil)
 		if !taken && err == nil {
 			continue // that one isn't listening after all
@@ -81,6 +81,47 @@ func (c *claude) archive(ctx context.Context, host string, away bool) error {
 		return err
 	}
 	return errNoLink
+}
+
+const renames = "rename" // in aboutFile.Can, and <name>.rename
+
+// Rename implements target.Renamer. The name is Claude Desktop's to keep, so it changes there too.
+func (c *client) Rename(ctx context.Context, name, to string) (string, error) {
+	if to = strings.Join(strings.Fields(to), " "); to == "" || len([]rune(to)) > 120 {
+		return "", errors.New("give it a name of at most 120 letters")
+	}
+	r, err := c.c.find(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	if r.host == "" {
+		return "", fmt.Errorf("%s isn't one of Claude Desktop's sessions, so it can't be renamed from here", r.Name)
+	}
+	b, _ := json.Marshal(map[string]string{"session": r.host, "title": to})
+	for _, box := range c.c.carriers(r.host, renames) {
+		taken, err := c.c.request(ctx, box, renames, b, answers, nil)
+		if !taken && err == nil {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		for range 30 { // until Claude has written it down
+			if rows, err := c.c.list(ctx); err == nil {
+				for _, x := range rows {
+					if x.id == r.id && x.Name != r.Name {
+						return x.Name, nil
+					}
+				}
+			}
+			c.c.mu.Lock()
+			c.c.at = time.Time{}
+			c.c.mu.Unlock()
+			time.Sleep(200 * time.Millisecond)
+		}
+		return r.Name, nil // the same name as before
+	}
+	return "", errors.New("Claude Desktop keeps the names, and Ask Shalom reaches it through its extension. Update that in Settings, then quit Claude and open a session there")
 }
 
 // request leaves <name>.<what> in a box, and waits for what becomes of it; not taken: nobody will do it any more. asks

@@ -20,6 +20,7 @@ export type {
     PaneOutput,
     PaneRef,
     ProgramChoice,
+    Renamed,
     Route,
     SessionCard,
     SessionView,

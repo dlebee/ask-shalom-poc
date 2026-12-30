@@ -599,6 +599,19 @@ func (s *sessions) Send(_ context.Context, name, text string) error {
 	return nil
 }
 
+// Rename implements target.Renamer.
+func (s *sessions) Rename(_ context.Context, name, to string) (string, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return "", err
+	}
+	delete(s.a.sessions, name)
+	fs.Name, s.a.sessions[to] = to, fs
+	return to, nil
+}
+
 // SendLater implements target.Later.
 func (s *sessions) SendLater(ctx context.Context, name, text string) error {
 	return s.Send(ctx, name, text)
