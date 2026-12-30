@@ -15,8 +15,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -65,6 +68,9 @@ type Can struct {
 
 type Conn struct {
 	Can Can
+
+	// SignedIn: as far as it says so in its greeting. Cursor's says so only when a conversation is started.
+	SignedIn bool
 
 	o    Options
 	cmd  *exec.Cmd
@@ -161,6 +167,7 @@ func Start(ctx context.Context, o Options) (*Conn, error) {
 		c.Stop()
 		return nil, err
 	}
+	c.mind()
 	return c, nil
 }
 
@@ -190,12 +197,28 @@ func (c *Conn) greet(ctx context.Context) error {
 	a := v.Agent
 	c.Can = Can{List: a.Session.List != nil, Load: a.Load, Resume: a.Session.Resume != nil, Close: a.Session.Close != nil, Pictures: a.Prompt.Image}
 	// Grok wants to be told to use the sign-in it has. The other ways to sign in open a browser: never from here.
+	c.SignedIn = len(v.Auth) == 0
+	for _, m := range v.Auth {
+		c.SignedIn = c.SignedIn || m.ID == "cached_token" || m.ID == "cursor_login"
+	}
 	for _, m := range v.Auth {
 		if m.ID == "cached_token" {
 			return c.call(ctx, "authenticate", obj{"methodId": m.ID, "_meta": obj{"headless": true}}, nil)
 		}
 	}
 	return nil
+}
+
+// mind has the program ended when this one is, however that happens: Cursor's goes on for ever without its input.
+func (c *Conn) mind() {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	w := exec.Command("/bin/sh", "-c", `while kill -0 "$1" 2>/dev/null; do kill -0 "$2" 2>/dev/null || exit 0; sleep 3; done; kill "$2"`,
+		"sh", strconv.Itoa(os.Getpid()), strconv.Itoa(c.cmd.Process.Pid))
+	if w.Start() == nil {
+		go w.Wait()
+	}
 }
 
 // Gone is closed when the program has ended.
