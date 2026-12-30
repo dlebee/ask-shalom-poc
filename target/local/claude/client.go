@@ -22,7 +22,7 @@ func New() *Program { return &Program{newClaude()} }
 func (p *Program) Kind() string { return "claude" }
 
 func (p *Program) Role() string {
-	return "This computer. Its sessions are the user's own Claude sessions, opened by the user; each works in one folder (workspace)."
+	return "This computer. Its sessions are the user's own Claude sessions; each works in one folder (workspace). start_session starts one in any folder, with a first prompt."
 }
 
 func (p *Program) Sessions() target.SessionClient { return &client{c: p.c} }
@@ -30,6 +30,9 @@ func (p *Program) Sessions() target.SessionClient { return &client{c: p.c} }
 type client struct{ c *claude }
 
 func (c *client) Close() error { return nil }
+
+// Starts implements target.Starter.
+func (c *client) Starts() bool { return true }
 
 func (c *client) List(ctx context.Context) ([]session.Session, error) {
 	rows, err := c.c.list(ctx)
@@ -62,15 +65,7 @@ func (c *client) Workspaces(ctx context.Context) ([]session.Workspace, error) {
 }
 
 func (c *client) AddWorkspace(context.Context, session.WorkspaceRequest) (session.Workspace, error) {
-	return session.Workspace{}, here.OnlyOwn("a folder can't be added from here. Open a session in it in Claude and it shows up by itself")
-}
-
-func (c *client) Start(context.Context, session.StartRequest) (session.Session, error) {
-	return session.Session{}, here.OnlyOwn("a session can't be started from here. Start it in Claude and it shows up by itself")
-}
-
-func (c *client) Stop(context.Context, string) error {
-	return here.OnlyOwn("it can't be stopped from here. Close it in Claude")
+	return session.Workspace{}, here.OnlyOwn("a folder isn't added by itself. Start a session in it, and it shows up")
 }
 
 func (c *client) Answer(ctx context.Context, name string, approve bool) error {

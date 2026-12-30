@@ -500,7 +500,7 @@ type sessions struct {
 
 // Starts: of the programs of this computer, as in the real one.
 func (s *sessions) Starts() bool {
-	return s.a.a.Metadata.Namespace == local.Namespace && s.a.a.Spec.Program.Kind == codex.Kind
+	return s.a.a.Metadata.Namespace == local.Namespace
 }
 
 func (s *sessions) List(context.Context) ([]session.Session, error) {
@@ -611,7 +611,10 @@ func (s *sessions) Stop(_ context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if s.Starts() { // as Codex does
+	if s.Starts() { // as on the real computer
+		if fs.Owner == session.InDesktop {
+			return fmt.Errorf("%s is open in Claude: stop it there", name)
+		}
 		fs.State, fs.Ask, fs.queue, fs.then = "idle", "", nil, ""
 		return nil
 	}

@@ -11,6 +11,57 @@ import (
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
+func TestStart(t *testing.T) {
+	c, list, home := machine(t)
+	_ = os.MkdirAll(filepath.Join(home, "shop"), 0o755)
+	*list = []listed{}
+	jobs, ends := make(chan job, 9), make(chan error, 9)
+	c.c.start = func(j job) (run, error) {
+		jobs <- j
+		return run{pid: 7, wait: func() error { return <-ends }, stop: func() { ends <- os.ErrClosed }}, nil
+	}
+	if _, err := c.Start(t.Context(), session.StartRequest{Name: "x"}); err == nil {
+		t.Error("started with nothing to do")
+	}
+	if _, err := c.Start(t.Context(), session.StartRequest{Prompt: "x", Pick: &session.ModelPick{Model: "nonsense"}}); err == nil {
+		t.Error("started on no model")
+	}
+	s, err := c.Start(t.Context(), session.StartRequest{Prompt: "Count the pages", Workspace: "shop"})
+	if err != nil || s.Name != "Count the pages" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	j := <-jobs
+	args := strings.Join(j.args(), " ")
+	if j.dir != filepath.Join(home, "shop") || j.text != "Count the pages" || strings.Contains(args, "--resume") || strings.Contains(args, "--fork-session") || strings.Contains(args, "--permission-mode") || !strings.Contains(args, "--session-id "+j.fork+" --name Count the pages") {
+		t.Fatalf("%+v %s", j, args)
+	}
+	*list = []listed{{j.dir, "Count the pages", j.fork, 1, "busy", 7}}
+	if ss, _ := c.List(t.Context()); len(ss) != 1 || ss[0].State != "running" || ss[0].Owner != "shalom" {
+		t.Fatalf("%+v", ss)
+	}
+	if err := c.Stop(t.Context(), "Count the pages"); err != nil {
+		t.Fatal(err)
+	}
+	*list = []listed{}
+	for i := 0; ; i++ {
+		ss, _ := c.List(t.Context())
+		if len(ss) == 1 && ss[0].State != "running" && ss[0].State != "failed" {
+			break
+		}
+		if i > 200 {
+			t.Fatalf("%+v", ss)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := c.Send(t.Context(), "Count the pages", "again"); err != nil {
+		t.Fatal(err)
+	}
+	if n := <-jobs; n.id != j.fork || n.fork != "" {
+		t.Fatalf("%+v", n)
+	}
+	ends <- nil
+}
+
 func TestFork(t *testing.T) {
 	c, list, home := machine(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "conf"))

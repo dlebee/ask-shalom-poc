@@ -30,6 +30,7 @@ type turn struct {
 	why  string    // what went wrong
 	asks []ask     // what it waits for the user to say, the oldest first
 	run  run
+	halt bool // the user stopped it here
 	left bool // the user opened the session in Claude meanwhile, and goes on there
 }
 
@@ -66,7 +67,7 @@ type ask struct {
 
 // job is what Claude Code is started with. asks gets what is still open whenever that changes.
 type job struct {
-	fork                               string // the id of a new session that begins with this one's conversation
+	fork                               string // the id of a new session, which begins with this one's conversation; without an id, with nothing
 	id, name, dir, model, effort, text string
 	mode                               string             // how much it asks (--permission-mode)
 	folders                            []string           // it may work in these too
@@ -167,7 +168,7 @@ func (c *claude) launch(r row, j job, over func(error)) error {
 		defer c.mu.Unlock()
 		c.working(r.id, 0)
 		t.over, t.asks, c.at = c.now(), nil, time.Time{}
-		if err != nil && !t.left {
+		if err != nil && !t.left && !t.halt {
 			t.why = err.Error()
 		}
 	}()
@@ -221,10 +222,17 @@ const paneRule = "Bash(~/.shalom/pane:*)"
 // "never ask" isn't taken over: that becomes auto, where Claude still looks at what it is about to do. A session
 // Claude Desktop doesn't know goes by the user's own settings.
 func (j job) args() []string {
-	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
-		"--permission-prompt-tool", "stdio", "--chrome"} // the user's own browser, as Claude Desktop gives it
+	args := []string{"-p"}
+	if j.id != "" {
+		args = append(args, "--resume", j.id)
+	}
+	args = append(args, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
+		"--permission-prompt-tool", "stdio", "--chrome") // the user's own browser, as Claude Desktop gives it
 	if j.fork != "" {
-		args = append(args, "--fork-session", "--session-id", j.fork, "--name", j.name)
+		if j.id != "" {
+			args = append(args, "--fork-session")
+		}
+		args = append(args, "--session-id", j.fork, "--name", j.name)
 	}
 	args = append(args, "--append-system-prompt", inApp, "--allowedTools", paneRule)
 	mode := j.mode

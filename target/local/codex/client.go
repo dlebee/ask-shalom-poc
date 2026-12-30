@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -57,29 +55,11 @@ func (c *client) AddWorkspace(context.Context, session.WorkspaceRequest) (sessio
 
 // folder is where a new session works: a workspace's name, or any folder's path.
 func (c *client) folder(ctx context.Context, name string) (string, error) {
-	path := ""
-	switch rest, ok := strings.CutPrefix(name, "~/"); {
-	case ok:
-		path = filepath.Join(c.c.home, rest)
-	case filepath.IsAbs(name):
-		path = filepath.Clean(name)
-	case name == "" || name == session.DefaultWorkspace || name == "~":
-		return c.c.home, nil
-	default:
-		all, err := c.Workspaces(ctx)
-		if err != nil {
-			return "", err
-		}
-		i := slices.IndexFunc(all, func(w session.Workspace) bool { return w.Name == name })
-		if i < 0 {
-			return "", fmt.Errorf("ChatGPT has no session in a folder %q yet: say its whole path", name)
-		}
-		path = all[i].Path
+	all, err := c.Workspaces(ctx)
+	if err != nil {
+		return "", err
 	}
-	if st, err := os.Stat(path); err != nil || !st.IsDir() {
-		return "", fmt.Errorf("there is no folder %s", path)
-	}
-	return path, nil
+	return here.Folder(name, c.c.home, all)
 }
 
 // Start begins one, with the permissions the owner's own Codex settings give.

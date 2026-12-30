@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -74,28 +72,11 @@ func (c *client) AddWorkspace(context.Context, session.WorkspaceRequest) (sessio
 
 // folder is where a new session works: a workspace's name, or any folder's path.
 func (c *client) folder(ctx context.Context, name string) (string, error) {
-	path := name
-	switch rest, ok := strings.CutPrefix(name, "~/"); {
-	case ok:
-		path = filepath.Join(c.p.home, rest)
-	case filepath.IsAbs(name):
-	case name == "" || name == session.DefaultWorkspace || name == "~":
-		return c.p.home, nil
-	default:
-		all, err := c.Workspaces(ctx)
-		if err != nil {
-			return "", err
-		}
-		i := slices.IndexFunc(all, func(w session.Workspace) bool { return w.Name == name })
-		if i < 0 {
-			return "", fmt.Errorf("no folder %q is known here: say its whole path", name)
-		}
-		path = all[i].Path
+	all, err := c.Workspaces(ctx)
+	if err != nil {
+		return "", err
 	}
-	if st, err := os.Stat(path); err != nil || !st.IsDir() {
-		return "", fmt.Errorf("there is no folder %s", path)
-	}
-	return here.Real(path), nil
+	return here.Folder(name, c.p.home, all)
 }
 
 func (c *client) Start(ctx context.Context, req session.StartRequest) (session.Session, error) {

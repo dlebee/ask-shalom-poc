@@ -55,7 +55,7 @@ const calm = (s: SessionView): Doing => {
 }
 
 // agents have only the sessions that the menu shows too.
-export default function SpaceView({ info, agents, byFolder, time, picked, onOpen, onPick, onMenu, onModel, setDone }: { onModel: Hand; info: AppInfo; setDone: SetDone;
+export default function SpaceView({ onNew, info, agents, byFolder, time, picked, onOpen, onPick, onMenu, onModel, setDone }: { onNew: () => void; onModel: Hand; info: AppInfo; setDone: SetDone;
   byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onPick: (p: PaneRef) => void; onMenu: OpenMenu
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -258,6 +258,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
       <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}{owners.length > 0 && <span class="space-who">{owners.map((o) => <OwnerMark key={o} of={o} words />)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot for what you can do, double-click to open it</span><div class="space-tools" role="group" aria-label="Move the view">
         {([['Closer', '+', { nearer: 0.7 }], ['Further away', '−', { nearer: 1.43 }], ['Turn left', '↺', { turn: 0.4 }], ['Turn right', '↻', { turn: -0.4 }]] as const).map(([what, sign, by]) => <button key={what} class="icon-btn" aria-label={what} title={what} onClick={() => space.current?.step(by)}>{sign}</button>)}
         <button class="icon-btn" aria-label={round ? 'Square sections' : 'Round sections'} title={round ? 'Square sections' : 'Round sections'} onClick={() => { space.current?.shapes(!round); setRound(!round) }}>{round ? '▢' : '◯'}</button>
+        <button class="btn btn-primary btn-sm" onClick={onNew}>New session</button>
         <button class="btn btn-outline btn-sm" aria-pressed={strolls} title={strolls ? 'Everybody back to their place' : 'Let them walk about'} onClick={() => { space.current?.stroll(!strolls); setStrolls(!strolls) }}>{strolls ? 'Stop walking' : 'Let them walk'}</button>
         <button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button>
       </div></div>

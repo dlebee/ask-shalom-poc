@@ -8,7 +8,7 @@ import { HOME, canStart, shownState } from '../workspaces'
 import { FolderIcon } from '../icons'
 import { Markdown } from '../markdown'
 import { SignInCard } from './SignIn'
-import { Avatar, ModelUse, OpenThere, PaneNote, StateText, ago, errText, stateLabel, useText } from './common'
+import { Avatar, ModelUse, OpenThere, PaneNote, StateText, ago, errText, stateLabel, useText, Scrim } from './common'
 import { ModelFields } from './Models'
 import { ResizeForm, sizeText } from './Size'
 import { Composer } from './Composer'
@@ -141,6 +141,24 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
 const NEW = '\n' // no name: a workspace that is to be added
 
 // here: on this computer, where any folder will do.
+// StartSession is for the menu and the 3D view: first where, then the same form as an agent's own page.
+export function StartSession({ agents, onStarted, onNewAgent, onClose }: { agents: AgentView[]; onStarted: (p: PaneRef) => void; onNewAgent: () => void; onClose: () => void }) {
+  const all = agents.filter(canStart), id = (a: AgentView) => `${a.target}/${a.namespace}/${a.name}`
+  const [at, setAt] = useState(() => localStorage.getItem('start.agent') ?? '')
+  const a = all.find((x) => id(x) === at) ?? all[0]
+  return (
+    <Scrim onClose={onClose}>
+      <div class="dialog start-session" role="dialog" aria-modal="true" aria-label="New session" onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
+        <h1>New session</h1>
+        {all.length > 1 && <div class="pills" role="group" aria-label="With">{all.map((x) => <button type="button" key={id(x)} class="pill" aria-pressed={x === a} onClick={() => { setAt(id(x)); localStorage.setItem('start.agent', id(x)) }}><Avatar of={x} small /> {x.computer ? `${x.program === 'claude' ? 'Claude' : x.programLabel} on this Mac` : x.name}</button>)}</div>}
+        {a ? <NewSession key={id(a)} here={a.computer} agentRef={{ target: a.target, namespace: a.namespace, agent: a.name, session: '' }} workspaces={a.workspaces ?? []} startIn={HOME} onCancel={onClose} onStarted={(p) => { onClose(); onStarted(p) }} />
+          : <><p>Nothing here can start a session yet. Add a target in Settings first.</p><button type="button" class="btn btn-outline" onClick={onClose}>Close</button></>}
+        {!!onNewAgent && agents.some((x) => !x.computer) && <button type="button" class="link-btn" onClick={() => { onClose(); onNewAgent() }}>Create a new agent instead…</button>}
+      </div>
+    </Scrim>
+  )
+}
+
 function NewSession({ here, agentRef, workspaces, startIn, onCancel, onStarted }: {
   here?: boolean; agentRef: PaneRef; workspaces: Workspace[]; startIn: string; onCancel: () => void; onStarted: (p: PaneRef) => void
 }) {
@@ -157,7 +175,7 @@ function NewSession({ here, agentRef, workspaces, startIn, onCancel, onStarted }
   useEffect(() => { Backend.AgentModels(agentRef).then((m) => setModels(m ?? [])).catch(() => {}) }, [])
   const first = useRef<HTMLInputElement>(null)
   useEffect(() => first.current?.focus(), [])
-  const ok = !!name.trim() && (work !== NEW || !!repo.trim() || !!folder.trim()) && (!here || !!prompt.trim())
+  const ok = (!!name.trim() || !!here) && (work !== NEW || !!repo.trim() || !!folder.trim()) && (!here || !!prompt.trim())
   const names = [...new Set([HOME, ...workspaces.filter((w) => w.state !== 'failed').map((w) => w.name), ...added, ...(work === NEW ? [] : [work])])]
   const start = async (e: Event) => {
     e.preventDefault()
@@ -181,7 +199,7 @@ function NewSession({ here, agentRef, workspaces, startIn, onCancel, onStarted }
     <form class="new-session" onSubmit={start}>
       <div class="field">
         <label for="ns-name">Session name</label>
-        <input id="ns-name" ref={first} class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} placeholder="docs" autoComplete="off" />
+        <input id="ns-name" ref={first} class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} placeholder={here ? 'From its task' : 'docs'} autoComplete="off" />
       </div>
       <div class="field grow">
         <label for="ns-prompt">{here ? 'First task' : 'First task (optional)'}</label>

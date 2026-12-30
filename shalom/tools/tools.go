@@ -389,7 +389,7 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "send_to_session", Description: "Send the user's words to one session of one agent, as typed input. Pass the user's request through as they said it; do not do the work yourself.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "text": prop("string", "The words to send, as the user said them."), "target": targetP}, "agent", "session", "text")},
 			Terminal: true, Call: s.sendToSession},
-		{Tool: shalom.Tool{Name: "start_session", Description: "Start a new session, in an agent or in one of its workspaces, optionally with a first prompt.",
+		{Tool: shalom.Tool{Name: "start_session", Description: "Start a new session, in an agent or in one of its workspaces, optionally with a first prompt. On the user's own computer: any folder, and a prompt is needed (ask for it).",
 			Parameters: obj(map[string]any{"agent": prop("string", "The agent. Leave it out when the user names only a workspace."), "workspace": prop("string", "Optional workspace, when the user names one."), "session": prop("string", "Name for the new session; optional."), "prompt": prop("string", "Optional first words for the session."), "target": targetP})},
 			Terminal: true, Call: s.startSession},
 		{Tool: shalom.Tool{Name: "add_workspace", Description: "Add a workspace (project) to an existing agent: a clone of a public git repo, or an empty folder. Only when the user asks for it.",
@@ -1119,6 +1119,9 @@ func (s *Set) startSession(ctx context.Context, args map[string]any) (string, er
 				if sameWork(w.Name, in) {
 					found = w.Name
 				}
+			}
+			if st, ok := c.(target.Starter); found == "" && ok && st.Starts() {
+				found = in // any folder of the user's computer will do
 			}
 			if found == "" {
 				return "", fmt.Errorf("nothing was started: agent %s has no workspace %q (it has %s). Tell the user, or add it with add_workspace if they asked for that", agentName(e), in, strings.Join(names, ", "))

@@ -4,6 +4,7 @@ package here
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,6 +101,78 @@ func Origin(dir string) string {
 		}
 	}
 	return ""
+}
+
+// Folder is where a session should work: a path, the name of a folder sessions are in already (all), or of one next to those or in
+// the home folder. A name may be heard, not read: "ask shalom poc" is ask-shalom-poc.
+func Folder(name, home string, all []session.Workspace) (string, error) {
+	path := ""
+	switch rest, ok := strings.CutPrefix(name, "~/"); {
+	case ok:
+		path = filepath.Join(home, rest)
+	case filepath.IsAbs(name):
+		path = filepath.Clean(name)
+	case name == "" || name == session.DefaultWorkspace || name == "~":
+		return home, nil
+	default:
+		flat := func(s string) string {
+			return strings.ToLower(strings.NewReplacer("-", "", "_", "", ".", "", " ", "").Replace(s))
+		}
+		near := []string{home}
+		for _, w := range all {
+			if w.Name == name {
+				return w.Path, nil
+			}
+			near = append(near, filepath.Dir(w.Path))
+		}
+		found := map[string]bool{}
+		for _, w := range all {
+			if flat(w.Name) == flat(name) {
+				found[w.Path] = true
+			}
+		}
+		known := len(found) > 0
+		for _, d := range near {
+			if known {
+				break
+			}
+			es, _ := os.ReadDir(d)
+			for _, e := range es {
+				if p := filepath.Join(d, e.Name()); e.IsDir() && !strings.HasPrefix(e.Name(), ".") && flat(e.Name()) == flat(name) {
+					found[p] = true
+				}
+			}
+		}
+		if len(found) == 0 {
+			return "", fmt.Errorf("no folder %q is known here: say its whole path", name)
+		}
+		if len(found) > 1 {
+			return "", fmt.Errorf("there are several folders %q here: say its whole path", name)
+		}
+		for path = range found {
+		}
+	}
+	if st, err := os.Stat(path); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("there is no folder %s", path)
+	}
+	return Real(path), nil
+}
+
+// NameFor is what to call a new session: name, or the beginning of its task, and with a number where that is taken.
+func NameFor(name, task string, taken func(string) bool) string {
+	name = strings.Join(strings.Fields(strings.ReplaceAll(name, "/", "-")), " ")
+	if name == "" {
+		words := strings.Fields(strings.ReplaceAll(task, "/", "-"))
+		name = strings.Join(words[:min(6, len(words))], " ")
+	}
+	if r := []rune(name); len(r) > 60 {
+		name = strings.TrimSpace(string(r[:60]))
+	}
+	n := name
+	for i := 2; taken(n); i++ {
+		n = fmt.Sprintf("%s %d", name, i)
+	}
+	return n
 }
 
 // OnlyOwn says why something can't be done to the owner's own computer.

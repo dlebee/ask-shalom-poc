@@ -94,7 +94,7 @@ func TestComputer(t *testing.T) {
 	}
 }
 
-// ChatGPT stands next to Claude on this computer. Its sessions can be started and stopped here, Claude's can't.
+// ChatGPT stands next to Claude on this computer. Sessions of both can be started here. One that is open in Claude can't be stopped from here.
 func TestShowProgram(t *testing.T) {
 	if err := local.Missing("codex"); err != nil {
 		t.Skip(err)
@@ -110,7 +110,7 @@ func TestShowProgram(t *testing.T) {
 		t.Fatal(s.Targets, err)
 	}
 	a := b.Agents()
-	if len(a) != 2 || a[0].Name != "chatgpt" || !a[0].Computer || !a[0].Starts || a[1].Starts {
+	if len(a) != 2 || a[0].Name != "chatgpt" || !a[0].Computer || !a[0].Starts || !a[1].Starts {
 		t.Fatalf("%+v", a)
 	}
 	p := backend.PaneRef{Target: local.Name, Namespace: local.Namespace, Agent: "chatgpt", Session: "Price list import"}

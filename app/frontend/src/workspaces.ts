@@ -53,7 +53,7 @@ export const workspaceOf = (agents: AgentView[], p: { target: string; namespace:
   return w && w !== HOME ? w : ''
 }
 
-// isComputer: the sessions there are the owner's own. Nothing opens one unless the owner picks it, and new
-// ones are started in Claude, not here, unless its program lets others do that (starts).
+// isComputer: the sessions there are the owner's own. Nothing opens one unless the owner picks it. New ones can be
+// started where its program lets others do that (starts).
 export const isComputer = (a: AgentView) => !!(a as { computer?: boolean }).computer
 export const canStart = (a: AgentView) => a.phase === 'Ready' && (!isComputer(a) || !!a.starts)

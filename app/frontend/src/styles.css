@@ -790,3 +790,9 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 
 .space-labels > .bot-says { position: absolute; left: 0; top: 0; z-index: 2100; visibility: hidden; pointer-events: none; width: max-content; max-width: 230px; padding: 7px 12px 8px; border-radius: 14px; background: var(--panel); color: var(--fg); font: 500 13px/1.35 var(--font-body); text-align: center; box-shadow: 0 0 0 1px var(--line), 0 5px 18px rgba(0, 0, 0, .2); }
 .bot-says::after { content: ''; position: absolute; left: var(--tip, 50%); bottom: -5px; width: 10px; height: 10px; margin-left: -5px; background: var(--panel); transform: rotate(45deg); border-radius: 2px; }
+
+.start-session { width: 680px; max-width: calc(100% - 32px); }
+.start-session .new-session { padding: 0; background: none; box-shadow: none; }
+.start-session .pill { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 14px; }
+.start-session .pill[aria-pressed="true"] { background: var(--active); border-color: var(--fg); }
+.start-session > .link-btn { align-self: flex-start; }

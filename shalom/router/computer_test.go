@@ -71,3 +71,42 @@ func TestToComputer(t *testing.T) {
 		t.Fail()
 	}
 }
+
+// TestStartOnComputer asks a real model for new sessions on the user's own Mac, in one of its folders.
+func TestStartOnComputer(t *testing.T) {
+	name := os.Getenv("ROUTE_MODEL")
+	if name == "" {
+		t.Skip("ROUTE_MODEL is not set")
+	}
+	const mac = `- agent id "this-mac/mac/this-mac": The user's own computer. Program claude. Sessions: Password vault (ready); Desktop buddy app (running)
+  Workspaces of "this-mac/mac/this-mac": security, deployments, cluster-buddy, invoices, sandbox
+`
+	with := strings.Replace(note, "Current session:", mac+"Current session:", 1)
+	for _, c := range [][]string{ // the words; the folder
+		{"Start a new session on my Mac in invoices and have it list the unpaid ones.", "invoices"},
+		{"Open a Claude session on this computer, in the cluster buddy folder, to update the readme.", "cluster-buddy"},
+		{"Start a session here on my Mac in the sandbox to try the new parser.", "sandbox"},
+		{"On my Mac, start a new session in holiday photos to sort them by year.", "holiday"},
+	} {
+		t.Run(c[0], func(t *testing.T) {
+			t.Parallel()
+			m, done, err := models.New(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer done()
+			a, err := m.Chat(t.Context(), []shalom.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: with},
+				{Role: "user", Content: fmt.Sprintf(looking, "home/agents/coder", "panes", c[0])}}, New(m, tools.New(nil), nil).schema())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(a.ToolCalls) == 0 {
+				t.Fatalf("only said %q", a.Content)
+			}
+			arg := func(k string) string { s, _ := a.ToolCalls[0].Arguments[k].(string); return s }
+			if a.ToolCalls[0].Name != "start_session" || arg("agent") != "this-mac/mac/this-mac" || !strings.Contains(strings.ToLower(arg("workspace")), c[1]) {
+				t.Errorf("%s %v", a.ToolCalls[0].Name, a.ToolCalls[0].Arguments)
+			}
+		})
+	}
+}
