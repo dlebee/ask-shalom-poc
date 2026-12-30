@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { Backend } from '../api'
 import type { Model, ModelPick, PaneRef, Settings, VoiceSettings } from '../api'
-import { ModelUse, errText, modelName, useText } from './common'
+import { ModelUse, errText, modelName, modelWords, useText } from './common'
 import type { Use } from './common'
 
 const own = 'standard'
@@ -96,6 +96,12 @@ function ModelButton({ model, context, what, gpt, onClick }: { model?: string; c
       <svg class="model-more" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
     </button>
   )
+}
+
+// The model of a session on this computer. It is changed in Claude.
+export function ModelShown({ model, context }: { model?: string; context?: Use | null }) {
+  if (!model) return null
+  return <span class="use model-shown" title={[modelWords(model), useText(context), 'The model of its last answer. Change it in Claude.'].filter(Boolean).join('\n')}><ModelUse model={model} context={context} /></span>
 }
 
 // The model a session uses now; press it to change it, for that session only.

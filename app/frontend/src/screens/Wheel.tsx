@@ -11,7 +11,7 @@ import { canBeDone } from './Archive'
 import { useConversation } from './Chat'
 import { OwnerMark } from './Owner'
 import { Composer } from './Composer'
-import { errText } from './common'
+import { errText, modelWords } from './common'
 
 type Option = { key: string; label: string; icon: ComponentChildren; act: (e: MouseEvent) => void; hi?: boolean; off?: string }
 
@@ -108,6 +108,7 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
             <div class={`wheel-now is-${is.how}`} aria-live="polite">
               <span class="wheel-is">{is.text}</span>
               {!['Ready', 'Asleep', 'Failed', s.waiting ? '' : null].includes(now) && !(asks && talk?.ask) && <span class="wheel-doing">{s.state === 'running' ? `Now: ${now}` : now}</span>}
+              {s.model && <span class="muted">{modelWords(s.model)}</span>}
               {!talk && <span class="muted">Reading the conversation…</span>}
               {said && <p title={said}>{asks ? <b>Asks: </b> : <b>Last said: </b>}{said}</p>}
               {asked && <p class="muted one" title={asked}><b>You: </b>{asked}</p>}

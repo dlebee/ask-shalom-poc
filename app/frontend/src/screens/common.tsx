@@ -100,9 +100,15 @@ export interface Use { used: number; max?: number }
 export function modelName(raw = ''): { name: string; effort?: string } {
   const [, id, effort] = /^(.*?)(?: \((.+)\))?$/.exec(raw.replace(/^(ollama|cursor|claude):/, '')) ?? []
   if (!id || / /.test(id)) return { name: id ?? '', effort }
-  const claude = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{6,})?$/.exec(id)
+  const claude = /^(?:claude-(?=[a-z]+-\d)|(?=opus|sonnet|haiku|fable))([a-z]+)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{6,})?(?:\[\w+\])?$/.exec(id)
   const words = claude ? [claude[1], [claude[2], claude[3]].filter(Boolean).join('.')] : id.split(/[-:_]/)
   return { name: words.filter(Boolean).map((w) => /^\d+b$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' '), effort }
+}
+
+// The same in words: "Opus 5.6, medium effort".
+export function modelWords(raw?: string): string {
+  const { name, effort } = modelName(raw)
+  return [name, effort && `${effort} effort`].filter(Boolean).join(', ')
 }
 
 export function useText(c?: Use | null): string {

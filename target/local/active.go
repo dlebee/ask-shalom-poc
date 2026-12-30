@@ -25,6 +25,9 @@ type lastSaid struct {
 	size int64
 	at   time.Time
 	id   string // of that message
+	// Of Claude's last answer: the model that gave it, by modelName, and the tokens it had before it.
+	model string
+	used  int
 }
 
 // active sets when each session was last used and whether it waits for the user. Last used is by Claude Desktop's records, or by the conversation, which also
@@ -50,6 +53,12 @@ func (c *claude) active(rows []row, recs map[string]record) {
 		said := c.said(c.paths[r.id])
 		if said.at.After(r.Active) {
 			r.Active = said.at
+		}
+		if r.Model = said.model; r.Model == "" { // no answer yet: what was picked
+			r.Model = modelName(r.model, r.effort)
+		}
+		if said.used > 0 {
+			r.Context = &session.Context{Used: said.used}
 		}
 		// Claude Desktop notes when a turn ended with something for the user to do. It holds until anything is said.
 		if last := recs[r.id].Last; last.Category == "blocked" && last.Message != "" && last.Message == said.id && done[r.id] != said.id &&
@@ -116,23 +125,27 @@ func (c *claude) said(path string) lastSaid {
 	if ok && had.mod.Equal(st.ModTime()) && had.size == st.Size() {
 		return had
 	}
-	if at, id := lastIn(path, st.Size()); !at.IsZero() {
-		had.at, had.id = at, id
+	now := lastIn(path, st.Size())
+	if !now.at.IsZero() {
+		had.at, had.id = now.at, now.id
+	}
+	if now.model != "" { // else that answer is further up than was looked
+		had.model, had.used = now.model, now.used
 	}
 	had.mod, had.size = st.ModTime(), st.Size()
 	c.last[path] = had
 	return had
 }
 
-func lastIn(path string, size int64) (time.Time, string) {
+func lastIn(path string, size int64) (last lastSaid) {
 	f, err := os.Open(path)
 	if err != nil {
-		return time.Time{}, ""
+		return last
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.NewSectionReader(f, max(0, size-tail), tail))
 	if err != nil {
-		return time.Time{}, ""
+		return last
 	}
 	for len(b) > 0 {
 		i := bytes.LastIndexByte(b, '\n')
@@ -144,10 +157,34 @@ func lastIn(path string, size int64) (time.Time, string) {
 			At   time.Time `json:"timestamp"`
 			Meta bool      `json:"isMeta"`
 			Side bool      `json:"isSidechain"`
+
+			Effort  string `json:"effort"`
+			Message struct {
+				Model string `json:"model"`
+				Usage struct {
+					In    int `json:"input_tokens"`
+					Wrote int `json:"cache_creation_input_tokens"`
+					Read  int `json:"cache_read_input_tokens"`
+				} `json:"usage"`
+			} `json:"message"`
 		}
 		if json.Unmarshal(line, &e) == nil && (e.Type == "user" || e.Type == "assistant") && !e.Meta && !e.Side && !e.At.IsZero() {
-			return e.At, e.ID
+			if last.at.IsZero() {
+				last.at, last.id = e.At, e.ID
+			}
+			if m := e.Message; e.Type == "assistant" && m.Model != "" && m.Model[0] != '<' { // <synthetic>: Claude Code's own words
+				last.model, last.used = modelName(m.Model, e.Effort), m.Usage.In+m.Usage.Wrote+m.Usage.Read
+				return last
+			}
 		}
 	}
-	return time.Time{}, ""
+	return last
+}
+
+// modelName is as the app reads it: "claude-opus-5-6 (medium)".
+func modelName(id, effort string) string {
+	if id != "" && effort != "" {
+		id += " (" + effort + ")"
+	}
+	return id
 }

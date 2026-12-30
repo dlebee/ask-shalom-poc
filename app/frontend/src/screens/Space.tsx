@@ -9,7 +9,7 @@ import { type Bot, FLY, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
 import type { SetDone } from './Archive'
-import { Avatar } from './common'
+import { Avatar, modelWords } from './common'
 import { OwnerMark, ownerWords } from './Owner'
 import { LatelySlider, type useLately } from './Lately'
 import { Wheel, followRobot } from './Wheel'
@@ -192,7 +192,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         <div class="space-labels">
           {all.map((x) => (
             <div key={x.key} ref={label(x.key)} onPointerEnter={() => { over.current = x.key }} onPointerLeave={() => { over.current = '' }}>
-            <button aria-current={same(x.pane)} class={`bot-name${x.key === wheel ? ' hushed' : ''} kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={[x.s.name, x.pane.agent, ownerWords(x.s.owner), x.doing.text].filter(Boolean).join('\n')} onClick={(e) => press(e, x)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
+            <button aria-current={same(x.pane)} class={`bot-name${x.key === wheel ? ' hushed' : ''} kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={[x.s.name, x.pane.agent, ownerWords(x.s.owner), modelWords(x.s.model), x.doing.text].filter(Boolean).join('\n')} onClick={(e) => press(e, x)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
               <b><OwnerMark of={x.s.owner} />{x.s.name}</b><span>{x.doing.text}</span>
             </button>
             {x.more > 0 && <button class="bot-more" aria-expanded={!!open[x.key]} title={open[x.key] ? 'Hide what was forked from it' : 'Show what was forked from it'} onClick={() => turn(x.key)}>{open[x.key] ? '−' : `+${x.more}`}</button>}

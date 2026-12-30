@@ -13,8 +13,8 @@ import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDo
 import { SessionChat, squash, useConversation } from './Chat'
 import { CurrentSession } from './Current'
 import { SignInCard } from './SignIn'
-import { Avatar, ago, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, refName, stateLabel } from './common'
-import { SessionModel, ShalomModel } from './Models'
+import { Avatar, ago, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, modelWords, refName, stateLabel } from './common'
+import { ModelShown, SessionModel, ShalomModel } from './Models'
 import { CallStrip, Composer, TalkButton, Voice } from './Composer'
 import { said } from './Pictures'
 import { Divider, Tiles, useSize } from './Divider'
@@ -284,6 +284,7 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
               <b>{s.name}</b>
               <span>{g.name !== HOME ? `${g.name} · ` : ''}{a.name}</span>
               <span class="peek-state"><span class={`dot dot-${shownState(s)}`} />{[stateLabel[shownState(s)] ?? s.state, ownerWords(s.owner), s.active ? ago(new Date(s.active).toISOString(), Date.now()) : ''].filter(Boolean).join(' · ')}</span>
+              {s.model && <span>{modelWords(s.model)}</span>}
               {(s.waiting || s.ask) ? <span class="waits-for">{s.waiting || askLine(s.ask ?? '')}</span> : s.waitsOn?.length ? <span>Waits for {s.waitsOn.join(', ')}</span> : null}
               {helpers.length > 0 && <span>Sub-agents at work: {helpers.map((h) => h.task).join(', ')}</span>}
             </button>
@@ -558,6 +559,7 @@ function LiveSession({ pane, workspace, own, file, small, onFile, onOpen }: { pa
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
         {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
+        {own && talk && <ModelShown model={talk.model} context={talk.context} />}
         {page && (
           <div class="seg" role="group" aria-label="View">
             <button aria-pressed={!list && !onPage} onClick={() => pick('chat')}>Chat</button>
@@ -644,6 +646,7 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
         </div>
         <div class="head-tools">
         {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}
+        {own && talk && <ModelShown model={talk.model} context={talk.context} />}
         {(!own || page || made.length > 0) && <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
           {page && <button aria-pressed={view === 'page'} onClick={() => { setFile(''); setChoice('page') }}>Page</button>}
