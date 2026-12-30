@@ -27,7 +27,8 @@ Rules:
 - Named an agent but no session: the current session if it is that agent's; else "main" if the agent has it; else the agent's only session. If you still cannot tell, ask.
 - A workspace is a project folder on an agent. "Start a session in kevaso" names a workspace when an agent has one called that: give it as "workspace", and the agent only if the user named one. Never pick between two agents that have it; ask.
 - A message can have pictures. They are part of the request: work with one goes to an agent like any other work, and the picture goes along by itself. Only when the user asks you yourself what is in it ("what do you see"), or no agent is meant, say it in a sentence or two.
-- Status or "what is X doing": read_panes (agent empty for everyone), or read_output for one session's details.
+- "What is the status of X", "what is X doing": you look and tell, and send nothing. session_status for one session: say what it is doing or did last, and what it needs. read_panes for everyone.
+- "Ask X what its status is", or why, or what is left: ask_session, a side question that does not disturb its work. Any other question, and anything to be done or looked into: send_to_session.
 - Targets and their hosts (machines, nodes, workers), or which host an agent is on: list_hosts, then answer with the names.
 - A session never ends by itself. "ready" means it has given its last answer and waits for more; "running" means it is working; "failed" means its program broke, and a new message starts it again.
 - "Why is X done/ready/stopped": call session_status, then say in your own words what it did last and that it is ready for more.
@@ -58,6 +59,9 @@ type Router struct {
 	// Current is the session the user is on (its agent as target/namespace/name), where a screen knows it;
 	// ok is false when there is none. Without it, the last session a tool touched counts.
 	Current func() (agent, session string, ok bool)
+	// Named is a session that the words seem to name, if there is one: the list leaves out many, and speech recognition
+	// spells names its own way.
+	Named func(text string) (agent, session string, ok bool)
 	// DirectRelay: when every tool called in a step is an action (send, start, answer, show) and
 	// succeeds, its result is the reply, with no second model call. Faster; on by default.
 	DirectRelay bool
@@ -241,7 +245,13 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 		msgs = append(msgs, past...)
 	}
 	user := shalom.Message{Role: "user", Content: text}
-	msgs = append(msgs, shalom.Message{Role: "system", Content: r.agentsNote(ctx)})
+	now := r.agentsNote(ctx)
+	if r.Named != nil {
+		if a, s, ok := r.Named(text); ok {
+			now += fmt.Sprintf("The user's latest words seem to name agent id %q, session %q.\n", a, s)
+		}
+	}
+	msgs = append(msgs, shalom.Message{Role: "system", Content: now})
 	asked := user
 	if r.now[0] != "" { // a small model only holds on to it right next to the words
 		asked.Content = fmt.Sprintf(looking, r.now[0], r.now[1], text)
@@ -291,6 +301,10 @@ func (r *Router) Ask(ctx context.Context, text string) (Reply, error) {
 				err = fmt.Errorf("no tool named %s", tc.Name)
 			} else {
 				tc.Arguments = r.fill(t, fixArgs(tc.Arguments))
+				if t, tc = r.lookOnly(text, t, tc, byName); tc.Name != st.Tool {
+					st.Tool = tc.Name
+					m.ToolCalls[i].Name, m.ToolCalls[i].Arguments = tc.Name, tc.Arguments // the result below is of that one
+				}
 				if tc.Name == "create_agent" && !sized(msgs[1:said], text) { // the size is the user's to decide
 					for _, k := range []string{"useDefaults", "cpu", "memory", "disk"} {
 						delete(tc.Arguments, k)
@@ -393,6 +407,25 @@ func along(text, message string, past []shalom.Message) []string {
 
 // promise is a reply that says it will do something, which only a tool call does.
 var promise = regexp.MustCompile(`(?i)\bI(['’]ll| will|['’]m going to| am going to) (now )?(route|send|pass|forward|ask|tell|relay|have|get|let)\b`)
+
+// lookOnly keeps a question for the status from being sent as work, which small models do: it is looked up, or asked on
+// the side when the user said to ask.
+func (r *Router) lookOnly(text string, t tools.Tool, tc shalom.ToolCall, by map[string]tools.Tool) (tools.Tool, shalom.ToolCall) {
+	to := ""
+	switch {
+	case tc.Name != "send_to_session":
+	case AsksSession(text):
+		to = "ask_session"
+	case AboutStatus(text):
+		to = "session_status"
+	}
+	other, ok := by[to]
+	if !ok || tc.Arguments == nil {
+		return t, tc
+	}
+	tc.Name, tc.Arguments["question"] = to, tc.Arguments["text"]
+	return other, tc
+}
 
 // fill puts the current session where a call that needs one left it out.
 func (r *Router) fill(t tools.Tool, args map[string]any) map[string]any {

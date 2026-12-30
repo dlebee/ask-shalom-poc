@@ -57,6 +57,8 @@ type Set struct {
 	OnShow ShowPane
 	// OnFile opens one of a session's files on the user's screen; nil where there is no screen.
 	OnFile func(tgt string, a target.AgentRef, sessionName, path string)
+	// OnAside gets the answer to a side question, or why there is none; the tool doesn't wait for it then. Nil: it waits.
+	OnAside func(tgt string, a target.AgentRef, sessionName, says string, err error)
 	// Manage does with a session (or "all") what isn't said to it: one of ManageActions. Nil where there is no app.
 	// No agent is the user's computer.
 	Manage func(ctx context.Context, tgt string, a target.AgentRef, sessionName, action, title string) (string, error)
@@ -363,6 +365,9 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "session_status", Description: "Status of one session: its state and what that means, who has it, its last words, and what it asks if it needs you. Use it for 'why is it done' questions.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Call: s.sessionStatus},
+		{Tool: shalom.Tool{Name: "ask_session", Description: "Ask a session a side question about its work: status, progress, reasons, what is left. It answers from what it knows and its work goes on undisturbed. Only when the user says to ask it.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "question": prop("string", "The question."), "target": targetP}, "agent", "session", "question")},
+			Terminal: true, Call: s.askSession},
 		{Tool: shalom.Tool{Name: "read_output", Description: "Read the last thing the agent said in one session.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "lines": prop("integer", "How many recent lines; default 30."), "target": targetP}, "agent", "session")},
 			Call: s.readOutput},
@@ -772,6 +777,16 @@ func (s *Set) sessionStatus(ctx context.Context, args map[string]any) (string, e
 					means = signedOut(e)
 				}
 				out := map[string]any{"agent": agentName(e), "session": x, "means": means, "lastSaid": did}
+				if t, err := c.Chat(ctx, name); err == nil && x.State == "running" {
+					for _, m := range t.Messages {
+						if m.Role == session.RoleYou {
+							out["workingOn"] = short(m.Text, 300)
+						}
+					}
+					if len(t.Steps) > 0 {
+						out["usingNow"] = short(strings.Join(t.Steps, "; "), 300)
+					}
+				}
 				if _, here := c.(target.Here); here {
 					out["whoHasIt"] = session.OwnerWords(x.Owner)
 				}
@@ -779,6 +794,44 @@ func (s *Set) sessionStatus(ctx context.Context, args map[string]any) (string, e
 			}
 		}
 		return "", fmt.Errorf("agent %s has no session %q", agentName(e), name)
+	})
+}
+
+func short(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + " …"
+	}
+	return s
+}
+
+// askFor is how long a side question may take.
+const askFor = 2 * time.Minute
+
+// askSession puts a side question to a session. One that can't be asked on the side gets it as a message.
+func (s *Set) askSession(ctx context.Context, args map[string]any) (string, error) {
+	q, name := str(args, "question"), str(args, "session")
+	if q == "" {
+		return "", errors.New("question is required")
+	}
+	return s.withSession(ctx, args, func(e entry, c target.SessionClient) (string, error) {
+		a, ok := c.(target.Aside)
+		if !ok {
+			args["text"] = q
+			return s.sendToSession(ctx, args)
+		}
+		if s.OnAside == nil {
+			ctx, cancel := context.WithTimeout(ctx, askFor)
+			defer cancel()
+			return a.Aside(ctx, name, q)
+		}
+		m := e.Agent.Metadata
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), askFor)
+			defer cancel()
+			says, err := a.Aside(ctx, name, q)
+			s.OnAside(e.Target, target.AgentRef{Namespace: m.Namespace, Name: m.Name}, name, says, err)
+		}()
+		return "Asking " + place(e, c, name) + ". Its work goes on.", nil
 	})
 }
 

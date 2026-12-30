@@ -607,6 +607,17 @@ func (s *sessions) Send(_ context.Context, name, text string) error {
 	return nil
 }
 
+// Aside implements target.Aside.
+func (s *sessions) Aside(_ context.Context, name, _ string) (string, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return "", err
+	}
+	return "Most of it is done. I still have to run the tests, and nothing is blocking me. (" + fs.Name + ")", nil
+}
+
 // Rename implements target.Renamer.
 func (s *sessions) Rename(_ context.Context, name, to string) (string, error) {
 	s.w.mu.Lock()

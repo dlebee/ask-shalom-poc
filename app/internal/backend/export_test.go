@@ -35,3 +35,16 @@ func (b *Backend) Named(text string) string {
 	}
 	return ""
 }
+
+// Seen is an app that knows one agent with these sessions.
+func Seen(names ...string) *Backend {
+	b := &Backend{fl: &fleet{}}
+	a := AgentView{Target: "this-mac", Namespace: "local", Name: "this-mac"}
+	for _, n := range names {
+		a.Sessions = append(a.Sessions, SessionView{Name: n})
+	}
+	b.fl.seen = append(b.fl.seen, a)
+	return b
+}
+
+func (b *Backend) Meant(text string) (string, string, bool) { return b.meant(text) }

@@ -42,7 +42,7 @@ func (v *Voice) Ear(ctx context.Context) (<-chan []float32, error) {
 func (v *Voice) Words(audio []float32) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	t, err := v.write(ctx, audio)
+	t, _, err := v.write(ctx, audio)
 	if err != nil {
 		return ""
 	}

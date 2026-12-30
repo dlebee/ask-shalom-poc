@@ -22,6 +22,8 @@ type Transcript struct {
 	Final bool   `json:"final"`
 	// Doubt: too short or too noisy to be sure it is the owner's voice. Not good enough for a yes.
 	Doubt bool `json:"doubt,omitempty"`
+	// Unclear: the words are a guess, because it was hardly speech. Not good enough to stop an answer being read.
+	Unclear bool `json:"unclear,omitempty"`
 	// Dropped is what somebody else said, left out on purpose. It comes alone, after the final transcript
 	// it was cut from, and is only for showing.
 	Dropped string `json:"dropped,omitempty"`

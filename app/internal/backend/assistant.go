@@ -97,6 +97,16 @@ func (b *Backend) router() *router.Router {
 		return b.manage(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}, act, title)
 	}
 	set.SetScreen = b.setScreen
+	set.OnAside = func(tgt string, a target.AgentRef, name, says string, err error) {
+		p := PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}
+		aloud := b.called(p) + " says: " + session.Aloud(says)
+		if err != nil {
+			says = "It gave no answer: " + err.Error()
+			aloud = b.called(p) + " gave no answer."
+		}
+		b.emit(EventChat, b.entry("shalom", says, &Route{Dir: "from", Target: p.Target, Namespace: p.Namespace, Agent: p.Agent, Session: p.Session}, nil))
+		b.tell(paneKey(p), aloud)
+	}
 	if x := b.VoiceExtras(); len(x.Speakers) > 0 {
 		set.SetVoice = b.setVoice
 		for _, n := range x.Speakers {
@@ -110,6 +120,7 @@ func (b *Backend) router() *router.Router {
 	}
 	b.rt, b.rtKey = router.New(b.model, set, b.w.Memory), key
 	b.rt.Warm()
+	b.rt.Named = b.meant
 	b.rt.Current = func() (string, string, bool) { // what the top bar shows
 		f := b.Current()
 		if f == nil {
@@ -152,7 +163,7 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 			b.fl.forgetWorkspaces()
 		}
 		switch st.Tool {
-		case "send_to_session", "start_session", "answer", "show_pane", "show_file", "session_status", "read_output":
+		case "send_to_session", "start_session", "answer", "show_pane", "show_file", "session_status", "read_output", "ask_session":
 		default:
 			continue
 		}
@@ -167,7 +178,7 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 			}
 		}
 		name := argOf(st.Args, "session")
-		if st.Tool == "send_to_session" || st.Tool == "start_session" {
+		if st.Tool == "send_to_session" || st.Tool == "start_session" || st.Tool == "ask_session" && sent {
 			defer func() {
 				b.working(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}, st.Done)
 			}()
@@ -181,7 +192,7 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 			b.turnedTo(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name})
 		}
 		route := &Route{Dir: "to", Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}
-		if st.Tool == "show_pane" || st.Tool == "show_file" || st.Tool == "session_status" || st.Tool == "read_output" {
+		if st.Tool == "show_pane" || st.Tool == "show_file" || st.Tool == "session_status" || st.Tool == "read_output" || st.Tool == "ask_session" && !sent {
 			route.Dir = "from"
 		}
 		if !slices.Contains(res.routes, *route) {

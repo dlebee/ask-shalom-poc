@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/dlebee/ask-shalom-poc/shalom/router"
 )
 
 // named is the one session that the words mention by name, nil when there is none or more than one. Spelled as speech
@@ -45,6 +47,46 @@ func (b *Backend) named(text string) *PaneRef {
 	}
 	return one
 }
+
+// meant is the session a question seems to be about, for the model to know: the one named, else the one whose name
+// shares the most telling words with it. "Starmesh node session" is "IPv6 on Starmesh nodes".
+func (b *Backend) meant(text string) (agent, session string, ok bool) {
+	address := func(p PaneRef) string { return p.Target + "/" + p.Namespace + "/" + p.Agent }
+	if p := b.named(text); p != nil {
+		return address(*p), p.Session, true
+	}
+	said := wordsOf(text)
+	if !router.AboutStatus(text) && !router.AsksSession(text) && !slices.Contains(said, "session") {
+		return "", "", false
+	}
+	for i := range len(said) - 1 { // "star mesh"
+		said = append(said, said[i]+said[i+1])
+	}
+	best, twice := 0, false
+	b.fl.mu.Lock()
+	defer b.fl.mu.Unlock()
+	for _, a := range b.fl.seen {
+		for _, s := range a.Sessions {
+			n := 0
+			for _, w := range wordsOf(s.Name) {
+				if len(w) >= 5 && !common[w] && slices.ContainsFunc(said, func(x string) bool { return near(x, w) }) {
+					n += len(w)
+				}
+			}
+			switch {
+			case n > best:
+				best, twice = n, false
+				agent, session = address(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name}), s.Name
+			case n == best:
+				twice = true
+			}
+		}
+	}
+	return agent, session, best > 0 && !twice
+}
+
+// common words say nothing about which session is meant.
+var common = map[string]bool{"session": true, "sessions": true, "status": true, "progress": true, "update": true, "doing": true, "going": true, "working": true, "about": true, "there": true, "where": true, "finished": true, "ready": true, "what's": true}
 
 func wordsOf(s string) []string {
 	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })

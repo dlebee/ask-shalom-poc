@@ -49,6 +49,8 @@ func TestRouting(t *testing.T) {
 		{"What is everyone doing?", "read_panes"},
 		{"Tell ops yes, go ahead.", "answer", "ops"},
 		{"Ask docs to write a page that explains how sign-in works.", "send_to_session", "docs", "main"},
+		{"What is the status of the login session?", "session_status", "coder", "login"},
+		{"Ask the login session how far it is.", "ask_session", "coder", "login"},
 		{"Why is the reviewer done?", "session_status", "reviewer"},
 		{"Resize this pain, please.", "send_to_session", "coder", "panes"}, // misheard
 		{"Do you remember what we talked about?", "reply"},
@@ -106,7 +108,7 @@ func TestSeveral(t *testing.T) {
 		{"Ask the reviewer to run the tests again and have docs write a page about sign-in.", "send_to_session reviewer", "send_to_session docs"},
 		{"Tell ops yes, and ask the coder to make the buttons bigger.", "answer ops", "send_to_session coder"},
 		{"Make the panes smaller, get the reviewer to check the login fix, and show me the login pane.", "send_to_session coder", "send_to_session reviewer", "show_pane coder"},
-		{"Ask everyone except ops for a short status report.", "send_to_session coder", "send_to_session docs", "send_to_session reviewer"},
+		{"Ask everyone except ops for a short status report.", "ask_session coder", "ask_session docs", "ask_session reviewer"},
 		{"Stop the reviewer's session and start a new one with docs to write the release notes.", "start_session docs", "stop_session reviewer"},
 		{"Make the buttons bigger and the font smaller.", "send_to_session coder"}, // one agent's work stays one message
 	} {

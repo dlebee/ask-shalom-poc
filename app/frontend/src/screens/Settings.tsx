@@ -354,7 +354,7 @@ const engines = [
 const toolList: [string, string][] = [
   ['list_agents', 'every agent, every target'], ['list_sessions', "an agent's sessions"],
   ['session_status', 'running, done, needs you'], ['read_panes', 'what a session shows'],
-  ['send_to_session', 'your words, to one session'], ['start_session', 'a new session on an agent'],
+  ['send_to_session', 'your words, to one session'], ['ask_session', 'a side question, its work goes on'], ['start_session', 'a new session on an agent'],
   ['show_pane', 'bring a pane into focus'], ['answer', 'approve or decline'],
 ]
 

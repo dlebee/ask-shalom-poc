@@ -103,8 +103,11 @@ func (m *Model) Chat(ctx context.Context, msgs []shalom.Message, _ []shalom.Tool
 		_ = json.Unmarshal([]byte(last.Content), &r)
 		return say(fmt.Sprintf("Here's %s · %s, live on the right.", agent, r.Shown)), nil
 	case "session_status":
-		var s struct{ Name, State, Ask string }
-		_ = json.Unmarshal([]byte(last.Content), &s)
+		var out struct {
+			Session struct{ Name, State, Ask string }
+		}
+		_ = json.Unmarshal([]byte(last.Content), &out)
+		s := out.Session
 		if s.State == "needs-you" {
 			return say(fmt.Sprintf("%s wants your OK: %s", agent, s.Ask)), nil
 		}

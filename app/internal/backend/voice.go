@@ -11,6 +11,7 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/shalom/router"
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
 )
 
@@ -369,6 +370,7 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 	b.wake()                      // it was called with a click
 	cut := ""                     // what a sound stopped us saying
 	since, called := false, false // the sentence being said began while it was awake; it was only called
+	over := false                 // the sentence being said is over an answer, and has not stopped it
 	tk := time.NewTicker(300 * time.Millisecond)
 	defer tk.Stop()
 	for {
@@ -437,6 +439,25 @@ func (b *Backend) call(ctx context.Context, run *voiceRun, ch <-chan Transcript)
 					}
 				}
 			}
+		}
+		if tr.Dropped == "" && !called {
+			b.mu.Lock()
+			speaking, saying := run.phase == "answering", run.saying
+			b.mu.Unlock()
+			over = over || speaking
+			reply := tr.Final && !speaking && !tr.Unclear && !listens.MatchString(tr.Text) // it was done before you were
+			if over && !interrupts(tr, saying) && !reply {                                 // it goes on reading
+				over = !tr.Final
+				b.hear(run, Transcript{Final: tr.Final})
+				continue
+			}
+			if tr.Final && onlyStop(tr.Text) && (over || cut != "") { // that was all it was for
+				over, cut = false, ""
+				cur.cancel()
+				b.hear(run, Transcript{Final: true})
+				continue
+			}
+			over = false
 		}
 		b.hear(run, tr)
 		if tr.Dropped != "" {
@@ -737,11 +758,22 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 		}
 		return delivery{unanswered: says}, nil
 	}
+	b.mu.Lock()
+	asked := run.asked[p]
+	b.mu.Unlock()
+	if asked == "" || asked != s.Ask { // else it may be the answer
+		if other := b.named(text); router.AsksSession(text) || router.AboutStatus(text) && (other != nil || ofIt.MatchString(text)) {
+			if now := b.Current(); other == nil && (now == nil || *now != p) {
+				b.SetCurrent(p) // it is what "it" means here
+			}
+			return toShalom(text)
+		}
+	}
 	if s.State != "needs-you" {
 		return delivery{pane: &p}, b.SendDirect(p, text)
 	}
 	b.mu.Lock()
-	asked, known := run.asked[p]
+	asked, known := run.asked[p] // it may have been heard meanwhile
 	b.mu.Unlock()
 	if strings.HasPrefix(s.Ask, signIn) || !known || asked != s.Ask {
 		return delivery{unanswered: b.question(run, p, s)}, nil
@@ -755,6 +787,30 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 	}
 	return delivery{pane: &p}, b.AnswerSession(p, yes)
 }
+
+var (
+	stops = regexp.MustCompile(`(?i)^\W*((hey|ok|okay|please|shalom)\W+)*(stop|wait|enough|quiet|silence|shush|cancel|pause|hold on|hang on|never mind|be quiet|shut up|that['’]?s enough)( (it|talking|reading|please|now|shalom|there))*\W*$`)
+	// What people say while they listen, and what Whisper makes of a breath.
+	listens = regexp.MustCompile(`(?i)^\W*((uh|um|mm+|hm+|mhm|ah|oh|ha|hah|huh|yeah|yep|yes|no|ok|okay|right|all right|alright|sure|i see|got it|thanks|thank you|cool|nice|great|good|wow|bye|so|and|well|you)\W*)+$`)
+)
+
+// onlyStop: words that want it quiet and nothing else.
+func onlyStop(text string) bool { return stops.MatchString(text) }
+
+// interrupts: what is heard while it says saying is a real phrase, for it to stop at. A sound, a mumble or an "uh huh"
+// is not.
+func interrupts(tr Transcript, saying string) bool {
+	if onlyStop(tr.Text) || strings.EqualFold(strings.Trim(tr.Text, " .,!?"), "shalom") {
+		return true
+	}
+	if _, clear := yesNo(tr.Text); clear && tr.Final && strings.HasSuffix(saying, "Yes or no?") {
+		return true
+	}
+	return !tr.Unclear && len(strings.Fields(tr.Text)) >= 2 && !listens.MatchString(tr.Text)
+}
+
+// ofIt: a question for the status is about the session of the call, not about something it works on.
+var ofIt = regexp.MustCompile(`(?i)\b(it|this|that|you|your|session)\b|\b(status|progress|update)\W*(now|here|please|\W)*$`)
 
 var errNoOneSession = errors.New("no single session fits")
 

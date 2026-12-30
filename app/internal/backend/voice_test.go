@@ -188,13 +188,24 @@ func TestInterrupt(t *testing.T) {
 	defer b.StopVoice()
 	v.hear("anything waiting on me?", true)
 	first := v.wait(t, 1)
+	cut := func() []string {
+		time.Sleep(100 * time.Millisecond)
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return slices.Clone(v.cut)
+	}
 	v.hear("", false)
-	time.Sleep(100 * time.Millisecond)
-	v.mu.Lock()
-	cut := slices.Clone(v.cut)
-	v.mu.Unlock()
-	if !slices.Equal(cut, []string{first}) {
-		t.Fatalf("cut %q, said %q", cut, first)
+	v.hear("Uh huh.", false)
+	v.hear("Uh huh.", true)
+	v.in <- shalom.Transcript{Text: "Brel on the stove at", Unclear: true}
+	v.in <- shalom.Transcript{Text: "Brel on the stove at noon", Unclear: true, Final: true}
+	if c := cut(); len(c) > 0 {
+		t.Fatalf("cut %q", c)
+	}
+	v.hear("", false)
+	v.hear("show me", false)
+	if c := cut(); !slices.Equal(c, []string{first}) {
+		t.Fatalf("cut %q, said %q", c, first)
 	}
 	v.hear("show me builder's test output", true)
 	v.wait(t, 2)
@@ -314,8 +325,11 @@ func TestNoiseLosesNothing(t *testing.T) {
 	first := v.wait(t, 1)
 	v.hear("", false)
 	v.hear("", true)
-	if again := v.wait(t, 2); again != first {
-		t.Fatalf("%q, then %q", first, again)
+	time.Sleep(1500 * time.Millisecond)
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.cut) > 0 || !slices.Equal(v.spoken, []string{first}) {
+		t.Fatalf("cut %q, said %q", v.cut, v.spoken)
 	}
 }
 

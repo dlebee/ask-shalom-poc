@@ -35,12 +35,13 @@ func TestToComputer(t *testing.T) {
 	right := 0
 	var took []time.Duration
 	cases := [][]string{ // the words; the tool, or either of two; the session
-		{"Ask the staging session how far it is.", "send_to_session", "Staging deployment preparation"},
+		{"Ask the staging session how far it is.", "ask_session", "Staging deployment preparation"},
 		{"Tell the buddy app session to use a smaller icon.", "send_to_session", "Desktop buddy app"},
-		{"Ask the password vault one what is left to do.", "send_to_session", "Password vault"},
+		{"Ask the password vault one what is left to do.", "ask_session", "Password vault"},
 		{"Show me the design workspace session.", "show_pane", "Design workspace infrastructure"},
-		{"Why is the upgrade stuck? Ask that session.", "send_to_session", "Upgrade stuck in progress"},
-		{"On my Mac, ask the cache session if the tests pass.", "send_to_session", "Cache accounting fix"},
+		{"What is the status of the cache accounting session?", "session_status|read_output", "Cache accounting fix"},
+		{"Why is the upgrade stuck? Ask that session.", "ask_session", "Upgrade stuck in progress"},
+		{"On my Mac, ask the cache session if the tests pass.", "send_to_session|ask_session", "Cache accounting fix"},
 		{"What did the staging session say last?", "session_status|read_output", "Staging deployment preparation"},
 		{"Ask the reviewer to run the tests again.", "send_to_session", "main"},
 		{"Tell the website copy session to shorten the intro.", "send_to_session", "Website copy"},

@@ -182,41 +182,65 @@ var made = regexp.MustCompile(`(?i)^\W*((thanks|thank you)( so much| very much)?
 // Whisper marks sounds as [music] or (coughs).
 var marks = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)|♪`)
 
+// clearFrom is how sure Whisper has to be of its words, as the mean log probability of its worst part. Of 35 clear
+// phrases made by voices of this Mac all were above -0.17; of the same ones played backwards 25 were below it, and the
+// other 10 looked as sure as real ones, so a stricter limit gains nothing (2026-12-30). Real people are less even.
+const clearFrom = -0.25
+
 func (w *whisper) transcribe(ctx context.Context, audio []float32) (string, error) {
+	t, _, err := w.hear(ctx, audio)
+	return t, err
+}
+
+// hear is transcribe, and whether the words are clear.
+func (w *whisper) hear(ctx context.Context, audio []float32) (string, bool, error) {
 	cl, err := w.start(ctx)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	var body bytes.Buffer
 	f := multipart.NewWriter(&body)
 	part, _ := f.CreateFormFile("file", "speech.wav")
 	part.Write(wavBytes(audio, Rate))
-	f.WriteField("response_format", "json")
+	f.WriteField("response_format", "verbose_json")
 	f.WriteField("temperature", "0")
 	f.WriteField("prompt", w.prompt())
 	f.Close()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://whisper/inference", &body)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	req.Header.Set("Content-Type", f.FormDataContentType())
 	res, err := cl.Do(req)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer res.Body.Close()
-	var out struct{ Text, Error string }
+	var out struct {
+		Text, Error string
+		Segments    []struct {
+			Sure float64 `json:"avg_logprob"`
+		}
+	}
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if out.Error != "" {
-		return "", errors.New("speech to text: " + out.Error)
+		return "", false, errors.New("speech to text: " + out.Error)
 	}
 	text := strings.Join(strings.Fields(marks.ReplaceAllString(out.Text, " ")), " ")
 	if strings.Trim(text, " .,!?-") == "" || made.MatchString(text) {
-		return "", nil
+		return "", true, nil
 	}
-	return text, nil
+	if strings.Contains(w.prompt(), text) { // it says its prompt back when it hears no words
+		return text, false, nil
+	}
+	for _, x := range out.Segments {
+		if x.Sure < clearFrom {
+			return text, false, nil
+		}
+	}
+	return text, true, nil
 }
 
 // prompt shows whisper the names it may hear, in full sentences: it copies the style of its prompt.

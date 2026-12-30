@@ -143,11 +143,13 @@ func (v *Voice) Listen(ctx context.Context) (<-chan shalom.Transcript, error) {
 	return out, nil
 }
 
-func (v *Voice) write(ctx context.Context, audio []float32) (string, error) {
+// write also says whether the words are clear.
+func (v *Voice) write(ctx context.Context, audio []float32) (string, bool, error) {
 	if v.text != nil {
-		return v.text(ctx, audio)
+		t, err := v.text(ctx, audio)
+		return t, true, err
 	}
-	return v.w.transcribe(ctx, audio)
+	return v.w.hear(ctx, audio)
 }
 
 // aloud says whether we are talking, or were a moment ago: what is heard then may be ourselves. The
@@ -166,9 +168,10 @@ const echoBelow = 10
 const partialEvery = Rate * 7 / 10
 
 type heard struct {
-	text string
-	n    int // samples it covers
-	err  error
+	text  string
+	clear bool
+	n     int // samples it covers
+	err   error
 }
 
 // tellEvery is how often a sentence under way is checked for whose voice it is, until it is known.
@@ -204,8 +207,8 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		go func(c chan heard) {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			t, err := v.write(ctx, snap)
-			c <- heard{t, len(snap), err}
+			t, clear, err := v.write(ctx, snap)
+			c <- heard{t, clear, len(snap), err}
 		}(running)
 	}
 	finish := func() {
@@ -245,7 +248,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 			if text := words(); text != "" || told {
 				tell()
 				mine(text)
-				out <- shalom.Transcript{Text: text, Final: true, Took: paused + time.Since(since)}
+				out <- shalom.Transcript{Text: text, Final: true, Unclear: text != "" && !best.clear, Took: paused + time.Since(since)}
 			}
 			return
 		}
@@ -253,12 +256,13 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		if m := v.me.learned(); m != nil { // it may know him better now
 			me = m
 		}
-		text := ""
+		text, clear := "", true
 		if sound != nil && &sound[0] == &said[0] {
 			text = words()
+			clear = best.clear || text == ""
 		} else if sound != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			text, _ = v.write(ctx, sound)
+			text, clear, _ = v.write(ctx, sound)
 			cancel()
 		}
 		if text != "" {
@@ -266,7 +270,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 		}
 		mine(text)
 		if told {
-			out <- shalom.Transcript{Text: text, Final: true, Doubt: doubt, Took: paused + time.Since(since)}
+			out <- shalom.Transcript{Text: text, Final: true, Doubt: doubt, Unclear: text != "" && !clear, Took: paused + time.Since(since)}
 		}
 		if sound == nil || &sound[0] != &said[0] { // say what was left out
 			if d := leftOut(words(), text); d != "" {
@@ -308,7 +312,7 @@ func (v *Voice) listen(frames <-chan []float32, out chan<- shalom.Transcript) {
 			running = nil
 			// Not while somebody else is talking: those words would be theirs.
 			if best.err == nil && best.text != "" && told && (me == nil || v.me.like(me, audio[max(0, voiced-pieceLen):voiced]) >= likePiece) {
-				out <- shalom.Transcript{Text: best.text}
+				out <- shalom.Transcript{Text: best.text, Unclear: !best.clear}
 			}
 		default:
 		}

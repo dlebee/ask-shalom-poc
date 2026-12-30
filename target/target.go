@@ -136,6 +136,12 @@ type Later interface {
 	SendNow(ctx context.Context, name, text string) error
 }
 
+// Aside is a SessionClient that can ask a session something without its knowing: it answers from its conversation so far,
+// does nothing, and goes on as if it was never asked.
+type Aside interface {
+	Aside(ctx context.Context, name, question string) (string, error)
+}
+
 // Renamer is a SessionClient whose sessions can get another name. It returns the one they are called by from then on.
 type Renamer interface {
 	Rename(ctx context.Context, name, to string) (string, error)

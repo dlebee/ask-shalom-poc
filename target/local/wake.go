@@ -208,6 +208,16 @@ func (j job) args() []string {
 	return args
 }
 
+// ownEnv is for a Claude Code of Ask Shalom's own: the app may itself have been started from a Claude session.
+func ownEnv() (env []string) {
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "CLAUDE") || strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") {
+			env = append(env, e)
+		}
+	}
+	return append(env, "ASK_SHALOM_INSIDE=1") // the link stays out of it
+}
+
 // startClaude runs it in a session of its own, writing to a file, so it finishes its work also when the app is
 // closed. It does what the session's mode and the owner's settings allow, and asks the user for anything else; with the app gone
 // nobody can answer, and Claude Code takes that for a no.
@@ -218,13 +228,8 @@ func startClaude(j job) (r run, err error) {
 	}
 	cmd := exec.Command(bin, j.args()...)
 	cmd.Dir, cmd.SysProcAttr = j.dir, &syscall.SysProcAttr{Setsid: true}
-	for _, e := range os.Environ() { // the app may itself have been started from a Claude session
-		if !strings.HasPrefix(e, "CLAUDE") || strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") {
-			cmd.Env = append(cmd.Env, e)
-		}
-	}
-	cmd.Env = append(cmd.Env, "ASK_SHALOM_INSIDE=1") // the link stays out of it
-	out, err := os.CreateTemp("", "ask-shalom-*")    // private to the owner
+	cmd.Env = ownEnv()
+	out, err := os.CreateTemp("", "ask-shalom-*") // private to the owner
 	if err != nil {
 		return r, err
 	}
@@ -295,6 +300,8 @@ type host struct {
 	taking map[string]string         // which of those is asked back, by request
 	lines  int                       // heard so far
 	closed bool
+	idle   bool // it has answered, and does nothing now
+	behind int  // what it has running in the background
 
 	done  bool
 	why   string // the result, when it is an error
@@ -376,21 +383,37 @@ func (h *host) back(req string, taken bool) {
 	}
 }
 
-// over ends it after its answer, unless a message still waits. That one it comes to by itself; if it doesn't, it isn't
-// kept waiting forever.
+// over ends it after its answer, unless a message still waits, or something it left running in the background: Claude
+// goes on by itself when that is done, and takes messages until then.
 func (h *host) over() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.unread) == 0 {
+	if len(h.unread) == 0 && h.behind == 0 {
 		h.closed = true
 		_ = h.in.Close()
 		return
 	}
+	h.later()
+}
+
+// behindFor is how long it stays for something in the background that says nothing, like a server.
+const behindFor = time.Hour
+
+// later ends it when it doesn't go on after all.
+func (h *host) later() {
+	wait := 30 * time.Second
+	if h.behind > 0 {
+		wait = behindFor
+	}
 	lines := h.lines
-	time.AfterFunc(30*time.Second, func() {
+	time.AfterFunc(wait, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if h.lines == lines && !h.closed {
+		switch {
+		case h.closed || !h.idle:
+		case h.lines != lines:
+			h.later()
+		default:
 			h.closed = true
 			_ = h.in.Close()
 		}
@@ -412,12 +435,14 @@ func (h *host) drop(id string) {
 
 func (h *host) hear(line []byte) {
 	var e struct {
-		Type    string `json:"type"`
-		ID      string `json:"request_id"`
-		UUID    string `json:"uuid"`
-		Replay  bool   `json:"isReplay"`
-		Error   bool   `json:"is_error"`
-		Result  string `json:"result"`
+		Type    string     `json:"type"`
+		Subtype string     `json:"subtype"`
+		Tasks   []struct{} `json:"tasks"`
+		ID      string     `json:"request_id"`
+		UUID    string     `json:"uuid"`
+		Replay  bool       `json:"isReplay"`
+		Error   bool       `json:"is_error"`
+		Result  string     `json:"result"`
 		Request struct {
 			Subtype string          `json:"subtype"`
 			Tool    string          `json:"tool_name"`
@@ -441,6 +466,16 @@ func (h *host) hear(line []byte) {
 	h.lines++
 	if e.Type == "user" && e.Replay {
 		delete(h.unread, e.UUID)
+	}
+	switch {
+	case e.Type == "result":
+		h.idle = true
+	case e.Type == "assistant" || e.Type == "user" || e.Subtype == "init":
+		h.idle = false
+	case e.Subtype == "background_tasks_changed":
+		if h.behind = len(e.Tasks); h.behind == 0 && h.idle && !h.closed {
+			h.later()
+		}
 	}
 	h.mu.Unlock()
 	switch e.Type {

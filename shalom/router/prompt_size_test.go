@@ -17,7 +17,7 @@ func TestPromptSize(t *testing.T) {
 	set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "bella", "nicole", "sarah", "michael", "fenrir", "puck", "emma", "george"}
 	b, _ := json.Marshal(New(nil, set, nil).schema())
 	t.Logf("system prompt %d characters, tools %d", len(systemPrompt), len(b))
-	if n := len(systemPrompt) + len(b); n > 16900 {
+	if n := len(systemPrompt) + len(b); n > 17950 {
 		t.Errorf("%d characters", n)
 	}
 }
