@@ -116,6 +116,7 @@ type Backend struct {
 	verdicts map[string]verdict // the same -> what its last answer was found to wait for
 	reminded reminder
 	follows  follows // progress.go
+	plans    plans   // usage.go
 
 	runs      runs.All // what Run was pressed on, and what sessions had run
 	terminals []Terminal

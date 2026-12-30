@@ -6,6 +6,9 @@
 import * as v1$0 from "../../../api/v1/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as usage$0 from "../usage/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as files$0 from "../../../files/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -614,6 +617,14 @@ export interface Timing {
 }
 
 export type Transcript = shalom$0.Transcript;
+
+/**
+ * UsageView is how much of the user's plans is used, as of At (ms).
+ */
+export interface UsageView {
+    "at": number;
+    "accounts": usage$0.Account[] | null;
+}
 
 export type VoiceExtras = shalom$0.VoiceExtras;
 

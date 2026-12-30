@@ -8,8 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
+	"github.com/dlebee/ask-shalom-poc/app/internal/usage"
 	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	"github.com/dlebee/ask-shalom-poc/pictures"
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -26,16 +28,20 @@ func Wiring(seed bool) backend.Wiring {
 	own := filepath.Join(os.TempDir(), fmt.Sprintf("ask-shalom-demo-%d", os.Getpid())) // never the real one
 	pictures.Dir = func() string { return filepath.Join(own, "pictures") }
 	return backend.Wiring{
-		Mode:       mode,
-		Open:       w.Open,
-		Discover:   discover{},
-		Model:      &Model{},
-		Memory:     &Memory{},
-		Voice:      &Voice{},
-		Vault:      &keeper{},
-		ClaudeDir:  own,
-		Ollama:     func(context.Context, string, bool) error { return nil },
-		Programs:   Programs,
+		Mode:      mode,
+		Open:      w.Open,
+		Discover:  discover{},
+		Model:     &Model{},
+		Memory:    &Memory{},
+		Voice:     &Voice{},
+		Vault:     &keeper{},
+		ClaudeDir: own,
+		Ollama:    func(context.Context, string, bool) error { return nil },
+		Programs:  Programs,
+		Usage: func(context.Context) []usage.Account {
+			at := time.Now().Add(31 * time.Hour).UnixMilli()
+			return []usage.Account{{Name: "Claude", Plan: "Max", Limits: []usage.Limit{{Name: "5 hours", Percent: 22, Resets: time.Now().Add(2 * time.Hour).UnixMilli()}, {Name: "Week", Percent: 73, Resets: at}, {Name: "Week, Fable", Percent: 78, Resets: at}}}, {Name: "ChatGPT", Plan: "Pro", Limits: []usage.Limit{{Name: "Week", Percent: 1, Resets: at}}}}
+		},
 		Background: func(p, _ session.ModelPick) (shalom.Model, error) { return &small{Model: Model{name: p.Model}}, nil },
 		Choices:    func(context.Context) []session.Model { return models },
 		NewModel: func(p session.ModelPick) (shalom.Model, func(), error) {

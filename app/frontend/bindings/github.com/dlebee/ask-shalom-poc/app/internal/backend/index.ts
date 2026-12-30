@@ -31,6 +31,7 @@ export type {
     Terminal,
     Timing,
     Transcript,
+    UsageView,
     VoiceExtras,
     VoiceLoad,
     VoiceSettings,

@@ -615,6 +615,13 @@ export function Unarchive(p: $models.PaneRef, id: string): $CancellablePromise<v
 }
 
 /**
+ * Usage: opened, the user looks at it, and it should be new. An account that doesn't answer keeps what it had.
+ */
+export function Usage(opened: boolean): $CancellablePromise<$models.UsageView> {
+    return $Call.ByID(766616843, opened);
+}
+
+/**
  * Vault is credential-vault as the Integrations page shows it.
  */
 export function Vault(): $CancellablePromise<vault$0.State> {

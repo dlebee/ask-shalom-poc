@@ -12,6 +12,7 @@ import { AgentScreen } from './Agent'
 import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, clock, useArchive } from './Archive'
 import { SessionChat, squash, useConversation } from './Chat'
 import { CurrentSession } from './Current'
+import { UsageGauge } from './Usage'
 import { SignInCard } from './SignIn'
 import { Avatar, ago, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, modelWords, refName, stateLabel } from './common'
 import { SessionModel, ShalomModel } from './Models'
@@ -127,7 +128,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
     <>
       <header class="topbar">
         <div class="topbar-left"><Brand /><ModeBadge mode={info.mode} /></div>
-        <div class="topbar-right"><CurrentSession agents={agents} /><TalkButton info={info} /><button class="link-btn" onClick={onSettings}><SlidersIcon />Settings</button></div>
+        <div class="topbar-right"><UsageGauge /><CurrentSession agents={agents} /><TalkButton info={info} /><button class="link-btn" onClick={onSettings}><SlidersIcon />Settings</button></div>
       </header>
       <CallStrip />
       <div class="main" style={{ '--side': `${side.size}px`, '--shalom': half.size, '--agent': 100 - half.size }}>

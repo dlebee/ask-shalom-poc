@@ -15,6 +15,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/app/internal/gptlive"
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
 	"github.com/dlebee/ask-shalom-poc/app/internal/presence"
+	"github.com/dlebee/ask-shalom-poc/app/internal/usage"
 	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
 	_ "github.com/dlebee/ask-shalom-poc/program/grok"
@@ -64,7 +65,7 @@ func wiring() backend.Wiring {
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
 			Model: model, Memory: mem, Voice: voice, Live: gptlive.New(voice), Vault: vault.New(),
 			ClaudeDir: local.ClaudeDir(), Elsewhere: presence.Elsewhere,
-			Choices: models.List, NewModel: models.Pick, Ollama: models.Ollama, Background: models.Background,
+			Choices: models.List, NewModel: models.Pick, Ollama: models.Ollama, Background: models.Background, Usage: usage.Read,
 		}
 	}
 }

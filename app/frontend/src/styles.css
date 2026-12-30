@@ -739,3 +739,20 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .pane-page { position: relative; flex: none; width: 320px; max-width: 100%; overflow: hidden; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
 .pane-page > button { position: absolute; inset: 0; border: 0; background: transparent; cursor: zoom-in; }
 .pane-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 4px 2px 8px; }
+
+/* How much of the plans is used. */
+.usage .current-btn { gap: 12px; max-width: none; }
+.use-one { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.use-one .use-bar { width: 34px; }
+.use-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.use-bar i { display: block; height: 100%; border-radius: 3px; background: var(--olive); }
+.use-high i { background: var(--dawn); }
+.use-full i { background: var(--err); }
+.use-list { padding: 12px 14px; gap: 12px; }
+.use-list section { display: flex; flex-direction: column; gap: 9px; }
+.use-list h3 { margin: 0; font-size: 14px; }
+.use-list h3 span { font-weight: 400; }
+.use-row { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: 13px; }
+.use-row .use-bar, .use-row .small { grid-column: 1 / -1; }
+.use-list .note { margin: 0; }
+@media (max-width: 1100px) { .usage .use-one .muted, .usage .use-one .use-bar { display: none; } }
