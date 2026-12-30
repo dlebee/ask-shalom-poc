@@ -1,5 +1,5 @@
 // The 3D scene, one area inside the other: an agent, its folders, and in those a robot for each session, with the
-// smaller robots of its forks in front of it. Above a robot is what it is doing.
+// smaller robots of its forks flying over it. Above a robot is what it is doing.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -17,7 +17,7 @@ export type Box = { l: number; t: number; r: number; b: number }
 
 const GOLD = 0xe0a93b, SKY = 0x5b9bd0, OLIVE = 0x7f9648, EMBER = 0xb5483a, PAPER = 0xfaf7f0, INK = 0x1b2a41
 const WIDE = 3, DEEP = 3.5 // the room of a robot
-const SMALL = 0.66 // a fork, next to the one it came from
+const SMALL = 0.52 // a fork, next to the one it came from
 const moving = !matchMedia('(prefers-reduced-motion: reduce)').matches
 const FRAME = 1000 / 30
 
@@ -208,10 +208,10 @@ function pack(sizes: Size[], gap: number, ratio: number): Size & { at: { x: numb
 
 const BEHIND = 1.35 // how much further apart robots are from front to back: the name of one is seen over the head of the next
 
-// cluster puts circles close together, the first or the biggest in the middle, and says how big a circle around all is.
-function cluster(rs: number[], gap: number, ratio = 1, hub = false, deeper = 1): { r: number; at: { x: number; z: number }[] } {
+// cluster puts circles close together, the biggest in the middle, and says how big a circle around all is.
+function cluster(rs: number[], gap: number, ratio = 1, deeper = 1): { r: number; at: { x: number; z: number }[] } {
   if (!rs.length) return { r: 0, at: [] } // no sessions yet
-  const order = rs.map((_, i) => i).sort((a, b) => (hub ? Number(b === 0) - Number(a === 0) : 0) || rs[b] - rs[a] || a - b)
+  const order = rs.map((_, i) => i).sort((a, b) => rs[b] - rs[a] || a - b)
   const put: { x: number; z: number; r: number; i: number }[] = []
   for (const i of order) {
     const r = rs[i]
@@ -228,11 +228,11 @@ function cluster(rs: number[], gap: number, ratio = 1, hub = false, deeper = 1):
       }
     })
     // Around the middle of what is there, not around the first: else a second and a third stand left and right of it, in a row.
-    const all = hub ? 0 : put.reduce((m, p) => m + p.r * p.r, 0), mx = all ? put.reduce((m, p) => m + p.x * p.r * p.r, 0) / all : 0, mz = all ? put.reduce((m, p) => m + p.z * p.r * p.r, 0) / all : 0
+    const all = put.reduce((m, p) => m + p.r * p.r, 0), mx = all ? put.reduce((m, p) => m + p.x * p.r * p.r, 0) / all : 0, mz = all ? put.reduce((m, p) => m + p.z * p.r * p.r, 0) / all : 0
     let best = spots[0], least = Infinity
     for (const s of spots) {
       if (put.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < p.r + r + gap - 1e-6)) continue
-      const far = Math.hypot((s.x - mx) / Math.sqrt(ratio), (s.z - mz) * Math.sqrt(ratio)) + r - s.z * (hub ? 0.3 : 0.002) - s.x * 0.001 // forks rather in front
+      const far = Math.hypot((s.x - mx) / Math.sqrt(ratio), (s.z - mz) * Math.sqrt(ratio)) + r - s.z * 0.002 - s.x * 0.001
       if (far < least) { least = far; best = s }
     }
     put.push({ ...best, r, i })
@@ -364,8 +364,8 @@ export class Space {
     }
     this.world.updateMatrixWorld(true)
     this.arch()
-    for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.55, 0)))
-    this.bounds.setFromObject(this.world)
+    for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, b.o.scale.x < 1 ? 3.4 : 2.55, 0)))
+    this.bounds.setFromObject(this.world).expandByVector(new THREE.Vector3(4, 0, 4)) // those that fly are seen over the floor behind them
     if (this.back && this.bots.size) { // as you left it, once those are there that you looked at
       this.camera.position.fromArray(this.back.from)
       this.look.target.fromArray(this.back.at)
@@ -428,7 +428,7 @@ export class Space {
   private laid = 0 // for this shape
 
   private disc(text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material, deeper = 1): Disc {
-    const c = cluster(on.map((x) => x.r), gap, 1, false, deeper), o = new THREE.Group()
+    const c = cluster(on.map((x) => x.r), gap, 1, deeper), o = new THREE.Group()
     const tall = Math.min(most, Math.max(0.36, c.r * 0.22)), name = text ? tall + 0.1 : 0 // small on a small one
     const r = Math.max(c.r, 1.2) + edge + name / 2
     o.add(mesh(new THREE.CylinderGeometry(r, r, high, 72), m, 0, high / 2))
@@ -440,35 +440,61 @@ export class Space {
 
   private roundArea(a: Area): Disc {
     const base = new THREE.Color(a.color)
-    const folders = a.folders.map((f) => this.disc(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.group(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
+    const folders = a.folders.map((f) => this.disc(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
     return a.flat ? folders[0] : this.disc(a.name, 0.8, '#FFFFFF', folders, 0.15, 0.2, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)))
   }
 
-  // A robot in the middle of its forks.
-  private group(b: Bot, color: string, deep = 0): Disc {
-    const scale = [1, SMALL][deep] ?? 0.52, own = ROOM * ([1, 0.76][deep] ?? 0.66)
-    const o = new THREE.Group(), kids = b.forks.map((f) => this.group(f, color, deep + 1))
-    const c = cluster([kids.length ? own * 1.15 : own, ...kids.map((k) => k.r)], 0.02, 1, true, BEHIND), back = own * 0.3 // its label is before it
-    const at = kids.length ? c.at[0] : { x: 0, z: 0 }
-    if (kids.length) {
-      const high = 0.08 + deep * 0.05, line = paint(color, 0.35)
-      o.add(mesh(new THREE.CylinderGeometry(c.r, c.r, high, 64), paint(new THREE.Color(color).lerp(new THREE.Color(PAPER), 0.42 - deep * 0.14)), 0, high / 2 + 0.01))
-      kids.forEach((k, i) => {
-        const to = c.at[i + 1]
-        k.o.position.set(to.x, 0.02, to.z)
-        o.add(k.o)
-        const dx = to.x - at.x, dz = to.z - at.z, l = box(0.06, 0.03, Math.max(0.1, Math.hypot(dx, dz) - 0.9), line, (at.x + to.x) / 2, high + 0.03, (at.z + to.z) / 2 - back)
-        l.rotation.y = Math.atan2(dx, dz)
-        o.add(l)
-      })
+  // A robot, and flying over it like drones those that were forked from it, with theirs further out. They have no
+  // floor of their own: that would look like another section.
+  private family(b: Bot, color: string): { o: THREE.Object3D; size: Size; r: number } {
+    const o = new THREE.Group(), z = -0.45 // its label is before it
+    const put = (b: Bot, x: number, y: number, z: number, scale: number, room: number) => {
+      const spot = new THREE.Group(), n = this.bots.size, r = robot(b.kind, color, n), flies = y > 1
+      let blades: THREE.Object3D | null = null
+      if (flies) { // a rotor on its head, and what it is doing over that
+        blades = new THREE.Group()
+        const m = paint(PAPER, 0.15)
+        blades.add(rounded(1.5, 0.04, 0.17, 0.018, m), rounded(0.17, 0.04, 1.5, 0.018, m))
+        blades.position.y = 2.1
+        r.o.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 10), paint(INK), 0, 1.92), blades)
+        r.o.children[1].position.y += 0.75
+      }
+      spot.position.set(x, y, z)
+      spot.scale.setScalar(scale)
+      spot.userData.key = b.key
+      spot.add(r.o)
+      o.add(spot)
+      // Only the robot sways, not the spot, or its label would too.
+      this.bots.set(b.key, { o: spot, room, move: (t) => {
+        r.move(t)
+        if (!blades) return
+        blades.rotation.y = t * (b.kind === 'asleep' ? 1.5 : 14)
+        r.o.position.set(Math.sin(t * 0.8 + n) * 0.16, Math.sin(t * 1.5 + n * 2) * 0.12, 0)
+        r.o.rotation.z = Math.cos(t * 0.8 + n) * -0.06
+      } })
+      return new THREE.Vector3(x, y, z)
     }
-    const r = robot(b.kind, color, this.bots.size)
-    r.o.scale.setScalar(scale)
-    r.o.position.set(at.x, 0.04, at.z - back)
-    r.o.userData.key = b.key
-    o.add(r.o)
-    this.bots.set(b.key, { ...r, room: own * 1.9 })
-    return { o, r: kids.length ? c.r : own }
+    const all: { b: Bot; of: number; deep: number }[] = []
+    const add = (b: Bot, of: number, deep: number) => b.forks.forEach((f) => { all.push({ b: f, of, deep }); add(f, all.length - 1, deep + 1) })
+    add(b, -1, 0)
+    const home = put(b, 0, 0.04, z, 1, 2.75), at: THREE.Vector3[] = []
+    all.forEach((f, i) => {
+      // Over its right shoulder, its left, then further out; every four fly higher.
+      const side = i % 2 ? -1 : 1, col = Math.floor(i / 2) % 2, row = Math.floor(i / 4)
+      const me = put(f.b, side * (1.5 + col * 1.75), 2.6 - col * 0.5 + row * 1.9, z - 0.2, f.deep ? 0.44 : SMALL, 1.75)
+      at.push(me)
+      const from = (at[f.of] ?? home).clone().setY(f.of < 0 ? 1.5 : at[f.of].y + 0.4), to = me.clone().setY(me.y + 0.4), way = to.clone().sub(from), long = way.length()
+      const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, long, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55 }))
+      thread.position.copy(from).addScaledVector(way, 0.5)
+      thread.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize())
+      thread.raycast = () => {} // it isn't clicked
+      o.add(thread)
+    })
+    const far = 0.95, right = Math.max(WIDE / 2, ...at.map((p) => p.x + far)), left = Math.max(WIDE / 2, ...at.map((p) => far - p.x)), front = Math.max(0, ...at.map((p) => p.z - z))
+    const x = (right - left) / 2, mid = front / 2
+    for (const c of o.children) { c.position.x -= x; c.position.z -= mid }
+    const r = Math.max(Math.hypot(x, mid) + ROOM, ...at.map((p) => Math.hypot(p.x - x, p.z - z - mid) + far))
+    return { o, size: { w: left + right, d: DEEP + front }, r: at.length ? r : ROOM }
   }
 
   // A plate with things on it, and its name at the front.
@@ -490,34 +516,6 @@ export class Space {
     const folders = a.folders.map((f) => this.plate(a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, a.flat ? 0.35 : 0.25, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
     if (a.flat) return folders[0]
     return this.plate(a.name, 0.8, '#FFFFFF', folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
-  }
-
-  // A robot with its forks before it, and theirs before them, on one plate when there are any.
-  private family(b: Bot, color: string, deep = 0): { o: THREE.Object3D; size: Size } {
-    const scale = [1, SMALL][deep] ?? 0.52, own = { w: WIDE * (deep ? 0.8 : 1), d: DEEP * (deep ? 0.76 : 1) }
-    const o = new THREE.Group(), kids = b.forks.map((f) => this.family(f, color, deep + 1))
-    const p = pack(kids.map((k) => k.size), 0.12, 2.4)
-    const size = kids.length ? { w: Math.max(own.w, p.w) + 0.3, d: own.d + p.d + 0.2 } : own
-    const z = -size.d / 2 + (deep ? 0.95 : 1.25)
-    if (kids.length) {
-      const base = new THREE.Color(color).lerp(new THREE.Color(PAPER), 0.42 - deep * 0.14), line = paint(color, 0.35), high = 0.08 + deep * 0.05
-      o.add(rounded(size.w - 0.1, high, size.d - 0.1, 0.035, paint(base), 0, 0.02))
-      kids.forEach((k, i) => {
-        const x = p.at[i].x, kz = -size.d / 2 + own.d + p.d / 2 + p.at[i].z, to = kz - k.size.d / 2 + 0.95 // where that robot stands
-        k.o.position.set(x, 0.02, kz)
-        o.add(k.o)
-        const l = box(0.06, 0.03, Math.max(0.1, Math.hypot(x, to - z) - 0.9), line, x / 2, 0.1 + deep * 0.05, (z + to) / 2)
-        l.rotation.y = Math.atan2(x, to - z)
-        o.add(l)
-      })
-    }
-    const r = robot(b.kind, color, this.bots.size)
-    r.o.scale.setScalar(scale)
-    r.o.position.set(0, 0.04, z)
-    r.o.userData.key = b.key
-    o.add(r.o)
-    this.bots.set(b.key, { ...r, room: Math.min(kids.length ? size.w : own.w, WIDE * 1.5) - 0.15 })
-    return { o, size }
   }
 
   // at is the session under a point of the window.
@@ -573,10 +571,16 @@ export class Space {
     this.goal = { at: at.clone().setY(0), far: Math.min(this.look.maxDistance, Math.max(this.look.minDistance, far)) }
   }
 
+  // seen is the place on the floor that is in the same spot of the picture as a robot, which may fly.
+  private seen(b: { o: THREE.Object3D }) {
+    const p = b.o.getWorldPosition(new THREE.Vector3()), d = this.look.target.clone().sub(this.camera.position)
+    return p.addScaledVector(d, p.y / Math.max(0.1, -d.y)).setY(0)
+  }
+
   // visit goes to a robot.
   visit(key: string) {
     const b = this.bots.get(key)
-    if (b) this.go(b.o.getWorldPosition(new THREE.Vector3()), Math.min(22, this.look.getDistance()))
+    if (b) this.go(this.seen(b), Math.min(22, this.look.getDistance()))
   }
 
   private before: { at: THREE.Vector3; far: number; moved: boolean } | null = null // where it looked from before lean
@@ -587,9 +591,10 @@ export class Space {
     const b = this.bots.get(key)
     if (!b) return
     this.before ??= { at: this.goal?.at.clone() ?? this.look.target.clone(), far: this.goal?.far ?? this.look.getDistance(), moved: this.moved }
-    const far = Math.min(this.before.far, 14 * b.o.getWorldScale(new THREE.Vector3()).x)
+    const up = b.o.getWorldPosition(new THREE.Vector3()).y / Math.max(0.3, Math.cos(this.look.getPolarAngle())) // one that flies is that much nearer than the floor
+    const far = Math.min(this.before.far, 14 * b.o.getWorldScale(new THREE.Vector3()).x + up)
     const down = new THREE.Vector3(0, 0, far * 0.1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.look.getAzimuthalAngle())
-    this.go(b.o.getWorldPosition(new THREE.Vector3()).add(down), far)
+    this.go(this.seen(b).add(down), far)
   }
 
   leave() {
