@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"strconv"
@@ -99,20 +100,36 @@ func grok(ctx context.Context, bin string) Account {
 	cmd.Env = append(os.Environ(), "GROK_REMOTE_CONTROL=0", "NO_OPEN_BROWSER=1")
 	var said bytes.Buffer
 	cmd.Stderr = &said
-	_, err := cmd.Output()
-	return grokSays(said.String(), err)
+	out, err := cmd.Output()
+	return grokSays(out, said.String(), err)
 }
 
-// grokSays: what its answer looks like isn't documented, so until one was seen it is only told whether there is one.
-func grokSays(problem string, err error) Account {
+// grokSays reads its answer: one share of a plan's month or week.
+func grokSays(out []byte, problem string, err error) Account {
 	a := Account{Name: Grok, Limits: []Limit{}}
+	var u struct {
+		Plan        string    `json:"plan"`
+		Period      string    `json:"period"`
+		UsedPercent *float64  `json:"usedPercent"`
+		ResetsAt    time.Time `json:"resetsAt"`
+	}
 	switch {
 	case strings.Contains(strings.ToLower(problem), "not signed in"):
 		a.SignIn = true
 	case err != nil:
 		a.Error = "it can't tell its usage now"
+	case json.Unmarshal(out, &u) != nil || u.UsedPercent == nil:
+		a.Error = "signed in, but Ask Shalom doesn't understand its usage"
 	default:
-		a.Error = "signed in. Ask Shalom can't read its usage yet"
+		name := map[string]string{"monthly": "Month", "weekly": "Week", "daily": "Day"}[u.Period]
+		if name == "" {
+			name = "Plan"
+		}
+		l := Limit{Name: name, Percent: math.Round(*u.UsedPercent)}
+		if !u.ResetsAt.IsZero() {
+			l.Resets = u.ResetsAt.UnixMilli()
+		}
+		a.Plan, a.Limits = u.Plan, append(a.Limits, l)
 	}
 	return a
 }

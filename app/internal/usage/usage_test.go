@@ -39,13 +39,17 @@ func TestReadForReal(t *testing.T) {
 }
 
 func TestGrokSays(t *testing.T) {
-	if a := grokSays("Error: Not signed in. To authenticate without a browser, run:", errors.New("exit status 1")); !a.SignIn || a.Error != "" {
+	a := grokSays([]byte(`{"status":"ok","plan":"Ultra","period":"monthly","usedPercent":7.356,"resetsAt":"2027-01-24T21:08:08Z","partialFailure":null}`), "", nil)
+	if a.Plan != "Ultra" || len(a.Limits) != 1 || a.Limits[0].Name != "Month" || a.Limits[0].Percent != 7 || a.Limits[0].Resets != 1800824888000 {
 		t.Errorf("%+v", a)
 	}
-	if a := grokSays("Grok's background service can't report usage yet", errors.New("exit status 1")); a.SignIn || a.Error == "" {
+	if a := grokSays(nil, "Error: Not signed in. To authenticate without a browser, run:", errors.New("exit status 1")); !a.SignIn || a.Error != "" {
 		t.Errorf("%+v", a)
 	}
-	if a := grokSays("", nil); a.SignIn || a.Error == "" {
+	if a := grokSays(nil, "Grok's background service can't report usage yet", errors.New("exit status 1")); a.SignIn || a.Error == "" {
+		t.Errorf("%+v", a)
+	}
+	if a := grokSays(nil, "", nil); a.SignIn || a.Error == "" {
 		t.Errorf("%+v", a)
 	}
 }
