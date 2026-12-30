@@ -100,6 +100,11 @@ type Session struct {
 	// Waiting is what it needs from the user since it stopped, in few words. Unlike with State needs-you nothing
 	// is held up in it: any message goes on with it.
 	Waiting string `json:"waiting,omitempty"`
+	// On the owner's computer: Answered is when it gave its last answer, if nothing was said since and that was for the
+	// user; Seen is when the user last had it open in its own program. Judged: that program has said whether it waits.
+	Answered time.Time `json:"answered,omitzero"`
+	Seen     time.Time `json:"seen,omitzero"`
+	Judged   bool      `json:"judged,omitempty"`
 	// Context is how full the model's context is, when known.
 	Context *Context `json:"context,omitempty"`
 	// Model is the one in use, as the program names it, e.g. "Grok 4.7 (high)".

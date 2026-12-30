@@ -26,20 +26,18 @@ func Wiring(seed bool) backend.Wiring {
 	own := filepath.Join(os.TempDir(), fmt.Sprintf("ask-shalom-demo-%d", os.Getpid())) // never the real one
 	pictures.Dir = func() string { return filepath.Join(own, "pictures") }
 	return backend.Wiring{
-		Mode:      mode,
-		Open:      w.Open,
-		Discover:  discover{},
-		Model:     &Model{},
-		Memory:    &Memory{},
-		Voice:     &Voice{},
-		Vault:     &keeper{},
-		ClaudeDir: own,
-		Ollama:    func(context.Context, string, bool) error { return nil },
-		Programs:  Programs,
-		Suggest: func(context.Context, session.ModelPick, []session.Message) (session.Suggestion, error) {
-			return session.Suggestion{Status: "Docs drafted, not pushed yet", Replies: []string{"Push it", "Show me the report", "Not yet"}}, nil
-		},
-		Choices: func(context.Context) []session.Model { return models },
+		Mode:       mode,
+		Open:       w.Open,
+		Discover:   discover{},
+		Model:      &Model{},
+		Memory:     &Memory{},
+		Voice:      &Voice{},
+		Vault:      &keeper{},
+		ClaudeDir:  own,
+		Ollama:     func(context.Context, string, bool) error { return nil },
+		Programs:   Programs,
+		Background: func(p, _ session.ModelPick) (shalom.Model, error) { return &small{Model: Model{name: p.Model}}, nil },
+		Choices:    func(context.Context) []session.Model { return models },
 		NewModel: func(p session.ModelPick) (shalom.Model, func(), error) {
 			n, _ := strconv.Atoi(strings.TrimSuffix(p.Window, "k"))
 			return &Model{name: p.Model, size: n}, func() {}, nil

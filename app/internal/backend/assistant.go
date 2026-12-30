@@ -96,7 +96,14 @@ func (b *Backend) router() *router.Router {
 	set.Manage = func(_ context.Context, tgt string, a target.AgentRef, name, act, title string) (string, error) {
 		return b.manage(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}, act, title)
 	}
+	set.SetModel = func(_ context.Context, tgt string, a target.AgentRef, name, model, effort string) (string, error) {
+		return b.switchModel(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}, model, effort)
+	}
 	set.SetScreen = b.setScreen
+	set.SetReminder = b.setReminder
+	set.Waiting = func(tgt string, a target.AgentRef, name string) string {
+		return b.waitsFor(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name})
+	}
 	set.OnAside = func(tgt string, a target.AgentRef, name, says string, err error) {
 		p := PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}
 		aloud := b.called(p) + " says: " + session.Aloud(says)
@@ -194,6 +201,9 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 		route := &Route{Dir: "to", Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}
 		if st.Tool == "show_pane" || st.Tool == "show_file" || st.Tool == "session_status" || st.Tool == "read_output" || st.Tool == "ask_session" && !sent {
 			route.Dir = "from"
+		}
+		if route.Dir == "from" && name != "" {
+			b.Seen(PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: name}) // the user heard or sees how it stands
 		}
 		if !slices.Contains(res.routes, *route) {
 			res.routes = append(res.routes, *route)

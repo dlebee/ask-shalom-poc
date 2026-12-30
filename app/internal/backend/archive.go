@@ -26,6 +26,7 @@ func (b *Backend) agents(ctx context.Context) []AgentView {
 			if s.Done = since(st.Done[k]) && !atWork(s.State); s.Done {
 				s.Waiting = ""
 			}
+			b.standing(st, k, a.Computer, s)
 		}
 	}
 	return agents
@@ -47,7 +48,7 @@ func (b *Backend) SetDone(p PaneRef, done bool) error {
 				if atWork(s.State) {
 					return fmt.Errorf("%s is still at work, or asks you something", s.Name)
 				}
-				if s.Waiting != "" { // Shalom shouldn't bring it up either
+				if s.Waiting != "" && s.judged { // Shalom shouldn't bring it up either
 					if err := b.Handled(p); err != nil {
 						return err
 					}

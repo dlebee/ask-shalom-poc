@@ -48,3 +48,12 @@ func Seen(names ...string) *Backend {
 }
 
 func (b *Backend) Meant(text string) (string, string, bool) { return b.meant(text) }
+
+func (b *Backend) SetReminder(minutes int) (string, error) { return b.setReminder(minutes) }
+
+// Later has the last reminder be d longer ago.
+func (b *Backend) Later(d time.Duration) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.reminded.at = b.reminded.at.Add(-d)
+}

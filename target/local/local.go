@@ -202,9 +202,3 @@ func (c *client) Panes(ctx context.Context) ([]session.Pane, error) {
 	}
 	return out, nil
 }
-
-func (c *client) Models(context.Context) ([]session.Model, error) { return nil, nil }
-
-func (c *client) SetModel(context.Context, string, session.ModelPick) error {
-	return errors.New("change this session's model in Claude")
-}

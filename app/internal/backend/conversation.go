@@ -6,6 +6,7 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/files"
 	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/shalom/background"
 )
 
 // Conversation is one session as a chat: what was said, what it's doing and what it asks.
@@ -68,8 +69,9 @@ func (b *Backend) Conversation(p PaneRef) Conversation {
 // Without a model on this machine, or while the session works or asks for a permission, there is nothing.
 func (b *Backend) Suggest(p PaneRef) (session.Suggestion, error) {
 	var none session.Suggestion
-	if b.w.Suggest == nil {
-		return none, nil
+	m, err := b.background(background.Replies)
+	if m == nil {
+		return none, err
 	}
 	c := b.Conversation(p)
 	if c.Error != "" || atWork(c.State) || len(c.Messages) == 0 {
@@ -85,7 +87,7 @@ func (b *Backend) Suggest(p PaneRef) (session.Suggestion, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	s, err := b.w.Suggest(ctx, b.st.get().Shalom, c.Messages)
+	s, err := background.Suggest(ctx, m, c.Messages)
 	if err != nil {
 		return none, err
 	}

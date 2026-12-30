@@ -32,7 +32,8 @@ type row struct {
 	host          string // Claude Desktop's, when it is one of its sessions
 	pid           int
 	dir           string // its workspace's folder
-	model, effort string // as Claude Desktop has them
+	model, effort string // as Claude Desktop has them, or as picked here (model.go)
+	over          string // what Claude Desktop has, to see it change
 	ours          bool   // Ask Shalom itself goes on with it (wake.go)
 	cwd           string // where it was started, in there or in a worktree of it
 }

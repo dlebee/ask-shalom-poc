@@ -74,8 +74,8 @@ type AgentView struct {
 	Error        string        `json:"error,omitempty"`
 	// Workspaces are the folders its sessions work in, session.DefaultWorkspace first.
 	Workspaces []session.Workspace `json:"workspaces,omitempty"`
-	// Computer: this is a computer of the owner's, and its sessions are their own. Nothing reads what is said
-	// in one unless the owner opens it or asks, and nothing can be created or changed on it.
+	// Computer: this is a computer of the owner's, and its sessions are their own. What is said in
+	// one is read when the owner opens it or asks, and its last answer by the background model (waits.go); nothing can be created or changed on it.
 	Computer bool `json:"computer,omitempty"`
 }
 
@@ -94,6 +94,7 @@ type SessionView struct {
 	Helpers  []session.Helper `json:"helpers,omitempty"` // its sub-agents at work
 	State    string           `json:"state"`
 	Title    string           `json:"title,omitempty"`
+	Unseen   bool             `json:"unseen,omitempty"`  // it finished, and the user has not looked at its answer yet
 	Waiting  string           `json:"waiting,omitempty"` // what it needs since it stopped; any message goes on with it
 	Active   int64            `json:"active"`            // when it was last used, ms since 1970; now while it works or needs you
 	Ask      string           `json:"ask,omitempty"`
@@ -102,6 +103,9 @@ type SessionView struct {
 	Owner    string           `json:"owner,omitempty"`    // who has it, on the owner's computer: session.InDesktop, InTerminal, InShalom, or nobody
 	Archived bool             `json:"archived,omitempty"` // put away here; the menu keeps it apart
 	Done     bool             `json:"done,omitempty"`     // the user is done with it for now; nothing happened in it since
+	answered int64            // when it finished, if nothing was said since; ms
+	seen     int64            // when the user had it open in its own program; ms
+	judged   bool             // that program has said whether it waits
 	Worktree bool             `json:"worktree,omitempty"` // it works in a git worktree, which may go when it is archived
 }
 
@@ -198,7 +202,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, Helpers: s.Helpers, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, Helpers: s.Helpers, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Worktree: s.Worktree, Context: s.Context, Model: s.Model, answered: ms(s.Answered), seen: ms(s.Seen), judged: s.Judged})
 				}
 			} else {
 				v.Error = err.Error()
@@ -252,6 +256,13 @@ func (f *fleet) lastUsed(a AgentView, s session.Session) int64 {
 		return 0
 	}
 	return at.UnixMilli()
+}
+
+func ms(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
 }
 
 // forgetWorkspaces has them asked for again.

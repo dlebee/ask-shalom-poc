@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -108,6 +109,10 @@ type Backend struct {
 	asked  string   // the user's words of this turn
 	taking bool     // Claude is asking the user whether sessions may be taken over
 
+	judging  atomic.Bool        // waits.go
+	verdicts map[string]verdict // the same -> what its last answer was found to wait for
+	reminded reminder
+
 	runs runs.All // what Run was pressed on
 }
 
@@ -118,6 +123,12 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 	}
 	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, since: map[string]time.Time{}, given: map[string]bool{}, quiet: map[string]time.Time{}, waiters: map[string]int{}, said: map[string]time.Time{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
 	b.firstModel()
+	b.readVerdicts()
+	if st.get().SeenFrom == 0 {
+		if _, err := st.update(func(s *Settings) { s.SeenFrom = time.Now().UnixMilli() }); err != nil {
+			return nil, err
+		}
+	}
 	return b, nil
 }
 
@@ -921,6 +932,8 @@ func (b *Backend) started(a AgentView) {
 func (b *Backend) refresh(ctx context.Context) {
 	agents := b.agents(ctx)
 	b.emit(EventAgents, agents)
+	b.judge(ctx, agents)
+	b.remind(agents)
 	for _, a := range agents {
 		if b.hasStarted(a) {
 			b.started(a)

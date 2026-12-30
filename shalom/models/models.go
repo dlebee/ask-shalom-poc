@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -120,16 +122,46 @@ func List(ctx context.Context) []session.Model {
 	return out
 }
 
-// Suggest asks the local model for replies: the one Shalom uses if that is local, so that no second one is loaded.
-func Suggest(ctx context.Context, shaloms session.ModelPick, said []session.Message) (session.Suggestion, error) {
-	m := ollama.New("")
-	m.Context, m.KeepAlive = 8192, "5m"
+// kept is the last model that was picked for the background: a signed-in CLI takes a while to start.
+var kept struct {
+	sync.Mutex
+	pick    session.ModelPick
+	m       shalom.Model
+	release func()
+}
+
+// Background is the model for what nobody waits for (shalom/background). Without a pick that is the small one on this
+// machine, or the one Shalom uses if it is here too, so that no second one is loaded: what sessions say stays here then,
+// wherever the other local models run.
+func Background(p, shaloms session.ModelPick) (shalom.Model, error) {
+	if p.Model != "" {
+		kept.Lock()
+		defer kept.Unlock()
+		if kept.m != nil && kept.pick == p {
+			return kept.m, nil
+		}
+		m, release, err := Pick(p)
+		if err != nil {
+			return nil, err
+		}
+		if o, ok := m.(*ollama.Model); ok && p.Window == "" {
+			o.Context, o.KeepAlive = 8192, "5m"
+		}
+		if kept.release != nil {
+			time.AfterFunc(2*time.Minute, kept.release) // it may be at work
+		}
+		kept.pick, kept.m, kept.release = p, m, release
+		return m, nil
+	}
 	if strings.HasPrefix(shaloms.Model, "ollama") && ollama.Where() == "" {
 		if own, _, err := Pick(shaloms); err == nil {
-			if o, ok := own.(*ollama.Model); ok {
-				m = o
-			}
+			return own, nil
 		}
 	}
-	return m.Suggest(ctx, said)
+	m := ollama.New("")
+	m.Context, m.KeepAlive = 8192, "5m"
+	if m.URL = "http://127.0.0.1:11434"; ollama.Where() == "" {
+		m.URL = ollama.Server()
+	}
+	return m, nil
 }

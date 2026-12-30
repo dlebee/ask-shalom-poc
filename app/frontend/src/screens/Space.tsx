@@ -8,8 +8,8 @@ import { type Doing, doing, doingAll } from '../doing'
 import { type Bot, FLY, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
-import type { SetDone } from './Archive'
-import { Avatar, modelWords } from './common'
+import type { Hand, SetDone } from './Archive'
+import { Avatar, modelName, modelWords } from './common'
 import { OwnerMark, ownerWords } from './Owner'
 import { LatelySlider, type useLately } from './Lately'
 import { Wheel, followRobot } from './Wheel'
@@ -38,6 +38,7 @@ function Watch({ pane, helped, onStep }: { pane: PaneRef; helped: boolean; onSte
 const calm = (s: SessionView): Doing => {
   switch (shownState(s)) {
     case 'needs-you': return { kind: 'wait', text: s.waiting || askLine(s.ask ?? '') || 'Needs you' }
+    case 'unseen': return { kind: 'news', text: 'Finished, not seen yet' }
     case 'failed': return { kind: 'failed', text: 'Failed' }
     case 'asleep': return { kind: 'asleep', text: s.waitsOn?.length ? `Waits for ${s.waitsOn.join(', ')}` : 'Asleep' }
     case 'running': return { kind: 'work', text: 'Working' }
@@ -46,7 +47,7 @@ const calm = (s: SessionView): Doing => {
 }
 
 // agents have only the sessions that the menu shows too.
-export default function SpaceView({ info, agents, byFolder, time, picked, onOpen, onPick, onMenu, setDone }: { info: AppInfo; setDone: SetDone;
+export default function SpaceView({ info, agents, byFolder, time, picked, onOpen, onPick, onMenu, onModel, setDone }: { onModel: Hand; info: AppInfo; setDone: SetDone;
   byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onPick: (p: PaneRef) => void; onMenu: (e: MouseEvent, p: PaneRef, s: SessionView) => void
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -89,7 +90,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   const same = (p: PaneRef) => { const q = pick.current; return !!q && q.session === p.session && q.agent === p.agent && q.namespace === p.namespace && q.target === p.target }
   const small = new Set(all.flatMap((o) => o.forks.map((f) => f.key)))
   const running = all.filter((x) => shownState(x.s) === 'running').slice(0, WATCHED)
-  const bot = (o: One, color: string): Bot => ({ key: o.key, color, kind: o.doing.kind, forks: o.forks.map((f) => bot(f, color)), helpers: helps.filter((h) => h.of === o).map((h) => h.key) })
+  const bot = (o: One, color: string): Bot => ({ key: o.key, color, kind: o.doing.kind, model: modelName(o.s.model).name, forks: o.forks.map((f) => bot(f, color)), helpers: helps.filter((h) => h.of === o).map((h) => h.key) })
   // By agent, each with its folders; or the folders of all agents side by side, in their agent's color.
   const scene = (): Area[] => {
     const as = areas.map((x) => { const color = agentColor(x.a); return { key: x.key, name: x.a.name, color, folders: x.folders.map((f) => ({ key: f.key, name: f.name, bots: f.ones.map((o) => bot(o, color)) })) } })
@@ -206,7 +207,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         </div>
       </div>
       {inRing && <div class="space-wheel"><Wheel key={wheel} of={ring} info={info} pane={inRing.pane} s={inRing.s} doing={inRing.doing.text} forks={inRing.more} forksOpen={!!open[wheel]}
-        onForks={() => turn(wheel)} onOpen={() => choose(inRing)} onDone={() => setDone(inRing.pane, inRing.s, true)} onMore={(e) => onMenu(e, inRing.pane, inRing.s)} onClose={() => setWheel('')} /></div>}
+        onForks={() => turn(wheel)} onOpen={() => choose(inRing)} onDone={() => setDone(inRing.pane, inRing.s, true)} onMore={(e) => onMenu(e, inRing.pane, inRing.s)} onModel={() => onModel(inRing.pane, inRing.s)} onClose={() => setWheel('')} /></div>}
       {error && <p class="form-error" role="alert">{error}</p>}
       {!all.length && <p class="note space-empty">{time.words ? `Nothing was used in ${time.words}. Move the slider to see more.` : 'No sessions yet.'}</p>}
       <div class="space-time"><LatelySlider of={time} /></div>

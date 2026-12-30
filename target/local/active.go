@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ type lastSaid struct {
 	size int64
 	at   time.Time
 	id   string // of that message
+	ends bool   // it is an answer: words of Claude's, after which it did nothing more
 	// Of Claude's last answer: the model that gave it, by modelName, and the tokens it had before it.
 	model string
 	used  int
@@ -44,7 +46,7 @@ func (c *claude) active(rows []row, recs map[string]record) {
 			c.paths[strings.TrimSuffix(filepath.Base(p), ".jsonl")] = p
 		}
 	}
-	done := c.handled()
+	done, picks, newest, front := c.handled(), c.picks(), time.Time{}, -1
 	for i := range rows {
 		r := &rows[i]
 		if ms := recs[r.id].ActiveAt; ms > 0 {
@@ -54,8 +56,16 @@ func (c *claude) active(rows []row, recs map[string]record) {
 		if said.at.After(r.Active) {
 			r.Active = said.at
 		}
-		if r.Model = said.model; r.Model == "" { // no answer yet: what was picked
+		r.over = modelName(r.model, r.effort)
+		p, here := picks[r.id]
+		if here = here && p.Over == r.over; here {
+			r.model, r.effort = p.Model, p.Effort
+		}
+		r.Model = said.model
+		if r.Model == "" || here && p.At.After(said.at) { // no answer from it yet: what was picked
 			r.Model = modelName(r.model, r.effort)
+		} else if here && (r.State == session.Asleep || c.turns[r.id].atWork()) {
+			r.Model = p.shown(said.model)
 		}
 		if said.used > 0 {
 			r.Context = &session.Context{Used: said.used}
@@ -68,9 +78,23 @@ func (c *claude) active(rows []row, recs map[string]record) {
 				r.Waiting = "It stopped and needs you."
 			}
 		}
+		// Not when it reports to the session that had it started.
+		if stopped := r.State == string(v1.SessionIdle) || r.State == session.Asleep; stopped && said.ends && recs[r.id].wakes() == "" {
+			r.Answered = said.at
+		}
+		r.Judged = recs[r.id].Last.Message != "" && recs[r.id].Last.Message == said.id
+		if ms := recs[r.id].SeenAt; ms > 0 {
+			r.Seen = time.UnixMilli(ms)
+			if r.Seen.After(newest) {
+				newest, front = r.Seen, i
+			}
+		}
 		if r.Active.IsZero() {
 			r.Active = r.Started
 		}
+	}
+	if front >= 0 && rows[front].pid > 0 && !rows[front].ours { // the one that Claude Desktop shows
+		rows[front].Seen = c.now()
 	}
 }
 
@@ -102,18 +126,8 @@ func (c *client) Handled(ctx context.Context, name string) error {
 		}
 	}
 	all[r.id] = id
-	b, err := json.Marshal(all)
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(c.c.done), 0o700)
-	}
-	if err == nil {
-		err = os.WriteFile(c.c.done+".part", b, 0o600)
-	}
-	if err == nil {
-		err = os.Rename(c.c.done+".part", c.c.done)
-	}
 	c.c.at = time.Time{} // list anew
-	return err
+	return keep(c.c.done, all)
 }
 
 func (c *claude) said(path string) lastSaid {
@@ -127,7 +141,7 @@ func (c *claude) said(path string) lastSaid {
 	}
 	now := lastIn(path, st.Size())
 	if !now.at.IsZero() {
-		had.at, had.id = now.at, now.id
+		had.at, had.id, had.ends = now.at, now.id, now.ends
 	}
 	if now.model != "" { // else that answer is further up than was looked
 		had.model, had.used = now.model, now.used
@@ -160,17 +174,19 @@ func lastIn(path string, size int64) (last lastSaid) {
 
 			Effort  string `json:"effort"`
 			Message struct {
-				Model string `json:"model"`
-				Usage struct {
+				Content json.RawMessage `json:"content"`
+				Model   string          `json:"model"`
+				Usage   struct {
 					In    int `json:"input_tokens"`
 					Wrote int `json:"cache_creation_input_tokens"`
 					Read  int `json:"cache_read_input_tokens"`
 				} `json:"usage"`
 			} `json:"message"`
 		}
-		if json.Unmarshal(line, &e) == nil && (e.Type == "user" || e.Type == "assistant") && !e.Meta && !e.Side && !e.At.IsZero() {
+		if json.Unmarshal(line, &e) == nil && (e.Type == "user" || e.Type == "assistant") && !e.Meta && !e.Side && !e.At.IsZero() && !ofClaudes.Match(e.Message.Content) {
 			if last.at.IsZero() {
 				last.at, last.id = e.At, e.ID
+				last.ends = e.Type == "assistant" && isAnswer(e.Message.Content)
 			}
 			if m := e.Message; e.Type == "assistant" && m.Model != "" && m.Model[0] != '<' { // <synthetic>: Claude Code's own words
 				last.model, last.used = modelName(m.Model, e.Effort), m.Usage.In+m.Usage.Wrote+m.Usage.Read
@@ -179,6 +195,26 @@ func lastIn(path string, size int64) (last lastSaid) {
 		}
 	}
 	return last
+}
+
+// ofClaudes are Claude Code's notes about its own commands, such as /model. They stand as the user's words, and can come
+// after an answer they are older than.
+var ofClaudes = regexp.MustCompile(`^(\[\s*\{[^{}]*"text"\s*:\s*)?"\s*(<|\\u003c)(command-name|command-message|local-command-)`)
+
+// isAnswer: these are words, and no tool is used with them.
+func isAnswer(content json.RawMessage) bool {
+	var parts []struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(content, &parts)
+	words := false
+	for _, p := range parts {
+		if p.Type == "tool_use" {
+			return false
+		}
+		words = words || p.Type == "text"
+	}
+	return words
 }
 
 // modelName is as the app reads it: "claude-opus-5-6 (medium)".

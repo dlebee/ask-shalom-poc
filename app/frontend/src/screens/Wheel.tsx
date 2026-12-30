@@ -22,6 +22,7 @@ const plain = (t: string) => t.replace(/\[picture, open it to see it: [^\]]*\]/g
 function verdict(s: SessionView, last: string): { how: 'you' | 'busy' | 'calm' | 'bad'; text: string } {
   if (s.state === 'needs-you') return { how: 'you', text: 'Needs your answer' }
   if (s.waiting) return { how: 'you', text: 'Waiting for you' }
+  if (s.unseen) return { how: 'calm', text: 'Finished. You haven’t seen its answer yet' }
   if (s.state === 'running') return { how: 'busy', text: 'Working, nothing needed from you' }
   if (s.state === 'failed') return { how: 'bad', text: 'Failed' }
   if (s.waitsOn?.length) return { how: 'busy', text: 'Waiting for another session, not for you' }
@@ -44,9 +45,9 @@ export function followRobot(el: HTMLElement, { body: b }: Spot, wide: number, hi
   return { x: x - mx, y: y - my }
 }
 
-export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onOpen, onDone, onMore, onClose }: {
+export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onOpen, onDone, onMore, onModel, onClose }: {
   of: { current: HTMLDivElement | null }; info: AppInfo; pane: PaneRef; s: SessionView; doing: string; forks: number; forksOpen: boolean
-  onForks: () => void; onOpen: () => void; onDone: () => void; onMore: (e: MouseEvent) => void; onClose: () => void
+  onForks: () => void; onOpen: () => void; onDone: () => void; onMore: (e: MouseEvent) => void; onModel: () => void; onClose: () => void
 }) {
   const [saying, setSaying] = useState<'' | 'talk' | 'write'>('')
   const [text, setText] = useState('')
@@ -108,7 +109,7 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
             <div class={`wheel-now is-${is.how}`} aria-live="polite">
               <span class="wheel-is">{is.text}</span>
               {!['Ready', 'Asleep', 'Failed', s.waiting ? '' : null].includes(now) && !(asks && talk?.ask) && <span class="wheel-doing">{s.state === 'running' ? `Now: ${now}` : now}</span>}
-              {s.model && <span class="muted">{modelWords(s.model)}</span>}
+              {s.model && <button type="button" class="wheel-model" title="Change its model or effort" onClick={() => { onClose(); onModel() }}>{modelWords(s.model)} ▾</button>}
               {!talk && <span class="muted">Reading the conversation…</span>}
               {said && <p title={said}>{asks ? <b>Asks: </b> : <b>Last said: </b>}{said}</p>}
               {asked && <p class="muted one" title={asked}><b>You: </b>{asked}</p>}

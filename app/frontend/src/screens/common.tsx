@@ -10,7 +10,7 @@ export function ModeBadge({ mode }: { mode: string }) {
 }
 
 export const stateLabel: Record<string, string> = {
-  running: 'running', idle: 'ready', 'needs-you': 'needs you', done: 'ready', failed: 'failed',
+  running: 'running', idle: 'ready', 'needs-you': 'needs you', done: 'ready', failed: 'failed', unseen: 'finished, not seen yet',
 }
 
 export function StateText({ state }: { state: string }) {

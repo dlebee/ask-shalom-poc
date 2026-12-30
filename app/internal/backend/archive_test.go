@@ -2,12 +2,14 @@ package backend_test
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
 	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
@@ -92,11 +94,21 @@ func TestDoneForNow(t *testing.T) {
 	}
 }
 
+// jobs is a model for the background; with Shalom's own it has to share nothing.
+type jobs struct {
+	shalom.Model
+	asked *int
+}
+
+func (j jobs) JSON(_ context.Context, _, _ string, _ map[string]any, out any) error {
+	*j.asked++
+	return json.Unmarshal([]byte(`{"replies":["Push it"]}`), out)
+}
+
 func TestSuggest(t *testing.T) {
 	w, asked := fake.Wiring(true), 0
-	w.Suggest = func(_ context.Context, _ session.ModelPick, said []session.Message) (session.Suggestion, error) {
-		asked++
-		return session.Suggestion{Replies: []string{"Push it"}}, nil
+	w.Background = func(session.ModelPick, session.ModelPick) (shalom.Model, error) {
+		return jobs{asked: &asked}, nil
 	}
 	b, err := backend.New(w, filepath.Join(t.TempDir(), "settings.json"))
 	if err != nil {

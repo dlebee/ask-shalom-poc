@@ -2,6 +2,7 @@ package local
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,6 +107,46 @@ func TestWakeForReal(t *testing.T) {
 		if s.State != "idle" || !strings.Contains(strings.ToLower(last), x[1]) {
 			t.Fail()
 		}
+	}
+	// Another model from the next message, and once more while it works.
+	model := func(want string) {
+		t.Helper()
+		if got := now().Model; got != want {
+			t.Fatalf("%s, want %s", got, want)
+		}
+	}
+	quiet := func() {
+		for end := time.Now().Add(40 * time.Second); now().State != "idle" && time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		}
+	}
+	if err := errors.Join(c.SetModel(t.Context(), "Throwaway wake test", session.ModelPick{Model: "sonnet", Effort: "low"}), c.Send(t.Context(), "Throwaway wake test", "Say only: hello")); err != nil {
+		t.Fatal(err)
+	}
+	quiet()
+	model("claude-sonnet-5-6 (low)")
+	if err := c.Send(t.Context(), "Throwaway wake test", "With Bash run: sleep 4 . Then say only: rested"); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) { // in the command, or asked for it
+		b, _ := os.ReadFile(file)
+		if s := now(); s.State == "needs-you" || strings.Contains(string(b), `"command":"sleep 4`) {
+			t.Logf("%s, %q", s.State, s.Ask)
+			break
+		}
+	}
+	if err := c.SetModel(t.Context(), "Throwaway wake test", session.ModelPick{Model: "haiku"}); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(40 * time.Second); now().State != "idle" && time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if s := now(); s.State == "needs-you" {
+			_ = c.Answer(t.Context(), s.Name, true)
+		}
+	}
+	cl.mu.Lock()
+	by := cl.said(cl.paths[r.ID]).model
+	cl.mu.Unlock()
+	if model("claude-haiku-5-5"); !strings.HasPrefix(by, "claude-haiku") { // the very same answer, by another model
+		t.Fatal(by)
 	}
 	// Words for it while it works: one steers it, one waits until it is done.
 	say := func(send func() error) {

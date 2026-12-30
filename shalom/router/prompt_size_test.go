@@ -15,9 +15,11 @@ func TestPromptSize(t *testing.T) {
 	set.Manage = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
 	set.SetScreen = func(string) error { return nil }
 	set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "bella", "nicole", "sarah", "michael", "fenrir", "puck", "emma", "george"}
+	set.SetReminder = func(int) (string, error) { return "", nil }
+	set.SetModel = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
 	b, _ := json.Marshal(New(nil, set, nil).schema())
 	t.Logf("system prompt %d characters, tools %d", len(systemPrompt), len(b))
-	if n := len(systemPrompt) + len(b); n > 17950 {
+	if n := len(systemPrompt) + len(b); n > 18900 {
 		t.Errorf("%d characters", n)
 	}
 }

@@ -29,8 +29,9 @@ export const recent = (agents: AgentView[]) => agents
   .flatMap((agent) => byWorkspace(agent).filter((g) => g.sessions.length > 0).map((group) => ({ agent, group })))
   .sort((x, y) => order(usedIn(x.agent, x.group), usedIn(y.agent, y.group), `${x.group.name} ${x.agent.name}`, `${y.group.name} ${y.agent.name}`))
 
-// needsYou: it asks something right now, or it stopped with something for you to do.
-export const shownState = (s: { state: string; waiting?: string }) => s.waiting ? 'needs-you' : s.state
+// needsYou: it asks something right now, or it stopped with something for you to do. Unseen: it finished, and you haven't
+// looked at its answer.
+export const shownState = (s: { state: string; waiting?: string; unseen?: boolean }) => s.waiting ? 'needs-you' : s.unseen ? 'unseen' : s.state
 export const needsYou = (s: SessionView) => shownState(s) === 'needs-you'
 
 // A session's parent is the one it was forked from, if that is listed. Forks are shown under it, also when

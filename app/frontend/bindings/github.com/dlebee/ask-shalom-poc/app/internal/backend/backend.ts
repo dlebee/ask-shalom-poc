@@ -356,6 +356,13 @@ export function SaveFile(p: $models.PaneRef, path: string): $CancellablePromise<
 }
 
 /**
+ * Seen: the user has the session's last answer before them, or heard it.
+ */
+export function Seen(p: $models.PaneRef): $CancellablePromise<void> {
+    return $Call.ByID(2848374067, p);
+}
+
+/**
  * Send is a message to Shalom. It returns your entry and Shalom's answer.
  */
 export function Send(text: string): $CancellablePromise<$models.ChatEntry[] | null> {
@@ -390,6 +397,13 @@ export function SendNow(p: $models.PaneRef, text: string): $CancellablePromise<v
  */
 export function SendToAgent(p: $models.PaneRef, text: string): $CancellablePromise<$models.PaneRef> {
     return $Call.ByID(1903738052, p, text);
+}
+
+/**
+ * SetBackground picks the models for the small jobs.
+ */
+export function SetBackground(m: $models.BackgroundModels): $CancellablePromise<$models.Settings> {
+    return $Call.ByID(1915816472, m);
 }
 
 /**

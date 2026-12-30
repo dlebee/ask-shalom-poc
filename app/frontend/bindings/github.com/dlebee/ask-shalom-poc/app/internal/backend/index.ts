@@ -11,6 +11,7 @@ export type {
     AgentView,
     AppInfo,
     AskView,
+    BackgroundModels,
     ChatEntry,
     ConfigFile,
     Conversation,

@@ -36,8 +36,11 @@ type Wiring struct {
 	NewModel func(session.ModelPick) (shalom.Model, func(), error)
 	// Ollama sets where local models run; with check, it has to answer.
 	Ollama func(ctx context.Context, addr string, check bool) error
-	// Suggest has a model on this machine read the end of a session, for replies to it. nil: none.
-	Suggest func(ctx context.Context, shaloms session.ModelPick, said []session.Message) (session.Suggestion, error)
+	// Background is the model for small jobs about what sessions said (shalom/background): the one picked for them, else
+	// one on this machine. nil: none.
+	Background func(pick, shaloms session.ModelPick) (shalom.Model, error)
+	// Elsewhere: the user isn't at this computer, or is talking to somebody through it. nil: never.
+	Elsewhere func(onCall bool) bool
 }
 
 // VaultKeeper is credential-vault.

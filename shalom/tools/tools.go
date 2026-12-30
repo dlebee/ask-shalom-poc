@@ -57,6 +57,8 @@ type Set struct {
 	OnShow ShowPane
 	// OnFile opens one of a session's files on the user's screen; nil where there is no screen.
 	OnFile func(tgt string, a target.AgentRef, sessionName, path string)
+	// Waiting is what a session waits for, if the app found out where the session's own program doesn't tell. Nil: nothing.
+	Waiting func(tgt string, a target.AgentRef, sessionName string) string
 	// OnAside gets the answer to a side question, or why there is none; the tool doesn't wait for it then. Nil: it waits.
 	OnAside func(tgt string, a target.AgentRef, sessionName, says string, err error)
 	// Manage does with a session (or "all") what isn't said to it: one of ManageActions. Nil where there is no app.
@@ -64,6 +66,10 @@ type Set struct {
 	Manage func(ctx context.Context, tgt string, a target.AgentRef, sessionName, action, title string) (string, error)
 	// SetVoice changes how Shalom itself speaks, and says how it does now. Nil where there is no app.
 	SetVoice func(speaker, pace string) (string, error)
+	// SetModel has a session go on with another model or effort; empty is as it was. It says what it uses then. Nil where there is no app.
+	SetModel func(ctx context.Context, tgt string, a target.AgentRef, sessionName, model, effort string) (string, error)
+	// SetReminder has the app say what waits for the user every so many minutes; 0: never. Nil where there is no app.
+	SetReminder func(minutes int) (string, error)
 	// SetScreen changes what the app shows: one of ScreenActions. Nil where there is no app.
 	SetScreen func(action string) error
 	Speakers  []string // who can speak
@@ -425,6 +431,32 @@ func (s *Set) Tools() []Tool {
 			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "The session; \"all\" to take over or give back every one."), "action": map[string]any{"type": "string", "enum": acts, "description": "done: the user has finished with it for now. give_back: only when they say to give it back."}, "title": prop("string", "rename: its new name."), "target": targetP}, "agent", "session", "action")},
 			Terminal: true, Call: s.manageSession})
 	}
+	if s.SetModel != nil {
+		all = append(all, Tool{Tool: shalom.Tool{Name: "set_model", Description: "Change the model or the effort a session uses, when the user asks for that. Nothing is said to the session.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "The session."), "model": prop("string", "Like \"sonnet\"; left out when only the effort changes."), "effort": map[string]any{"type": "string", "enum": []any{"low", "medium", "high", "xhigh", "max"}, "description": "Only if they say one."}, "target": targetP}, "agent", "session")},
+			Terminal: true, Call: func(ctx context.Context, args map[string]any) (string, error) {
+				if str(args, "model") == "" && str(args, "effort") == "" {
+					return "", errors.New("say which model or effort")
+				}
+				e, err := s.resolve(ctx, str(args, "agent"), str(args, "target"))
+				if err != nil {
+					return "", err
+				}
+				defer s.invalidate()
+				return s.SetModel(ctx, e.Target, target.AgentRef{Namespace: e.Agent.Metadata.Namespace, Name: e.Agent.Metadata.Name}, str(args, "session"), str(args, "model"), str(args, "effort"))
+			}})
+	}
+	if s.SetReminder != nil {
+		all = append(all, Tool{Tool: shalom.Tool{Name: "set_reminder", Description: "How often you tell the user, by yourself, what is waiting for them. When they ask for that, or for less or none of it.",
+			Parameters: obj(map[string]any{"minutes": prop("integer", "Every so many minutes; 0 for never.")}, "minutes")},
+			Terminal: true, Call: func(_ context.Context, args map[string]any) (string, error) {
+				n, ok := args["minutes"].(float64)
+				if !ok {
+					return "", errors.New("minutes is required, as a number; 0 is never")
+				}
+				return s.SetReminder(int(n))
+			}})
+	}
 	if s.SetScreen != nil {
 		all = append(all, Tool{Tool: shalom.Tool{Name: "set_screen", Description: "Open or close the side panel on the right, when no session is named ('open this session'), or turn the 3D view on or off.",
 			Parameters: obj(map[string]any{"action": map[string]any{"type": "string", "enum": []any{"open_panel", "close_panel", "3d_on", "3d_off"}}}, "action")},
@@ -675,6 +707,13 @@ func (s *Set) AgentRows(ctx context.Context) []AgentRow {
 	return out
 }
 
+func (s *Set) waits(e entry, name string) string {
+	if s.Waiting == nil {
+		return ""
+	}
+	return s.Waiting(e.Target, target.AgentRef{Namespace: e.Agent.Metadata.Namespace, Name: e.Agent.Metadata.Name}, name)
+}
+
 func (d details) names() []string {
 	var out []string
 	for _, w := range d.work {
@@ -717,7 +756,7 @@ func (s *Set) detailsOf(ctx context.Context, idx []entry) map[string]details {
 				return
 			}
 			for _, x := range ss {
-				if x.Waiting != "" {
+				if x.Waiting != "" || s.waits(e, x.Name) != "" {
 					d.waits[x.Name] = true
 				}
 				if x.State == string(v1.SessionNeedsYou) && strings.HasPrefix(x.Ask, loginAsk) {
@@ -772,6 +811,9 @@ func (s *Set) sessionStatus(ctx context.Context, args map[string]any) (string, e
 				did, _ := lastWords(ctx, c, name)
 				state := StateWord(x.State)
 				x.State = state
+				if x.Waiting == "" {
+					x.Waiting = s.waits(e, x.Name)
+				}
 				means := meaning[state]
 				if strings.HasPrefix(x.Ask, loginAsk) {
 					means = signedOut(e)

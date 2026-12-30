@@ -29,7 +29,21 @@ type Settings struct {
 	Archived map[string]int64 `json:"archived,omitempty"`
 	// Done are those the user is done with for now, the same way.
 	Done map[string]int64 `json:"done,omitempty"`
+	// Seen are those whose last answer the user has seen here, the same way. What was finished before SeenFrom doesn't count.
+	Seen     map[string]int64 `json:"seen,omitempty"`
+	SeenFrom int64            `json:"seenFrom,omitempty"`
+	// Background are the models for what nobody waits for.
+	Background BackgroundModels `json:"background"`
 }
+
+// BackgroundModels: Model is for all jobs of shalom/background, Each has the jobs with one of their own. An empty Model is the
+// small one on this Mac, OffModel none.
+type BackgroundModels struct {
+	Model session.ModelPick            `json:"model"`
+	Each  map[string]session.ModelPick `json:"each,omitempty"`
+}
+
+const OffModel = "off"
 
 type VoiceSettings struct {
 	Engine     string  `json:"engine"` // who you are on a call with: gpt-live, else this Mac
@@ -43,12 +57,13 @@ type VoiceSettings struct {
 	OnlyMe     bool    `json:"onlyMe"`    // hear the learned voice alone
 	Speaker    string  `json:"speaker"`   // who speaks: "" is the Mac's own voice
 	Speed      float64 `json:"speed"`     // how fast: 1 is as it is, 0 the same
+	Remind     int     `json:"remind"`    // minutes between telling what waits for you; 0: never
 }
 
 func defaultSettings() Settings {
 	return Settings{
 		Theme: "system",
-		Voice: VoiceSettings{Engine: "local-parts", Wake: true, PushToTalk: true, LiveCall: true},
+		Voice: VoiceSettings{Engine: "local-parts", Wake: true, PushToTalk: true, LiveCall: true, Remind: 15},
 	}
 }
 

@@ -13,7 +13,7 @@ import { ModelFields } from './Models'
 import { ResizeForm, sizeText } from './Size'
 import { Composer } from './Composer'
 
-const order = ['needs-you', 'failed', 'running', 'idle', 'done']
+const order = ['needs-you', 'failed', 'unseen', 'running', 'idle', 'done']
 const rank = (s: string) => { const i = order.indexOf(s); return i < 0 ? order.length : i }
 
 function summary(cards: SessionCard[]): string {

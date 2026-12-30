@@ -22,6 +22,7 @@ type record struct {
 	CWD      string `json:"cwd"`
 	Archived bool   `json:"isArchived"`
 	ActiveAt int64  `json:"lastActivityAt"` // ms
+	SeenAt   int64  `json:"lastFocusedAt"`  // ms
 	Model    string `json:"model"`
 	Effort   string `json:"effort"`
 	Mode     string `json:"permissionMode"`

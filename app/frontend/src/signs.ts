@@ -142,3 +142,52 @@ export function hammering(): Sign & { tool: THREE.Object3D; swing: (t: number) =
     },
   }
 }
+
+// A tick on a round badge, that turns to you: it finished.
+export function finished(): Sign {
+  const o = new THREE.Group(), badge = new THREE.Group(), white = paint(PAPER, 0.7)
+  const disc = part(badge, new THREE.CylinderGeometry(0.34, 0.34, 0.09, 36), paint(OLIVE, 0.45))
+  disc.rotation.x = Math.PI / 2
+  const rim = part(badge, new THREE.TorusGeometry(0.34, 0.035, 10, 40), white)
+  rim.position.z = 0.02
+  for (const z of [0.07, -0.07]) { // from behind it is one too
+    part(badge, new THREE.BoxGeometry(0.075, 0.2, 0.04), white, -0.11, -0.05, z, Math.PI / 4)
+    part(badge, new THREE.BoxGeometry(0.075, 0.36, 0.04), white, 0.065, 0.005, z, -Math.PI / 4)
+  }
+  o.add(badge)
+  return { o, move: (t) => { badge.position.y = 0.06 + Math.abs(Math.sin(t * 1.6)) * 0.12; badge.rotation.y = Math.sin(t * 0.9) * 0.35 } }
+}
+
+const plaques = new Map<string, THREE.CanvasTexture>()
+
+// The model a robot runs on, on its tummy: "Opus" over "5.6".
+export function plaque(name: string, dim: boolean): THREE.Mesh | null {
+  if (!name) return null
+  const key = name + dim
+  let map = plaques.get(key)
+  if (!map) {
+    const c = document.createElement('canvas'), g = c.getContext('2d')
+    if (!g) return null
+    c.width = 256; c.height = 208
+    g.fillStyle = '#1b2a41'
+    g.beginPath(); g.roundRect(2, 2, 252, 204, 44); g.fill()
+    g.lineWidth = 7; g.strokeStyle = dim ? '#5f6b7d' : '#e0a93b'
+    g.beginPath(); g.roundRect(8, 8, 240, 192, 38); g.stroke()
+    g.fillStyle = dim ? '#aab2bd' : '#faf7f0'
+    g.textAlign = 'center'; g.textBaseline = 'middle'
+    const [first, ...more] = name.split(' '), lines = [first, more.join(' ')].filter(Boolean)
+    lines.forEach((l, i) => {
+      let px = lines.length > 1 ? 86 : 96
+      const font = () => { g.font = `600 ${px}px Rubik, Heebo, system-ui, sans-serif` }
+      for (font(); px > 24 && g.measureText(l).width > 212; font()) px -= 4
+      g.fillText(l, 128, lines.length > 1 ? 62 + i * 86 : 106)
+    })
+    map = new THREE.CanvasTexture(c)
+    map.colorSpace = THREE.SRGBColorSpace
+    map.anisotropy = 8
+    plaques.set(key, map)
+  }
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.455), new THREE.MeshBasicMaterial({ map, transparent: true }))
+  o.position.set(0, 0.45, 0.345)
+  return o
+}

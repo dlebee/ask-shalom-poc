@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { Backend } from '../api'
-import type { Model, ModelPick, PaneRef, Settings, VoiceSettings } from '../api'
+import type { Model, ModelPick, PaneRef, SessionView, Settings, VoiceSettings } from '../api'
+import type { Hand } from './Archive'
 import { ModelUse, errText, modelName, modelWords, useText } from './common'
 import type { Use } from './common'
 
@@ -98,28 +99,48 @@ function ModelButton({ model, context, what, gpt, onClick }: { model?: string; c
   )
 }
 
-// The model of a session on this computer. It is changed in Claude.
-export function ModelShown({ model, context }: { model?: string; context?: Use | null }) {
-  if (!model) return null
-  return <span class="use model-shown" title={[modelWords(model), useText(context), 'The model of its last answer. Change it in Claude.'].filter(Boolean).join('\n')}><ModelUse model={model} context={context} /></span>
+// On this computer Claude Desktop runs the sessions that are open there, with its own choice.
+const elsewhere = (s?: SessionView) => !!s && (s.owner === 'desktop' || s.owner === 'terminal')
+
+// SessionModelDialog changes the model and effort of one session. s is there for one of this computer.
+export function SessionModelDialog({ pane, model, context, s, hand, onClose }: { pane: PaneRef; model?: string; context?: Use | null; s?: SessionView; hand?: Hand; onClose: () => void }) {
+  const [, name = '', effort] = /^(.*?)(?: \((.+)\))?$/.exec(model ?? '') ?? []
+  // From what the program shows, such as "Grok 4.7 (high)" with a 256k context.
+  const now = (ms: Model[]): ModelPick => {
+    const m = ms.find((x) => x.name === name || x.id === name)
+    if (!m) return { model: '' }
+    return { model: m.id, window: m.windows?.find((w) => tokens(w.size) === context?.max)?.size, effort: m.efforts?.find((e) => e === effort) }
+  }
+  // Claude is listed by its latest models; the version a session has now stays there to be kept.
+  const load = async () => {
+    const ms = (await Backend.AgentModels(pane)) ?? []
+    if (!s || !name || ms.some((x) => x.id === name || x.name === name)) return ms
+    const kind = ms.find((x) => name.includes(x.id))
+    return [{ id: name, name: `${modelName(name).name} · now`, efforts: kind ? kind.efforts : ms[0]?.efforts }, ...ms.map((x) => ({ ...x, default: false }))] as Model[]
+  }
+  if (elsewhere(s)) return (
+    <div class="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div class="dialog archive-ask" role="dialog" aria-modal="true" aria-label={`Model for ${pane.session}`}>
+        <b>{modelWords(model) || 'Its model'}</b>
+        <span class="small">{s!.owner === 'terminal' ? 'This session is open in a terminal. Change its model there, with /model.' : `This session is open in Claude Desktop, which runs it. Change its model there${s!.handover ? ', or take it over and change it here' : ''}.`}</span>
+        <span class="ask-actions">
+          {s!.handover === 'can' && hand && <button class="btn btn-hi" disabled={s!.state === 'running' || s!.state === 'needs-you'} onClick={() => { hand(pane, s!); onClose() }}>Take over</button>}
+          <button class="btn btn-outline" onClick={onClose}>Close</button>
+        </span>
+      </div>
+    </div>
+  )
+  return <ModelDialog title={`Model for ${pane.session}`} context={context} load={load} now={now} save={(p) => Backend.SetSessionModel(pane, p)} onClose={onClose}
+    note={!s ? 'Only this session changes. It keeps its conversation.' : `Only this session changes, ${s.state === 'running' ? 'the model at its next step, the effort from your next message' : 'from your next message'}. It keeps its conversation.${(context?.used ?? 0) > 180_000 ? ' That is long: a model with less room sums it up first.' : ''}`} />
 }
 
 // The model a session uses now; press it to change it, for that session only.
-export function SessionModel({ pane, model, context }: { pane: PaneRef; model?: string; context?: Use | null }) {
-  const max = context?.max
+export function SessionModel({ pane, model, context, s, hand }: { pane: PaneRef; model?: string; context?: Use | null; s?: SessionView; hand?: Hand }) {
   const [open, setOpen] = useState(false)
-  // From what the program shows, such as "Grok 4.7 (high)" with a 256k context.
-  const now = (ms: Model[]): ModelPick => {
-    const [, name, effort] = /^(.*?)(?: \((.+)\))?$/.exec(model ?? '') ?? []
-    const m = ms.find((x) => x.name === name || x.id === name)
-    if (!m) return { model: '' }
-    return { model: m.id, window: m.windows?.find((w) => tokens(w.size) === max)?.size, effort: m.efforts?.find((e) => e === effort) }
-  }
   return (
     <>
       <ModelButton model={model} context={context} what="this session's model" onClick={() => setOpen(true)} />
-      {open && <ModelDialog title={`Model for ${pane.session}`} context={context} note="Only this session changes. It keeps its conversation." load={() => Backend.AgentModels(pane)} now={now}
-        save={(p) => Backend.SetSessionModel(pane, p)} onClose={() => setOpen(false)} />}
+      {open && <SessionModelDialog pane={pane} model={model} context={context} s={s} hand={hand} onClose={() => setOpen(false)} />}
     </>
   )
 }
@@ -214,6 +235,68 @@ export function ShalomModelFields() {
         <p class="note small">To run local models on a stronger machine, such as spark.local or 10.0.0.5:11434. What you say to Shalom then goes to it over your network, unencrypted unless the address starts with https.</p>
       </form>
       {note && <p class="note" role="status">{note}</p>}
+      {error && <p class="form-error" role="alert">{error}</p>}
+    </>
+  )
+}
+
+const jobs = [
+  { id: 'waiting', title: 'Is a session waiting for you?', off: 'only its closing question counts' },
+  { id: 'replies', title: 'Status and replies around a robot', off: 'none are suggested' },
+  { id: 'news', title: 'Several news in one, on a call', off: 'told one after another' },
+]
+const SAME = '='
+
+// One model for all small jobs, or one for each.
+export function BackgroundModelFields({ onSettings }: { onSettings: (s: Settings) => void }) {
+  const [models, setModels] = useState<Model[] | null>(null)
+  const [now, setNow] = useState<Settings['background']>({ model: { model: '' } })
+  const [each, setEach] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    Promise.all([Backend.Info(), Backend.ShalomModels()]).then(([i, ms]) => {
+      setNow(i.settings.background)
+      setEach(Object.keys(i.settings.background.each ?? {}).length > 0)
+      setModels(ms ?? [])
+    }).catch((e) => { setModels([]); setError(errText(e)) })
+  }, [])
+  const save = async (next: Settings['background']) => {
+    const before = now
+    setNow(next)
+    setError('')
+    try { onSettings(await Backend.SetBackground(next)) } catch (e) { setNow(before); setError(errText(e)) }
+  }
+  if (!models) return <p class="note">Reading the models…</p>
+  const choices = (had: string) => (
+    <>
+      <option value="">The small one on this Mac (free)</option>
+      {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+      {had && had !== 'off' && !models.some((m) => m.id === had) && <option value={had}>{had} (not there now)</option>}
+    </>
+  )
+  return (
+    <>
+      <div class="field">
+        <label for="bg-all">{each ? 'All others' : 'For all of them'}</label>
+        <select class="select" id="bg-all" value={now.model.model} onChange={(e) => void save({ ...now, model: { model: e.currentTarget.value } })}>{choices(now.model.model)}<option value="off">None</option></select>
+      </div>
+      <label class="choice small-choice">
+        <input type="checkbox" checked={each} onChange={(e) => { const on = e.currentTarget.checked; setEach(on); if (!on) void save({ model: now.model }) }} />
+        <span class="choice-text"><b>Pick one for each job</b></span>
+      </label>
+      {each && jobs.map((j) => {
+        const own = now.each?.[j.id]?.model
+        return (
+          <div class="field" key={j.id}>
+            <label for={`bg-${j.id}`}>{j.title}</label>
+            <select class="select" id={`bg-${j.id}`} value={own ?? SAME} onChange={(e) => {
+              const v = e.currentTarget.value, rest = { ...now.each }
+              delete rest[j.id]
+              void save({ ...now, each: v === SAME ? rest : { ...rest, [j.id]: { model: v } } })
+            }}><option value={SAME}>As above</option>{choices(own ?? '')}<option value="off">None: {j.off}</option></select>
+          </div>
+        )
+      })}
       {error && <p class="form-error" role="alert">{error}</p>}
     </>
   )

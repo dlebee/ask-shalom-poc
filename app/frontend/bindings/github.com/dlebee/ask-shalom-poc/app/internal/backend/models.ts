@@ -53,8 +53,8 @@ export interface AgentView {
     "workspaces"?: session$0.Workspace[] | null;
 
     /**
-     * Computer: this is a computer of the owner's, and its sessions are their own. Nothing reads what is said
-     * in one unless the owner opens it or asks, and nothing can be created or changed on it.
+     * Computer: this is a computer of the owner's, and its sessions are their own. What is said in
+     * one is read when the owner opens it or asks, and its last answer by the background model (waits.go); nothing can be created or changed on it.
      */
     "computer"?: boolean;
 }
@@ -85,6 +85,15 @@ export interface AskView {
      * approved, declined
      */
     "answered"?: string;
+}
+
+/**
+ * BackgroundModels: Model is for all jobs of shalom/background, Each has the jobs with one of their own. An empty Model is the
+ * small one on this Mac, OffModel none.
+ */
+export interface BackgroundModels {
+    "model": session$0.ModelPick;
+    "each"?: { [_ in string]?: session$0.ModelPick } | null;
 }
 
 /**
@@ -381,6 +390,11 @@ export interface SessionView {
     "title"?: string;
 
     /**
+     * it finished, and the user has not looked at its answer yet
+     */
+    "unseen"?: boolean;
+
+    /**
      * what it needs since it stopped; any message goes on with it
      */
     "waiting"?: string;
@@ -457,6 +471,17 @@ export interface Settings {
      * Done are those the user is done with for now, the same way.
      */
     "done"?: { [_ in string]?: number } | null;
+
+    /**
+     * Seen are those whose last answer the user has seen here, the same way. What was finished before SeenFrom doesn't count.
+     */
+    "seen"?: { [_ in string]?: number } | null;
+    "seenFrom"?: number;
+
+    /**
+     * Background are the models for what nobody waits for.
+     */
+    "background": BackgroundModels;
 }
 
 /**
@@ -597,6 +622,11 @@ export interface VoiceSettings {
      * how fast: 1 is as it is, 0 the same
      */
     "speed": number;
+
+    /**
+     * minutes between telling what waits for you; 0: never
+     */
+    "remind": number;
 }
 
 export type VoiceSetup = shalom$0.VoiceSetup;

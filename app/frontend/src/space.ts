@@ -6,9 +6,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import glb from './shalom-robot.glb?url&inline'
 import type { Kind } from './doing'
-import { boxes, face, hammering, keyboard, terminal } from './signs'
+import { boxes, face, finished, hammering, keyboard, plaque, terminal } from './signs'
 
-export type Bot = { key: string; color: string; kind: Kind; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
+export type Bot = { key: string; color: string; kind: Kind; model: string; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
 export type Folder = { key: string; name: string; bots: Bot[] }
 export type Area = { key: string; name: string; color: string; flat?: boolean; folders: Folder[] }
 // An area that is flat is one folder by itself.
@@ -78,6 +78,7 @@ function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
       return { o, move: (t) => { g.rotation.y = t * 0.8 } }
     }
     case 'think': return face()
+    case 'news': return finished()
     case 'wait': { // an exclamation mark
       o.add(mesh(new THREE.CylinderGeometry(0.1, 0.05, 0.42, 16), paint(GOLD, 0.7), 0, 0.16), mesh(new THREE.SphereGeometry(0.075, 16, 12), paint(GOLD, 0.7), 0, -0.2))
       return { o, move: (t) => { o.children.forEach((c, i) => { c.position.y = (i ? -0.2 : 0.16) + Math.abs(Math.sin(t * 2.4)) * 0.18 }) } }
@@ -98,13 +99,13 @@ const modelled = (async () => {
 })()
 
 // A robot: how it stands and what its eyes do say its state from afar.
-function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: Move } {
+function robot(kind: Kind, color: string, at: number, runs = ''): { o: THREE.Group; move: Move } {
   const o = new THREE.Group(), own = model!.clone()
   const asleep = kind === 'asleep', off = asleep || kind === 'idle'
   const shell = paint(asleep ? new THREE.Color(color).lerp(new THREE.Color(0x8a8f98), 0.65) : color)
   shell.metalness = 0.15
   shell.roughness = 0.4
-  const eye = kind === 'wait' ? GOLD : kind === 'failed' ? EMBER : off ? OLIVE : SKY
+  const eye = kind === 'wait' ? GOLD : kind === 'failed' ? EMBER : off || kind === 'news' ? OLIVE : SKY
   const paints: Record<string, THREE.Material> = {
     Shell: shell, Dark: paint(INK), Light: paint(PAPER), Lit: paint(asleep ? 0x4a5563 : eye, asleep ? 0 : 1.1),
     Gold: paint(asleep ? 0x8a7a55 : GOLD, asleep ? 0 : 0.45), Blush: paint(asleep ? 0x7a6a70 : 0xf08a8a, asleep ? 0 : 0.35), Spark: paint(0xffffff, asleep ? 0 : 0.9),
@@ -117,6 +118,8 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
   const part = (name: string) => own.getObjectByName(name)!
   const body = part('Body'), head = part('Head'), chest = part('Chest'), eyes = [part('EyeL'), part('EyeR')], arms = [part('ArmL'), part('ArmR')]
   const open = eyes[0].scale.y
+  const worn = plaque(runs, asleep) // the model it runs on
+  if (worn) { body.add(worn); chest.visible = false }
   o.add(own)
   const builds = kind === 'build' ? hammering() : null, above = builds ?? sign(kind)
   if (builds) { arms[1].add(builds.tool); own.rotation.y = builds.o.rotation.y = -0.85 } // from the side its blows are seen
@@ -135,6 +138,7 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
       if (kind === 'idle') { head.rotation.y = Math.sin(t * 0.6) * 0.3; return }
       if (kind === 'wait') { arms[1].rotation.z = 1.35 + Math.sin(t * 6) * 0.25; return }
       if (kind === 'failed') { head.rotation.z = 0.16; return }
+      if (kind === 'news') { head.rotation.x = Math.max(0, Math.sin(t * 2.4)) * 0.12; arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * 0.35 }); return } // proud of it
       if (builds) {
         const up = builds.swing(t)
         body.position.y = 0.06 // it stands firm, or it would miss
@@ -329,7 +333,7 @@ export class Space {
     const now = JSON.stringify(areas), others = JSON.stringify(waits) !== JSON.stringify(this.waits)
     this.waits = waits
     if (now === this.had) { if (others) this.arch(); return }
-    const plan = (all: Area[]) => JSON.stringify(all, (k, v) => (k === 'kind' || k === 'helpers' ? undefined : v))
+    const plan = (all: Area[]) => JSON.stringify(all, (k, v) => (k === 'kind' || k === 'model' || k === 'helpers' ? undefined : v))
     const same = this.had && plan(JSON.parse(this.had) as Area[]) === plan(areas)
     this.had = now
     this.clear()
@@ -447,7 +451,7 @@ export class Space {
     const p = pack(all.map(() => ({ w: WIDE, d: DEEP })), 0, 1.6)
     all.forEach((x, i) => {
       const at = p.at[i], z = at.z - 0.45, scale = i ? SMALL : 1 // its label is before it
-      const r = robot(x.b.kind, color, this.bots.size)
+      const r = robot(x.b.kind, color, this.bots.size, x.b.model)
       r.o.scale.setScalar(scale)
       r.o.position.set(at.x, 0.04, z)
       r.o.userData.key = x.b.key

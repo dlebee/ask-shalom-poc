@@ -39,8 +39,10 @@ type run struct {
 	more func(text string, look []pictures.Picture, later bool) bool // false: it is ending, and didn't take them
 	// sooner has it read one of those for later at its next step.
 	sooner func(text string) error
-	wait   func() error
-	stop   func()
+	// model changes what it goes on with.
+	model func(model, effort string) error
+	wait  func() error
+	stop  func()
 }
 
 // leave is for when the session has been opened in Claude as well: two of them don't see what the other does. Ours
@@ -250,7 +252,7 @@ func startClaude(j job) (r run, err error) {
 	gone := make(chan error, 1)
 	go func() { gone <- cmd.Wait() }()
 	r.pid, r.stop = cmd.Process.Pid, func() { _ = cmd.Process.Signal(syscall.SIGTERM) }
-	r.more, r.sooner = h.more, h.sooner
+	r.more, r.sooner, r.model = h.more, h.sooner, h.model
 	r.wait = func() error {
 		defer out.Close()
 		var at int64
@@ -298,6 +300,7 @@ type host struct {
 
 	unread map[string]map[string]any // messages it hasn't come to yet, by id
 	taking map[string]string         // which of those is asked back, by request
+	told   map[string]chan string    // what else it was told to do, by request: why not, or empty
 	lines  int                       // heard so far
 	closed bool
 	idle   bool // it has answered, and does nothing now
@@ -383,6 +386,60 @@ func (h *host) back(req string, taken bool) {
 	}
 }
 
+var errEnding = errors.New("it is just ending")
+
+// tell has it do something about itself, as the Agent SDK does, and waits for its answer.
+func (h *host) tell(what map[string]any) error {
+	req, done := newID(), make(chan string, 1)
+	b, err := json.Marshal(map[string]any{"type": "control_request", "request_id": req, "request": what})
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return errEnding
+	}
+	if h.told == nil {
+		h.told = map[string]chan string{}
+	}
+	h.told[req] = done
+	_, err = h.in.Write(append(b, '\n'))
+	h.mu.Unlock()
+	if err != nil {
+		return errEnding
+	}
+	select {
+	case why := <-done:
+		if why != "" {
+			return errors.New(why)
+		}
+		return nil
+	case <-time.After(obeys):
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if delete(h.told, req); h.closed {
+			return errEnding
+		}
+		return errors.New("Claude Code didn't answer")
+	}
+}
+
+// obeys is how long it may take to do that.
+var obeys = 10 * time.Second
+
+// model changes the model and the effort of what it does next; an empty effort is the model's own.
+func (h *host) model(model, effort string) error {
+	if err := h.tell(map[string]any{"subtype": "set_model", "model": model}); err != nil {
+		return err
+	}
+	var level any
+	if effort != "" {
+		level = effort
+	}
+	return h.tell(map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
+}
+
 // over ends it after its answer, unless a message still waits, or something it left running in the background: Claude
 // goes on by itself when that is done, and takes messages until then.
 func (h *host) over() {
@@ -450,6 +507,7 @@ func (h *host) hear(line []byte) {
 		} `json:"request"`
 		Response struct {
 			ID       string `json:"request_id"`
+			Error    string `json:"error"`
 			Response struct {
 				Cancelled bool `json:"cancelled"`
 			} `json:"response"`
@@ -489,6 +547,14 @@ func (h *host) hear(line []byte) {
 		}
 		h.over()
 	case "control_response":
+		h.mu.Lock()
+		done := h.told[e.Response.ID]
+		delete(h.told, e.Response.ID)
+		h.mu.Unlock()
+		if done != nil {
+			done <- e.Response.Error
+			return
+		}
 		h.back(e.Response.ID, e.Response.Response.Cancelled)
 	case "control_cancel_request":
 		h.drop(e.ID)

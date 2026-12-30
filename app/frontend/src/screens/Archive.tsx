@@ -6,6 +6,7 @@ import type { AgentView, PaneRef, SessionView } from '../api'
 import { forksOf, isComputer } from '../workspaces'
 import { DotsIcon } from '../icons'
 import { OwnerMark } from './Owner'
+import { SessionModelDialog } from './Models'
 import { errText } from './common'
 
 export type OpenMenu = (e: MouseEvent, p: PaneRef, s: SessionView) => void
@@ -28,11 +29,12 @@ export function MoreButton({ p, s, onMenu }: { p: PaneRef; s: SessionView; onMen
 
 type Says = { text: string; bad?: boolean; passing?: boolean; undo?: () => void }
 
-export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; setDone: SetDone; hand: Hand; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
+export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; openModel: Hand; setDone: SetDone; hand: Hand; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
   const [menu, setMenu] = useState<{ x: number; y: number; p: PaneRef; s: SessionView } | null>(null)
   const [asking, setAsking] = useState<{ p: PaneRef; s: SessionView; more: string[] } | null>(null)
   const [says, setSays] = useState<Says | null>(null)
   const [naming, setNaming] = useState<{ p: PaneRef; s: SessionView; to: string } | null>(null)
+  const [model, setModel] = useState<{ p: PaneRef; s: SessionView } | null>(null)
   const first = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -99,7 +101,8 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   }
   const busy = menu && (menu.s.state === 'running' || menu.s.state === 'needs-you')
   return {
-    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 200), y: Math.min(e.clientY, innerHeight - (s.owner ? 255 : 190)), p, s }) },
+    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 200), y: Math.min(e.clientY, innerHeight - (s.owner ? 285 : 220)), p, s }) },
+    openModel: (p, s) => setModel({ p, s }),
     bringBack, setDone, hand,
     ui: <>
       {menu && (
@@ -108,6 +111,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
           <button role="menuitem" ref={first} onClick={() => { onOpen(menu.p); setMenu(null) }}>Open</button>
           {!menu.s.archived && <button role="menuitem" title="Shalom means this one when you don't name another" onClick={() => { void Backend.SetCurrent(menu.p); setMenu(null) }}>Talk to Shalom about it</button>}
           {!menu.s.archived && menu.p.target === 'this-mac' && <button role="menuitem" onClick={() => { setNaming({ p: menu.p, s: menu.s, to: menu.s.name }); setMenu(null) }}>Rename…</button>}
+          {!menu.s.archived && menu.s.model && <button role="menuitem" onClick={() => { setModel({ p: menu.p, s: menu.s }); setMenu(null) }}>Model and effort…</button>}
           {!menu.s.archived && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : 'It comes back when something happens in it'} onClick={() => { setDone(menu.p, menu.s, !menu.s.done); setMenu(null) }}>{menu.s.done ? 'Active again' : 'Done for now'}</button>}
           {!menu.s.archived && menu.s.handover && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => { hand(menu.p, menu.s); setMenu(null) }}>{menu.s.handover === 'here' ? 'Give back to Claude' : 'Take over from Claude'}</button>}
           {!menu.s.archived && menu.s.owner === 'desktop' && !menu.s.handover && <button role="menuitem" disabled title="It runs with an older version of the extension. Update it in Settings, then quit Claude and open it again">Take over from Claude</button>}
@@ -116,6 +120,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
             : <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => choose(menu.p, menu.s)}>Archive</button>}
         </div>
       )}
+      {model && <SessionModelDialog pane={model.p} model={model.s.model} context={model.s.context} s={model.p.target === 'this-mac' ? model.s : undefined} hand={hand} onClose={() => setModel(null)} />}
       {naming && (
         <div class="scrim" onClick={() => setNaming(null)}>
           <form class="dialog archive-ask" aria-label={`Rename ${naming.s.name}`} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} onSubmit={(e) => { e.preventDefault(); void rename() }}>

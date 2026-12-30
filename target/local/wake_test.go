@@ -328,3 +328,106 @@ func TestSooner(t *testing.T) {
 		t.Fatal("sent twice")
 	}
 }
+
+func TestSetModel(t *testing.T) {
+	c, list, home := machine(t)
+	dir := filepath.Join(c.c.desktop, "org", "user")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(-time.Hour)
+	desktop := func(model string) {
+		b, _ := json.Marshal(map[string]any{"sessionId": "local_1", "cliSessionId": "abcd-1", "title": "Docs", "cwd": home, "model": model, "effort": "medium"})
+		if err := os.WriteFile(filepath.Join(dir, "local_1.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(time.Second) // a change is seen by the time of the file
+		_ = os.Chtimes(filepath.Join(dir, "local_1.json"), at, at)
+		c.c.at = time.Time{}
+	}
+	desktop("claude-opus-5-6")
+	var jobs []job
+	var live []string
+	ends, says := make(chan error), error(nil)
+	c.c.start = func(j job) (run, error) {
+		jobs = append(jobs, j)
+		return run{pid: 7, model: func(m, e string) error { live = append(live, m+"/"+e); return says }, wait: func() error { return <-ends }, stop: func() {}}, nil
+	}
+	is := func(want string) {
+		t.Helper()
+		ss, err := c.List(t.Context())
+		if err != nil || len(ss) != 1 || ss[0].Model != want {
+			t.Fatalf("%v %+v, want %s", err, ss, want)
+		}
+	}
+	set := func(model, effort, fails string) {
+		t.Helper()
+		err := c.SetModel(t.Context(), "Docs", session.ModelPick{Model: model, Effort: effort})
+		if (err == nil) != (fails == "") || err != nil && !strings.Contains(err.Error(), fails) {
+			t.Fatalf("%s %s: %v", model, effort, err)
+		}
+	}
+	is("claude-opus-5-6 (medium)")
+	set("gpt", "", "no model")
+	set("", "low", "no model")
+	set("opus", "huge", "effort is one of")
+	set("claude-opus-5-6", "high", "") // only the effort
+	is("claude-opus-5-6 (high)")
+	set("sonnet", "low", "")
+	is("sonnet (low)")
+	if err := c.Send(t.Context(), "Docs", "go on"); err != nil || jobs[0].model != "sonnet" || jobs[0].effort != "low" || live != nil {
+		t.Fatal(err, jobs, live)
+	}
+	set("haiku", "high", "") // at work: told right away
+	is("haiku")
+	says = errors.New("not found")
+	set("fable", "", "not found")
+	is("haiku")
+	says = errEnding
+	set("fable", "max", "")
+	is("fable (max)")
+	if got := strings.Join(live, " "); got != "haiku/ fable/ fable/max" {
+		t.Fatal(got)
+	}
+	ends <- nil
+	desktop("claude-opus-5-5") // picked in Claude Desktop since
+	is("claude-opus-5-5 (medium)")
+	*list = []listed{{home, "home-4f", "abcd-1", 1, "idle", 9}}
+	c.c.at = time.Time{}
+	c.c.turns = map[string]*turn{}
+	set("sonnet", "", "open in Claude Desktop")
+}
+
+func TestTell(t *testing.T) {
+	defer func(d time.Duration) { obeys = d }(obeys)
+	obeys = 50 * time.Millisecond
+	var in wire
+	h := &host{in: &in, asks: func([]ask) {}}
+	if err := h.model("sonnet", ""); err == nil || !strings.Contains(err.Error(), "didn't answer") {
+		t.Fatal(err)
+	}
+	obeys = 2 * time.Second
+	for _, x := range []struct{ answer, want string }{{`"subtype":"success"`, "<nil>"}, {`"subtype":"error","error":"Model 'x' not found"`, "Model 'x' not found"}} {
+		h.mu.Lock()
+		in.Reset()
+		h.mu.Unlock()
+		done := make(chan error, 1)
+		go func() { done <- h.tell(map[string]any{"subtype": "set_model", "model": "x"}) }()
+		var m struct {
+			ID string `json:"request_id"`
+		}
+		for end := time.Now().Add(2 * time.Second); m.ID == "" && time.Now().Before(end); time.Sleep(time.Millisecond) {
+			h.mu.Lock()
+			_ = json.Unmarshal([]byte(in.String()), &m)
+			h.mu.Unlock()
+		}
+		h.hear([]byte(`{"type":"control_response","response":{"request_id":"` + m.ID + `",` + x.answer + `}}`))
+		if err := <-done; fmt.Sprint(err) != x.want {
+			t.Fatal(err)
+		}
+	}
+	h.closed = true
+	if err := h.model("sonnet", "low"); !errors.Is(err, errEnding) {
+		t.Fatal(err)
+	}
+}

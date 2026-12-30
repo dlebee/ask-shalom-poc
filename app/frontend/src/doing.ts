@@ -1,5 +1,5 @@
 // What a session is doing, in a few words, from the last tool it used ("Bash: git push"). No model is asked.
-export type Kind = 'write' | 'read' | 'run' | 'build' | 'work' | 'test' | 'push' | 'web' | 'think' | 'wait' | 'idle' | 'asleep' | 'failed'
+export type Kind = 'write' | 'read' | 'run' | 'build' | 'work' | 'test' | 'push' | 'web' | 'think' | 'wait' | 'news' | 'idle' | 'asleep' | 'failed'
 export type Doing = { kind: Kind; text: string }
 
 const base = (path: string) => path.split(/[\\/]/).pop()?.trim() ?? ''

@@ -11,6 +11,7 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/shalom/background"
 	"github.com/dlebee/ask-shalom-poc/shalom/router"
 	"github.com/dlebee/ask-shalom-poc/shalom/tools"
 )
@@ -537,8 +538,12 @@ func (b *Backend) gather(ctx context.Context, run *voiceRun, first string) strin
 	if len(news) > 1 && ctx.Err() == nil {
 		dctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 		defer cancel()
-		one, err := b.router().Digest(dctx, news)
-		if err != nil { // then one after another
+		var one string
+		m, err := b.background(background.News)
+		if m != nil {
+			one, err = router.Digest(dctx, m, news)
+		}
+		if err != nil || one == "" { // then one after another
 			for i := range news {
 				news[i] = spoken(news[i])
 			}
@@ -641,6 +646,9 @@ func (b *Backend) outcome(ctx context.Context, run *voiceRun, d delivery, err er
 			say(d.pane.Agent+" failed.", s.Ask)
 		default:
 			say(b.lastAnswer(ctx, *d.pane), "")
+			if ctx.Err() == nil {
+				b.Seen(*d.pane)
+			}
 		}
 	}
 }
@@ -753,6 +761,12 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 			at.Session = tools.AllSessions
 		}
 		says, err := b.manage(at, act, title)
+		if err != nil {
+			says = strings.TrimSuffix(err.Error(), ".") + "."
+		}
+		return delivery{unanswered: says}, nil
+	} else if model, effort := asksModel(text); model+effort != "" {
+		says, err := b.switchModel(p, model, effort)
 		if err != nil {
 			says = strings.TrimSuffix(err.Error(), ".") + "."
 		}
@@ -978,6 +992,7 @@ func (b *Backend) ReadAnswer(p PaneRef) error {
 	if t == "" {
 		return fmt.Errorf("%s hasn't answered anything there yet", p.Agent)
 	}
+	b.Seen(p)
 	return b.ReadAloud(paneKey(p), t)
 }
 

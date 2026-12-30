@@ -207,6 +207,9 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .dot-done, .dot-idle { background: var(--olive); }
 .dot-asleep { background: transparent; box-shadow: inset 0 0 0 1px var(--muted); }
 .dot-failed { background: var(--ember); }
+/* A tick: it finished, and you haven't seen that yet. */
+.dot-unseen { width: 14px; height: 14px; margin: 0 -3px; background: var(--olive) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.6 7.3l2.3 2.3 4.6-5' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain; }
+.session-btn.unseen .session-name { font-weight: 600; }
 .session-btn { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 8px; border-radius: 7px; font-size: 12.5px; border: 0; background: transparent; text-align: left; width: 100%; }
 .session-btn.asleep { color: var(--muted); }
 .forks { margin-left: 11px; padding-left: 6px; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
@@ -356,8 +359,6 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .model-btn, .use { display: inline-flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
 .model-btn { font: 500 12px var(--font-body); color: var(--fg); background: transparent; border: 0; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); padding: 0 10px; min-height: 26px; max-width: 260px; cursor: pointer; }
 .agent-head > .model-btn { flex: none; }
-.model-shown { font: 500 12px var(--font-body); border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); padding: 0 10px; min-height: 26px; max-width: 260px; }
-.small-pane .model-shown { max-width: 150px; }
 .model-btn:hover { background: var(--active); }
 .use-name { overflow: hidden; text-overflow: ellipsis; }
 .use-more { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -496,6 +497,7 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .bot-label { display: flex; align-items: center; gap: 3px; }
 .bot-more { pointer-events: auto; flex: none; border: 0; border-radius: 999px; min-width: 1.9em; padding: .18em .5em; font-size: .92em; font-weight: 600; background: var(--dawn); color: #1B2A41; }
 .bot-name.kind-wait { box-shadow: inset 0 0 0 1.5px var(--dawn); }
+.bot-name.kind-news { box-shadow: inset 0 0 0 1.5px var(--olive); }
 .bot-name.kind-idle span, .bot-name.kind-asleep span { display: none; }
 .bot-name.kind-asleep { opacity: .75; }
 .space-foot { position: absolute; left: 14px; right: 14px; bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
@@ -622,6 +624,8 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .wheel-now.is-busy .wheel-is { background: color-mix(in srgb, var(--sky) 20%, var(--panel)); }
 .wheel-now.is-busy .wheel-is::before { background: var(--sky); animation: pulse 1.2s ease-in-out infinite alternate; }
 .wheel-now.is-bad .wheel-is::before { background: var(--ember); }
+.wheel-now .wheel-model { align-self: flex-start; padding: 1px 6px; margin-left: -6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.wheel-now .wheel-model:hover { background: var(--chip); color: var(--fg); }
 .wheel-now p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .wheel-now p.one { -webkit-line-clamp: 1; }
 .wheel-now p b { font-weight: 600; }
@@ -709,3 +713,5 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .speed { display: flex; flex-direction: column; gap: 6px; font-size: 13px; max-width: 320px; }
 .bubble-me.sending:has(.send-now) { opacity: 1; }
 .send-now { display: block; margin: 6px 0 0 auto; }
+
+.choice > select { align-self: center; flex: none; min-height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--fg); font: inherit; font-size: 13px; }

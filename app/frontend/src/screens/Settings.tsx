@@ -7,7 +7,7 @@ import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
 import { CallStrip } from './Composer'
-import { ShalomModelFields } from './Models'
+import { BackgroundModelFields, ShalomModelFields } from './Models'
 
 // LinkSetup is the extension for Claude that takes messages for the sessions open there: for this Mac what the
 // controller is for a cluster, only optional.
@@ -355,7 +355,7 @@ const toolList: [string, string][] = [
   ['list_agents', 'every agent, every target'], ['list_sessions', "an agent's sessions"],
   ['session_status', 'running, done, needs you'], ['read_panes', 'what a session shows'],
   ['send_to_session', 'your words, to one session'], ['ask_session', 'a side question, its work goes on'], ['start_session', 'a new session on an agent'],
-  ['show_pane', 'bring a pane into focus'], ['answer', 'approve or decline'],
+  ['show_pane', 'bring a pane into focus'], ['answer', 'approve or decline'], ['set_reminder', 'how often it tells you what waits'],
 ]
 
 function SpeechModel() {
@@ -425,6 +425,11 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
             <p class="note">It reads what you said and passes it to the right agent, {engine === 'gpt-live' ? 'also on a call with GPT' : 'typed or spoken'}. A small, quick one does well.</p>
             <ShalomModelFields />
           </section>
+          <section class="tune">
+            <h2 class="h2">Background actions model</h2>
+            <p class="note">It does small jobs while you do something else, by reading the last answer of a session. The small model on this Mac does them for free, and nothing leaves this Mac. Any other one reads those answers too, and counts on your plan.</p>
+            <BackgroundModelFields onSettings={onSettings} />
+          </section>
           <VoiceTuning v={v} save={save} onSettings={(s) => { setV(s.voice); onSettings(s) }} />
         </div>
         <div>
@@ -441,6 +446,10 @@ function Voice({ info, onSettings }: { info: AppInfo; onSettings: (s: Settings) 
             <label class="choice small-choice">
               <input type="checkbox" checked={v.readAloud} onChange={(e) => save({ readAloud: e.currentTarget.checked })} />
               <span class="choice-text"><b>Read answers aloud</b><span>Also when you type. A call always answers aloud.</span></span>
+            </label>
+            <label class="choice small-choice">
+              <span class="choice-text"><b>Tell me what is waiting for me</b><span>Aloud, also outside a call: who needs you, and what finished that you haven't seen. Not while you are away or the microphone is in use, and only when there is something.</span></span>
+              <select value={String(v.remind)} onChange={(e) => save({ remind: Number(e.currentTarget.value) })}>{[...new Set([0, 5, 10, 15, 30, 60, v.remind])].sort((a, b) => a - b).map((n) => <option key={n} value={String(n)}>{n === 0 ? 'Never' : n === 60 ? 'Every hour' : `Every ${n} minutes`}</option>)}</select>
             </label>
           </fieldset>
           <h2 class="h2" style={{ paddingTop: '6px' }}>What the voice can do</h2>
