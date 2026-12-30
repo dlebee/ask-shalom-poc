@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -31,7 +32,11 @@ const (
 type FileView struct {
 	files.File
 	Size int `json:"size"`
-	// Text for pages, documents, data and code; Data (a data: address) for pictures.
+	// Version changes with what is in the file.
+	Version string `json:"version"`
+	// Same: it is still the version you have, so neither Text nor Data comes along.
+	Same bool `json:"same,omitempty"`
+	// Text for pages, documents, data and code; Data (a data: address) for pictures and PDFs.
 	Text string `json:"text,omitempty"`
 	Data string `json:"data,omitempty"`
 	// Web: the page loads things from the internet or from files next to it, which the app keeps out.
@@ -105,12 +110,17 @@ func named(ctx context.Context, sc target.SessionClient, name, path string) (fil
 // outside finds what a page would load from elsewhere.
 var outside = regexp.MustCompile(`(?i)<(?:script|img|iframe|video|audio|source|embed)\b[^>]*\bsrc\s*=\s*["']?(?:[^"'\s>d#]|d[^a])|<link\b[^>]*\bhref\s*=\s*["']?(?:[^"'\s>d#]|d[^a])|@import|\bfetch\(`)
 
-func (b *Backend) OpenFile(p PaneRef, path string) (FileView, error) {
+// OpenFile reads a file to show it. have is the version you show already, or "".
+func (b *Backend) OpenFile(p PaneRef, path, have string) (FileView, error) {
 	f, data, err := b.fetch(p, path)
 	if err != nil {
 		return FileView{}, err
 	}
-	v := FileView{File: f, Size: len(data), Browser: inBrowser(f)}
+	sum := sha256.Sum256(data)
+	v := FileView{File: f, Size: len(data), Browser: inBrowser(f), Version: hex.EncodeToString(sum[:8])}
+	if v.Same = v.Version == have; v.Same {
+		return v, nil
+	}
 	switch f.Kind {
 	case "image":
 		mime := "image/svg+xml"
@@ -122,6 +132,10 @@ func (b *Backend) OpenFile(p PaneRef, path string) (FileView, error) {
 		}
 		v.Data = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
 	case "pdf":
+		if !bytes.Contains(data[:min(len(data), 1024)], []byte("%PDF-")) { // some have a few bytes before it
+			return v, errors.New("that isn't a PDF, or it isn't finished yet")
+		}
+		v.Data = "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(data)
 	default:
 		if !utf8.Valid(data) {
 			return v, errors.New("it isn't text, so there is nothing to show; you can save it")

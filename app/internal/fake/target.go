@@ -126,7 +126,7 @@ func NewWorld(seed bool) *World {
 					fs.From = "Checkout fix, take two"
 				}
 			}
-			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + ". What I found is in `out/report.html`, the plan in `out/plan.md`."}}
+			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + ". What I found is in `out/report.html`, the plan in `out/plan.md`. To print: `out/report.pdf`."}}
 			if s[0] == "Compare two payment libraries" {
 				fs.Page, fs.Note, fs.Count = &session.Page{Path: "/Users/you/storefront/out/pane-dashboard.html"}, "Timing both libraries", &session.Count{Done: 3, Total: 8}
 			}
@@ -425,6 +425,9 @@ func (t *tgt) ReadFile(_ context.Context, _ target.AgentRef, path string, _ int)
 	}
 	if strings.HasSuffix(path, ".md") {
 		return []byte(demoPlan), nil
+	}
+	if strings.HasSuffix(path, ".pdf") {
+		return demoPDF(), nil
 	}
 	if strings.HasSuffix(path, "dashboard.html") {
 		n := time.Now().Unix() / 4 % 39

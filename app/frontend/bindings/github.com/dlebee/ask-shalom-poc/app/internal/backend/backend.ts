@@ -270,8 +270,11 @@ export function Mute(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(3117553213, on);
 }
 
-export function OpenFile(p: $models.PaneRef, path: string): $CancellablePromise<$models.FileView> {
-    return $Call.ByID(2299894866, p, path);
+/**
+ * OpenFile reads a file to show it. have is the version you show already, or "".
+ */
+export function OpenFile(p: $models.PaneRef, path: string, have: string): $CancellablePromise<$models.FileView> {
+    return $Call.ByID(2299894866, p, path, have);
 }
 
 /**

@@ -1,11 +1,14 @@
 // The files a session made: a list, paths you can click, and a viewer.
 import { createContext } from 'preact'
+import { lazy, Suspense } from 'preact/compat'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { Browser } from '@wailsio/runtime'
 import { Backend } from '../api'
 import type { File, FileView, PaneRef } from '../api'
 import { Doc } from '../markdown'
 import { errText } from './common'
+
+const Pdf = lazy(() => import('./Pdf')) // pdf.js comes only when it is wanted
 
 type Open = { files: File[]; open: (path: string) => void }
 export const Files = createContext<Open>({ files: [], open: () => {} })
@@ -75,11 +78,10 @@ export function FileViewer({ pane, path, beside, onClose }: { pane: PaneRef; pat
     let have: FileView | null = null
     const look = async () => {
       try {
-        const v = await Backend.OpenFile(pane, path)
+        const v = await Backend.OpenFile(pane, path, have?.version ?? '')
         if (!alive) return
-        if (!have) setError('')
-        if (!have || have.size !== v.size || have.text !== v.text || have.data !== v.data) setView(v)
-        have = v
+        setError('')
+        if (!v.same) setView(have = v)
       } catch (e) {
         if (alive && !have) setError(errText(e)) // else what is shown stays
       }
@@ -163,7 +165,7 @@ export function MiniPage({ pane, page, scale = 1 }: { pane: PaneRef; page: { pat
   const [html, setHtml] = useState(pages.get(key) ?? '')
   useEffect(() => {
     let alive = true
-    Backend.OpenFile(pane, page.path).then((v) => { if (alive) { pages.set(key, v.text ?? ''); setHtml(v.text ?? '') } }, () => {})
+    Backend.OpenFile(pane, page.path, '').then((v) => { if (alive) { pages.set(key, v.text ?? ''); setHtml(v.text ?? '') } }, () => {})
     return () => { alive = false }
   }, [key, page.version])
   if (!html) return null
@@ -178,7 +180,7 @@ export function PanePage({ pane, page, onOpen }: { pane: PaneRef; page: { path: 
 function Body({ view }: { view: FileView }) {
   if (view.kind === 'page') return <Frames html={view.text ?? ''} name={view.name} />
   if (view.kind === 'image') return <div class="viewer-image"><img src={view.data} alt={view.name} /></div>
-  if (view.kind === 'pdf') return <p class="note">A PDF opens in the browser, or save it.</p>
+  if (view.kind === 'pdf') return <Suspense fallback={<p class="note">Opening…</p>}><Pdf data={view.data ?? ''} name={view.name} /></Suspense>
   if (/\.md$/i.test(view.name)) return <div class="viewer-doc"><Doc text={view.text ?? ''} /></div>
   return <pre class="viewer-text selectable">{view.text}</pre>
 }

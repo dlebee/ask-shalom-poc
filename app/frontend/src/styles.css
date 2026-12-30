@@ -398,6 +398,33 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .viewer-page { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 10px; background: #fff; color-scheme: light; box-shadow: 0 0 0 1px var(--line); }
 .viewer-image { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; }
 .viewer-image img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.pdf { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.pdf-tools { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pdf-tools .grow { flex: 1; }
+.pdf-tools input { width: auto; padding: 2px 6px; text-align: center; font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--border); border-radius: 6px; }
+.pdf-tools .icon-btn:disabled { opacity: .4; }
+.pdf-tools .btn { margin-left: 6px; }
+.pdf-zoom { min-width: 42px; text-align: center; }
+.pdf-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.pdf-ask input { padding: 5px 10px; font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--border); border-radius: 8px; }
+.pdf-pages { position: relative; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 10px; background: var(--chip); box-shadow: inset 0 0 0 1px var(--line); }
+.pdf-pages[hidden] { display: none; }
+.pdf-page { position: relative; flex: none; margin: 0 auto; background: #fff; color-scheme: light; box-shadow: 0 1px 4px rgb(0 0 0 / .25); overflow: clip; }
+.pdf-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pdf-bad { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; color: #555; font-size: 14px; }
+.pdf-link { position: absolute; z-index: 2; padding: 0; border: 0; border-radius: 2px; background: transparent; cursor: pointer; }
+.pdf-link:hover { background: rgb(62 124 177 / .18); }
+/* The words lie unseen on the picture, so that you can select them; pdf.js gives them these numbers. */
+.pdf-words { position: absolute; inset: 0; overflow: clip; line-height: 1; letter-spacing: normal; word-spacing: normal; text-align: initial; -webkit-text-size-adjust: none; transform-origin: 0 0;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.pdf-words :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; -webkit-user-select: text; user-select: text; }
+.pdf-words > :not(.markedContent), .pdf-words .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; --scale-x: 1; --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdf-words .markedContent { display: contents; }
+.pdf-words ::selection { background: rgb(0 90 255 / .25); color: transparent; }
+.pdf-words br::selection { background: transparent; }
+.pdf-words .pdf-end { position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
+.selecting .pdf-words .pdf-end { top: 0; }
 .viewer-doc, .viewer-text { flex: 1; min-height: 0; overflow: auto; margin: 0; }
 .viewer-text { font: 400 12px/1.6 var(--font-mono); white-space: pre; background: var(--term); color: var(--term-fg); border-radius: 10px; padding: 14px; box-shadow: inset 0 0 0 1px var(--line); }
 

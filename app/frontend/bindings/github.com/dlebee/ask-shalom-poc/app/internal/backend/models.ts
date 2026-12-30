@@ -284,7 +284,17 @@ export interface FileView {
     "size": number;
 
     /**
-     * Text for pages, documents, data and code; Data (a data: address) for pictures.
+     * Version changes with what is in the file.
+     */
+    "version": string;
+
+    /**
+     * Same: it is still the version you have, so neither Text nor Data comes along.
+     */
+    "same"?: boolean;
+
+    /**
+     * Text for pages, documents, data and code; Data (a data: address) for pictures and PDFs.
      */
     "text"?: string;
     "data"?: string;

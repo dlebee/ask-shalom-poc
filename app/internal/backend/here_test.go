@@ -1,6 +1,7 @@
 package backend_test
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,8 +36,10 @@ func TestFileHere(t *testing.T) {
 	}
 	put(filepath.Join(home, "bin", "claude"), fmt.Sprintf("#!/bin/sh\necho '[{\"cwd\":%q,\"name\":\"one\",\"sessionId\":\"abcd-1\",\"status\":\"idle\"}]'\n", work), 0o755)
 	put(filepath.Join(home, ".claude", "projects", "x", "abcd-1.jsonl"),
-		`{"type":"assistant","uuid":"u","message":{"content":[{"type":"text","text":"The report is in out/report.md."}]}}`+"\n", 0o600)
+		`{"type":"assistant","uuid":"u","message":{"content":[{"type":"text","text":"The report is in out/report.md, printed: out/report.pdf, and out/broken.pdf."}]}}`+"\n", 0o600)
 	put(filepath.Join(work, "out", "report.md"), "all good", 0o600)
+	put(filepath.Join(work, "out", "report.pdf"), "%PDF-1.7 pages", 0o600)
+	put(filepath.Join(work, "out", "broken.pdf"), "<html>", 0o600)
 	put(filepath.Join(work, "out", "other.md"), "not mentioned", 0o600)
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
@@ -52,11 +55,25 @@ func TestFileHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := backend.PaneRef{Target: local.Name, Namespace: local.Namespace, Agent: local.Name, Session: "one"}
-	if v, err := b.OpenFile(p, "out/report.md"); err != nil || v.Text != "all good" {
+	if v, err := b.OpenFile(p, "out/report.md", ""); err != nil || v.Text != "all good" {
 		t.Errorf("%+v %v", v, err)
 	}
+	pdf, err := b.OpenFile(p, "out/report.pdf", "")
+	if err != nil || pdf.Data != "data:application/pdf;base64,"+base64.StdEncoding.EncodeToString([]byte("%PDF-1.7 pages")) {
+		t.Errorf("%+v %v", pdf, err)
+	}
+	if v, err := b.OpenFile(p, "out/report.pdf", pdf.Version); err != nil || !v.Same || v.Data != "" {
+		t.Errorf("unchanged: %+v %v", v, err)
+	}
+	put(filepath.Join(work, "out", "report.pdf"), "%PDF-1.7 more", 0o600)
+	if v, err := b.OpenFile(p, "out/report.pdf", pdf.Version); err != nil || v.Same || v.Data == "" {
+		t.Errorf("changed: %+v %v", v, err)
+	}
+	if v, err := b.OpenFile(p, "out/broken.pdf", ""); err == nil {
+		t.Errorf("not a PDF: %+v", v)
+	}
 	for _, path := range []string{"out/other.md", filepath.Join(work, "out", "other.md"), "/etc/hosts"} {
-		if v, err := b.OpenFile(p, path); err == nil {
+		if v, err := b.OpenFile(p, path, ""); err == nil {
 			t.Errorf("opened %s: %q", path, v.Text)
 		}
 	}

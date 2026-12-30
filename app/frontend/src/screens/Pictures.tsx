@@ -64,7 +64,7 @@ function Shown({ pane, path }: { pane: PaneRef | null; path: string }) {
   useEffect(() => {
     if (url) return
     let on = true
-    const data = pane ? Backend.OpenFile(pane, path).then((v) => v.data ?? '') : Backend.ShalomPicture(path)
+    const data = pane ? Backend.OpenFile(pane, path, '').then((v) => v.data ?? '') : Backend.ShalomPicture(path)
     data.then((d) => { if (d) seen.set(path, d); if (on) { setUrl(d); setGone(!d) } }, () => { if (on) setGone(true) })
     return () => { on = false }
   }, [path])
