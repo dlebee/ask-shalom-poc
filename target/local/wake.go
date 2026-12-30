@@ -185,7 +185,7 @@ func (c *claude) answer(r row, yes bool, words string) error {
 // Claude Desktop doesn't know goes by the user's own settings.
 func (j job) args() []string {
 	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
-		"--permission-prompt-tool", "stdio"}
+		"--permission-prompt-tool", "stdio", "--chrome"} // the user's own browser, as Claude Desktop gives it
 	mode := j.mode
 	switch mode {
 	case "bypassPermissions":
