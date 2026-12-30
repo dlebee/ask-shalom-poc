@@ -435,3 +435,19 @@ func TestMute(t *testing.T) {
 		t.Error("muted while dictating")
 	}
 }
+
+// On a call with a session, who has it is answered here: the session doesn't know.
+func TestCallSaysOwner(t *testing.T) {
+	b, _, _ := setup(t)
+	if _, err := b.AddComputer(); err != nil {
+		t.Fatal(err)
+	}
+	to := ref(t, b, "this-mac", "Checkout fix, take two")
+	if says, err := b.Answered(t.Context(), *to, "Who owns this session?", false); err != nil || !strings.Contains(says, "Ask Shalom has") {
+		t.Fatalf("%q %v", says, err)
+	}
+	to = ref(t, b, "this-mac", "Checkout bug")
+	if says, err := b.Answered(t.Context(), *to, "Is this session owned by Claude Desktop or by Shalom?", false); err != nil || !strings.Contains(says, "Claude Desktop has") {
+		t.Fatalf("%q %v", says, err)
+	}
+}

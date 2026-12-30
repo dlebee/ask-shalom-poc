@@ -57,6 +57,19 @@ const (
 	InShalom   = "shalom"
 )
 
+// OwnerWords says that in a sentence, for a session on the owner's computer.
+func OwnerWords(owner string) string {
+	switch owner {
+	case InDesktop:
+		return "Claude Desktop has this session: it is open there."
+	case InTerminal:
+		return "Claude Code in a terminal has this session: it is open there."
+	case InShalom:
+		return "Ask Shalom has this session, not Claude Desktop."
+	}
+	return "Nobody has this session open: not Ask Shalom, and not Claude Desktop."
+}
+
 type Session struct {
 	Name string `json:"name"`
 	// Workspace is the Name of the workspace it works in; "" is DefaultWorkspace.

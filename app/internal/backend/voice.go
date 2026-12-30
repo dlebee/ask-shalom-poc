@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -634,6 +635,9 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 	if err != nil {
 		return delivery{}, err
 	}
+	if ref, _ := b.ref(p.Target); isComputer(ref) && asksOwner(text) { // the session itself doesn't know
+		return delivery{unanswered: session.OwnerWords(s.Owner)}, nil
+	}
 	if s.State != "needs-you" {
 		return delivery{pane: &p}, b.SendDirect(p, text)
 	}
@@ -671,7 +675,7 @@ func (b *Backend) pick(ctx context.Context, to PaneRef) (PaneRef, SessionView, e
 	}
 	found := func(s session.Session) (PaneRef, SessionView, error) {
 		to.Session = s.Name
-		return to, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask}, nil
+		return to, SessionView{Name: s.Name, State: s.State, Title: s.Title, Ask: s.Ask, Owner: s.Owner}, nil
 	}
 	if to.Session != "" {
 		for _, s := range list {
@@ -715,6 +719,15 @@ func (b *Backend) waitTurn(ctx context.Context, p PaneRef) (SessionView, error) 
 		}
 	}
 }
+
+var ownerQuestion = regexp.MustCompile(`(?i)^\W*((ok|okay|so|hey|and|wait|shalom|tell me|do you know)\W+)*(` +
+	`who(['’]s| is| has|se)? (own(s|ing|er)?|the owner|has|have|got|holding|running|session)\b.*\b(it|this|that|session)|` +
+	`(is|are) (it|this|that|you|(this|the) session) (still |now |currently )?((owned|held) by|open in|in|with) (ask )?(shalom|claude|you)\b.*|` +
+	`does (ask )?(shalom|claude)( desktop)? (own|have|hold) (it|this|that|(this|the) session)\b.*)\W*$`)
+
+// asksOwner: a short question for who has the session of the call, Claude Desktop or Ask Shalom. Anything longer may
+// be work about it.
+func asksOwner(text string) bool { return len(strings.Fields(text)) <= 16 && ownerQuestion.MatchString(text) }
 
 // yesNo reads a spoken answer to a question that lets an agent act. Only a plain yes is a yes:
 // "yes, but …" or anything longer is not clear.

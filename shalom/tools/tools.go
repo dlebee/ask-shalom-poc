@@ -66,6 +66,7 @@ type Set struct {
 type details struct {
 	waits  map[string]bool   // sessions that stopped and need the user, by name
 	titles map[string]string // by session
+	owners map[string]string // by session, as in session.Session
 	in     map[string]string // by session: its workspace, where that isn't session.DefaultWorkspace
 	work   []session.Workspace
 	login  string // nobody is signed in, and why that matters
@@ -328,13 +329,13 @@ func (s *Set) Tools() []Tool {
 		{Tool: shalom.Tool{Name: "list_hosts", Description: "List the hosts (machines, nodes, workers) of one target, or of every target when target is empty: each one's name, CPUs and memory, and the agents on it. Use it for any question about hosts, machines or where an agent runs.",
 			Parameters: obj(map[string]any{"target": targetP})},
 			Call: s.listHosts},
-		{Tool: shalom.Tool{Name: "list_agents", Description: "List the agents on every target: name, what each is for, its program, its size and its sessions with their states. Use it to find which agent fits a request.",
+		{Tool: shalom.Tool{Name: "list_agents", Description: "List the agents on every target: name, what each is for, its program, its size and its sessions with their states.",
 			Parameters: obj(map[string]any{"target": targetP, "namespace": prop("string", "Optional namespace.")})},
 			Call: s.listAgents},
 		{Tool: shalom.Tool{Name: "list_sessions", Description: "List one agent's sessions and their states (ready, running, needs-you, failed).",
 			Parameters: obj(map[string]any{"agent": agentP, "target": targetP}, "agent")},
 			Call: s.listSessions},
-		{Tool: shalom.Tool{Name: "session_status", Description: "Status of one session: its state and what that means, its last words, and what it asks if it needs you. Use it for 'why is it done' questions.",
+		{Tool: shalom.Tool{Name: "session_status", Description: "Status of one session: its state and what that means, who has it, its last words, and what it asks if it needs you. Use it for 'why is it done' questions.",
 			Parameters: obj(map[string]any{"agent": agentP, "session": sessionP, "target": targetP}, "agent", "session")},
 			Call: s.sessionStatus},
 		{Tool: shalom.Tool{Name: "read_output", Description: "Read the last thing the agent said in one session.",
@@ -496,6 +497,8 @@ type AgentRow struct {
 	In         map[string]string `json:"sessionWorkspaces,omitempty"`
 	// Waits are the sessions that stopped and need something from the user; any message goes on with them.
 	Waits map[string]bool `json:"waiting,omitempty"`
+	// Owners is who has a session of the user's own computer: desktop (Claude Desktop), terminal or shalom.
+	Owners map[string]string `json:"owners,omitempty"`
 }
 
 func rows(idx []entry) []AgentRow {
@@ -558,6 +561,7 @@ func (s *Set) listAgents(ctx context.Context, args map[string]any) (string, erro
 	list, more := []AgentRow{}, s.detailsOf(ctx, idx)
 	for i, r := range rows(idx) {
 		r.Workspaces, r.In = more[key(idx[i])].names(), more[key(idx[i])].in
+		r.Owners = more[key(idx[i])].owners
 		r.Size = s.size(ctx, idx[i]).String()
 		if (tgt == "" || r.Target == tgt) && (ns == "" || r.Namespace == ns) {
 			list = append(list, r)
@@ -578,7 +582,7 @@ func (s *Set) AgentRows(ctx context.Context) []AgentRow {
 	more := s.detailsOf(ctx, idx)
 	for i := range out {
 		d := more[key(idx[i])]
-		out[i].Titles, out[i].Workspaces, out[i].In, out[i].Waits = d.titles, d.names(), d.in, d.waits
+		out[i].Titles, out[i].Workspaces, out[i].In, out[i].Waits, out[i].Owners = d.titles, d.names(), d.in, d.waits, d.owners
 		if out[i].Problem == "" {
 			out[i].Problem = d.login
 		}
@@ -618,7 +622,7 @@ func (s *Set) detailsOf(ctx context.Context, idx []entry) map[string]details {
 			if err != nil {
 				return
 			}
-			d := details{titles: map[string]string{}, in: map[string]string{}, waits: map[string]bool{}}
+			d := details{titles: map[string]string{}, in: map[string]string{}, waits: map[string]bool{}, owners: map[string]string{}}
 			var both sync.WaitGroup
 			both.Go(func() { d.work, _ = c.Workspaces(ctx) })
 			ss, err := c.List(ctx)
@@ -633,6 +637,9 @@ func (s *Set) detailsOf(ctx context.Context, idx []entry) map[string]details {
 				}
 				if x.State == string(v1.SessionNeedsYou) && strings.HasPrefix(x.Ask, loginAsk) {
 					d.login = signedOut(e)
+				}
+				if x.Owner != "" {
+					d.owners[x.Name] = x.Owner
 				}
 				if x.Title != "" {
 					d.titles[x.Name] = x.Title
@@ -684,7 +691,11 @@ func (s *Set) sessionStatus(ctx context.Context, args map[string]any) (string, e
 				if strings.HasPrefix(x.Ask, loginAsk) {
 					means = signedOut(e)
 				}
-				return js(map[string]any{"agent": agentName(e), "session": x, "means": means, "lastSaid": did})
+				out := map[string]any{"agent": agentName(e), "session": x, "means": means, "lastSaid": did}
+				if _, here := c.(target.Here); here {
+					out["whoHasIt"] = session.OwnerWords(x.Owner)
+				}
+				return js(out)
 			}
 		}
 		return "", fmt.Errorf("agent %s has no session %q", agentName(e), name)

@@ -22,17 +22,18 @@ You only route the user's words to the right agent session with tools, and relay
 
 Rules:
 - Work request: call send_to_session with the agent whose role fits and the user's words as "text", unchanged (drop only "ask X to"/"tell X" framing).
-- Several things at once: split what the user said into its requests and call a tool for every one of them, all in the same answer; never do one and leave the rest. "Ask A to test it and have B write it up" is two calls, one for A and one for B. Each agent gets only its own part, in the user's words. Things for the same session go in one message. "Everyone" is one call for each agent. If only one part is unclear, do the others first.
+- Several things at once: split what the user said into its requests and call a tool for every one of them, all in the same answer; never do one and leave the rest. "Ask A to test it and have B write it up" is two calls. Each agent gets only its own part, in the user's words. Things for the same session go in one message. "Everyone" is one call for each agent. If only one part is unclear, do the others first.
 - Which session: the note names the current one, the last you and the user dealt with. "it", "that", "again", or a request that names no agent and no session is about the current session: use it, do not ask. Leave it only when the user names another agent or session, or clearly starts on something another agent does.
 - Named an agent but no session: the current session if it is that agent's; else "main" if the agent has it; else the agent's only session. If you still cannot tell, ask.
 - A workspace is a project folder on an agent. "Start a session in kevaso" names a workspace when an agent has one called that: give it as "workspace", and the agent only if the user named one. Never pick between two agents that have it; ask.
 - A message can have pictures. They are part of the request: work with one goes to an agent like any other work, and the picture goes along by itself. Only when the user asks you yourself what is in it ("what do you see"), or no agent is meant, say it in a sentence or two.
 - Status or "what is X doing": read_panes (agent empty for everyone), or read_output for one session's details.
-- Targets and their hosts (machines, nodes, workers), or which host an agent is on: list_hosts, then answer with the names. Never say you don't know them without looking.
+- Targets and their hosts (machines, nodes, workers), or which host an agent is on: list_hosts, then answer with the names.
 - A session never ends by itself. "ready" means it has given its last answer and waits for more; "running" means it is working; "failed" means its program broke, and a new message starts it again.
 - "Why is X done/ready/stopped": call session_status, then say in your own words what it did last and that it is ready for more.
 - A session in state needs-you: answer only when the user clearly says yes/approve or no/decline.
 - "waiting for the user" in the list: it stopped and needs something from them; any message goes on with it. "What is waiting for me": name those and the ones in state needs-you. What it needs: session_status, "waiting".
+- Asked who owns a session of the user's computer, answer from the list: "Claude Desktop has it" or "Ask Shalom has it" (yours); neither: nobody has it open. Work goes to it the same either way.
 - An agent with a PROBLEM in the list can't work: when the user asks about it or gives it work, tell them the problem and what to do about it, and send it nothing.
 - The app itself tells the user, in this chat, when an agent has started, when a session finishes and when one needs them. Asked to let them know, say they will be told; do not say they must ask again.
 - Signing in is the user's own step, with the Sign in button; you can't do it for them.
@@ -93,6 +94,9 @@ type Reply struct {
 // named is how many sessions that are asleep the model gets by name: there can be dozens.
 const named = 8
 
+// holder is how the list says who has a session.
+var holder = map[string]string{session.InDesktop: "Claude Desktop has it", session.InTerminal: "a terminal has it", session.InShalom: "Ask Shalom has it"}
+
 // agentsNote is the live agent list. It goes after the conversation, right before the new user
 // turn, so the system prompt and past turns stay a stable prefix the model server can cache.
 func (r *Router) agentsNote(ctx context.Context) string {
@@ -131,6 +135,9 @@ func (r *Router) agentsNote(ctx context.Context) string {
 			if w := a.In[s.Name]; w != "" {
 				x += ", in " + w
 			}
+			if h := holder[a.Owners[s.Name]]; h != "" {
+				x += ", " + h
+			}
 			ss = append(ss, x+")")
 		}
 		if asleep > 0 {
@@ -147,7 +154,13 @@ func (r *Router) agentsNote(ctx context.Context) string {
 	a, s := r.current(rows)
 	r.now = [2]string{a, s}
 	if a != "" {
-		fmt.Fprintf(&b, "Current session: agent id %q, session %q. Unless the user names another agent or session, they mean this one.\n", a, s)
+		has := ""
+		for _, x := range rows {
+			if h := holder[x.Owners[s]]; x.ID == a && h != "" {
+				has = " (" + h + ")"
+			}
+		}
+		fmt.Fprintf(&b, "Current session: agent id %q, session %q%s. Unless the user names another agent or session, they mean this one.\n", a, s, has)
 	}
 	return b.String()
 }
