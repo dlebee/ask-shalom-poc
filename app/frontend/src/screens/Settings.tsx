@@ -6,7 +6,7 @@ import { VoiceTuning } from './VoiceTuning'
 import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
-import { AddTarget } from './AddTarget'
+import { AddTarget, names, shows } from './AddTarget'
 import { LinkSetup } from './LinkSetup'
 import { CallStrip } from './Composer'
 import { BackgroundModelFields, ShalomModelFields } from './Models'
@@ -19,7 +19,7 @@ function RemoveRow({ t, onRemove, onCancel }: { t: TargetView; onRemove: () => v
         <div class="stack-2" role="group" aria-label={`Remove ${t.ref.name}?`}>
           <b>Remove {t.ref.name} from Ask Shalom?</b>
           <span class="small">{t.ref.platform === 'local'
-            ? 'Its sessions leave the menu. In Claude they stay as they are, and the Claude Code extension stays too.'
+            ? 'Its sessions leave the menu. In their own programs they stay as they are, and the Claude Code extension stays too.'
             : 'Its agents leave the menu. They keep running there, nothing on the cluster is deleted.'} You can add it again any time.</span>
           <span class="ask-actions">
             <button class="btn btn-hi" onClick={onRemove}>Remove</button>
@@ -146,9 +146,9 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
                 <tr key={t.ref.name}>
                   <th scope="row">{t.ref.name}</th>
                   <td>{platformLabel(t.ref.platform)}</td>
-                  <td>Your own Claude sessions</td>
-                  <td class={link === 'installed' ? 'ok' : 'muted'}>{link === 'installed' ? 'Claude Code extension installed' : link === 'old' ? 'Claude Code extension, out of date' : 'No extension'}</td>
-                  <td>{t.error ? <span class="err small">{t.error}</span> : <LinkSetup link={link} setLink={setLink} />}</td>
+                  <td>Your own sessions in {names(t.ref.context)}</td>
+                  <td class={!shows(t.ref.context, 'claude') ? 'muted' : link === 'installed' ? 'ok' : 'muted'}>{!shows(t.ref.context, 'claude') ? '—' : link === 'installed' ? 'Claude Code extension installed' : link === 'old' ? 'Claude Code extension, out of date' : 'No extension'}</td>
+                  <td>{t.error ? <span class="err small">{t.error}</span> : shows(t.ref.context, 'claude') && <LinkSetup link={link} setLink={setLink} />}</td>
                   <td class="muted">—</td>
                   <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Stop showing it. Your sessions stay as they are" onClick={() => setRemoving(t.ref.name)}>×</button></td>
                 </tr>

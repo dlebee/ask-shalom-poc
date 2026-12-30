@@ -14,7 +14,7 @@ type Kind = { id: string; name: string; what: string; icon: ComponentChildren; s
 const here: Kind[] = [
   { id: 'claude', name: 'Claude', what: 'Your own Claude Code sessions', icon: <StarIcon size={28} /> },
   { id: 'grok', name: 'Grok Build', what: 'Sign in now, its sessions later', icon: <Svg><circle cx="12" cy="12" r="7.500" /><path d="M5 21 20 3" /></Svg> },
-  { id: 'codex', name: 'ChatGPT', what: 'Codex sessions', soon: 'Not yet', icon: <Svg><path d="m5 8 4 4-4 4M12 17h7" /></Svg> },
+  { id: 'codex', name: 'ChatGPT', what: 'Your own Codex sessions', icon: <Svg><path d="m5 8 4 4-4 4M12 17h7" /></Svg> },
   { id: 'cursor', name: 'Cursor', what: 'Cursor sessions', soon: 'Not yet', icon: <Svg><path d="M5 4l14 7-6 2-2 6z" /></Svg> },
 ]
 const clusters: Kind[] = [
@@ -22,6 +22,10 @@ const clusters: Kind[] = [
   { id: 'kubernetes', name: 'Kubernetes', what: 'Agents in pods', icon: <Svg><circle cx="12" cy="12" r="6.500" /><circle cx="12" cy="12" r="1.500" /><path d="M12 2.500v8M12 13.500v8M2.500 12h8M13.500 12h8M5.300 5.300l5.600 5.600M13.100 13.100l5.600 5.600M18.700 5.300l-5.600 5.600M10.900 13.100l-5.600 5.600" /></Svg> },
 ]
 const usual: Record<string, string> = { kevaso: '~/.kevaso/config.yaml and ~/.kevaso/config.d', kubernetes: '~/.kube/config' }
+
+// The programs of this Mac that are shown, by the context of its target.
+export const shows = (context: string, kind: string) => (context || 'claude').split(',').includes(kind)
+export const names = (context: string) => here.filter((k) => shows(context, k.id)).map((k) => k.name).join(' and ')
 
 type Props = {
   targets: TargetView[]; link: string; setLink: (s: string) => void
@@ -42,11 +46,14 @@ export function AddTarget({ targets, link, setLink, onSettings, onChange, onClos
     try { await how() } catch (e) { setError(errText(e)) }
     setBusy(false)
   }
-  const hasMac = targets.some((t) => t.ref.platform === 'local')
+  const mac = targets.find((t) => t.ref.platform === 'local')
+  const has = (kind: string) => !!mac && shows(mac.ref.context, kind)
+  const hasMac = has('claude')
+  const show = (kind: string, on: boolean) => run(async () => { onSettings(await Backend.ShowProgram(kind, on)); await onChange() })
   const tile = (k: Kind) => (
     <button type="button" key={k.id} class="kind" disabled={!!k.soon} onClick={() => { setError(''); setKind(k) }}>
       {k.icon}<b>{k.name}</b><span>{k.what}</span>
-      {k.soon ? <em>{k.soon}</em> : k.id === 'claude' && hasMac && <em class="ok">Added</em>}
+      {k.soon ? <em>{k.soon}</em> : has(k.id) && <em class="ok">Added</em>}
     </button>
   )
   const added = targets.find((t) => t.ref.name === done)
@@ -68,6 +75,16 @@ export function AddTarget({ targets, link, setLink, onSettings, onChange, onClos
           </> : <>
             <p>Your Claude sessions are added. The extension is optional:</p>
             <LinkSetup link={link} setLink={setLink} />
+          </>}
+        </>}
+        {kind?.id === 'codex' && <>
+          {!has('codex') ? <>
+            <p>See your recent ChatGPT coding sessions on this Mac, by folder, also those of the ChatGPT app. Go on with them here, or start new ones. They use your ChatGPT plan.</p>
+            <p class="note">One that is open in the ChatGPT app can be read here, not written to. What a session may do is up to your own Codex settings, and what it asks comes to you. Ask Shalom reads what is said in one only when you open it or ask about it, or to tell how far it is. Shalom's model does see the names of the sessions and folders.</p>
+            <button class="btn btn-primary" disabled={busy} onClick={() => show('codex', true)}>Add my ChatGPT sessions</button>
+          </> : <>
+            <p>Your ChatGPT sessions are added, as “chatgpt” on this Mac.</p>
+            {hasMac && <button class="btn btn-outline" disabled={busy} onClick={() => show('codex', false)}>Stop showing them</button>}
           </>}
         </>}
         {kind?.id === 'grok' && <>
@@ -98,7 +115,7 @@ export function AddTarget({ targets, link, setLink, onSettings, onChange, onClos
         {error && <p class="form-error" role="alert">{error}</p>}
         <div class="add-foot">
           {kind && !done && <button class="btn btn-outline" onClick={() => { setKind(null); setError('') }}>Back</button>}
-          <button class="btn btn-outline" onClick={onClose}>{done || (kind?.id === 'claude' && hasMac) ? 'Done' : 'Cancel'}</button>
+          <button class="btn btn-outline" onClick={onClose}>{done || (kind && has(kind.id)) ? 'Done' : 'Cancel'}</button>
         </div>
       </div>
     </Scrim>

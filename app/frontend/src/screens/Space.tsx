@@ -88,7 +88,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   const flat = (o: One): One[] => [o, ...o.forks.flatMap(flat)]
   const all = areas.flatMap((x) => x.folders.flatMap((f) => f.ones.flatMap(flat)))
   const helps = all.flatMap((o) => (o.s.helpers ?? []).slice(0, FLY).map((h) => ({ key: `${o.key}#${h.id}`, task: h.task, of: o }))) // its sub-agents: they fly over it
-  const owners = ['desktop', 'terminal', 'shalom'].filter((o) => all.some((x) => x.s.owner === o))
+  const owners = ['desktop', 'codex', 'terminal', 'shalom'].filter((o) => all.some((x) => x.s.owner === o))
   const now = useRef(all)
   now.current = all
   const nowHelps = useRef(helps)
