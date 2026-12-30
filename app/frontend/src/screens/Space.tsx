@@ -10,6 +10,7 @@ import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
 import type { SetDone } from './Archive'
 import { Avatar } from './common'
+import { OwnerMark, ownerWords } from './Owner'
 import { LatelySlider, type useLately } from './Lately'
 import { Wheel, followRobot } from './Wheel'
 
@@ -69,6 +70,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   }).filter((x) => x.folders.length > 0)
   const flat = (o: One): One[] => [o, ...o.forks.flatMap(flat)]
   const all = areas.flatMap((x) => x.folders.flatMap((f) => f.ones.flatMap(flat)))
+  const owners = ['desktop', 'terminal', 'shalom'].filter((o) => all.some((x) => x.s.owner === o))
   const now = useRef(all)
   now.current = all
   const over = useRef('') // the robot the mouse is on
@@ -106,7 +108,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         const says = new Map(now.current.map((o) => [o.key, o]))
         const ls: Label[] = spots.map((p) => {
           const o = says.get(p.key)
-          return { ...p, name: o?.s.name ?? '', text: o && !['idle', 'asleep'].includes(o.doing.kind) ? o.doing.text : '', fork: p.body.b - p.body.t < 40, more: !!o?.more, first: !o ? 0 : o.key === over.current ? 4 : same(o.pane) ? 3 : o.doing.kind === 'wait' ? 2 : shownState(o.s) === 'running' ? 1 : 0 }
+          return { ...p, name: o?.s.name ?? '', text: o && !['idle', 'asleep'].includes(o.doing.kind) ? o.doing.text : '', fork: p.body.b - p.body.t < 40, more: !!o?.more, sign: !!o?.s.owner, first: !o ? 0 : o.key === over.current ? 4 : same(o.pane) ? 3 : o.doing.kind === 'wait' ? 2 : shownState(o.s) === 'running' ? 1 : 0 }
         })
         const mark = JSON.stringify(ls)
         if (mark === drawn.current) return
@@ -166,8 +168,8 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         <div class="space-labels">
           {all.map((x) => (
             <div key={x.key} ref={label(x.key)} onPointerEnter={() => { over.current = x.key }} onPointerLeave={() => { over.current = '' }}>
-            <button aria-current={same(x.pane)} class={`bot-name${x.key === wheel ? ' hushed' : ''} kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={`${x.s.name}\n${x.pane.agent}\n${x.doing.text}`} onClick={() => setWheel(x.key)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
-              <b>{x.s.name}</b><span>{x.doing.text}</span>
+            <button aria-current={same(x.pane)} class={`bot-name${x.key === wheel ? ' hushed' : ''} kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={[x.s.name, x.pane.agent, ownerWords(x.s.owner), x.doing.text].filter(Boolean).join('\n')} onClick={() => setWheel(x.key)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>
+              <b><OwnerMark of={x.s.owner} />{x.s.name}</b><span>{x.doing.text}</span>
             </button>
             {x.more > 0 && <button class="bot-more" aria-expanded={!!open[x.key]} title={open[x.key] ? 'Hide what was forked from it' : 'Show what was forked from it'} onClick={() => turn(x.key)}>{open[x.key] ? '−' : `+${x.more}`}</button>}
             </div>
@@ -179,7 +181,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
       {error && <p class="form-error" role="alert">{error}</p>}
       {!all.length && <p class="note space-empty">{time.words ? `Nothing was used in ${time.words}. Move the slider to see more.` : 'No sessions yet.'}</p>}
       <div class="space-time"><LatelySlider of={time} /></div>
-      <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot for what you can do</span><div class="space-tools" role="group" aria-label="Move the view">
+      <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}{owners.length > 0 && <span class="space-who">{owners.map((o) => <OwnerMark key={o} of={o} words />)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot for what you can do</span><div class="space-tools" role="group" aria-label="Move the view">
         {([['Closer', '+', { nearer: 0.7 }], ['Further away', '−', { nearer: 1.43 }], ['Turn left', '↺', { turn: 0.4 }], ['Turn right', '↻', { turn: -0.4 }]] as const).map(([what, sign, by]) => <button key={what} class="icon-btn" aria-label={what} title={what} onClick={() => space.current?.step(by)}>{sign}</button>)}
         <button class="icon-btn" aria-label={round ? 'Square sections' : 'Round sections'} title={round ? 'Square sections' : 'Round sections'} onClick={() => { space.current?.shapes(!round); setRound(!round) }}>{round ? '▢' : '◯'}</button>
         <button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button>

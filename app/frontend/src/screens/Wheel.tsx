@@ -9,6 +9,7 @@ import { shownState } from '../workspaces'
 import { askLine } from '../ask'
 import { canBeDone } from './Archive'
 import { useConversation } from './Chat'
+import { OwnerMark } from './Owner'
 import { Composer } from './Composer'
 import { errText } from './common'
 
@@ -102,7 +103,7 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
                 style={{ '--x': Math.sin(a).toFixed(4), '--y': (-Math.cos(a)).toFixed(4) }}>{o.icon}<span>{o.label}</span></button>
             )
           })}
-          <div class="wheel-name"><b>{s.name}</b>
+          <div class="wheel-name"><b><OwnerMark of={s.owner} />{s.name}</b>
             <div class={`wheel-now is-${is.how}`} aria-live="polite">
               <span class="wheel-is">{is.text}</span>
               {!['Ready', 'Asleep', 'Failed', s.waiting ? '' : null].includes(now) && !(asks && talk?.ask) && <span class="wheel-doing">{s.state === 'running' ? `Now: ${now}` : now}</span>}

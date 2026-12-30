@@ -1,4 +1,5 @@
 // The agent overview: every session of one agent at a glance.
+import { OwnerMark } from './Owner'
 import { Ask } from '../ask'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
@@ -98,6 +99,7 @@ export function AgentScreen({ info, agent, startIn, onOpen }: { info: AppInfo; a
                 <StateText state={shownState(c)} />
               </span>
               <span class="session-sub">
+                <OwnerMark of={c.owner} words />
                 {c.workspace && c.workspace !== HOME && <span class="in-folder" title={`Workspace ${c.workspace}`}><FolderIcon /> {c.workspace}</span>}
                 {c.title && c.title !== c.name && <span class="session-title">{c.title}</span>}
                 {c.started && <span>{c.state === 'asleep' ? 'last used' : 'started'} {ago(c.started, Date.now())}</span>}

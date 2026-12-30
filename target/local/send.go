@@ -176,6 +176,7 @@ func put(box string, at time.Time, text string) (string, error) {
 // given to it wait for their turn, so its answer to something earlier isn't taken for the answer to them.
 func (c *claude) waiting(r *row) {
 	r.Handover = c.handover(*r)
+	defer func() { r.Owner = c.owner(*r) }()
 	t := c.turns[r.id]
 	if t.atWork() && !t.left {
 		if r.ours, r.State = true, string(v1.SessionRunning); len(t.asks) > 0 {

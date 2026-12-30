@@ -90,6 +90,12 @@ func NewWorld(seed bool) *World {
 			if s[0] == "Checkout bug" || s[0] == "Storefront redesign" {
 				fs.Handover = session.CanHandOver
 			}
+			if s[0] == "Checkout fix, take two" {
+				fs.Handover = session.HandedOver
+			}
+			if s[2] != session.Asleep {
+				fs.Owner = ownerOf(fs.Handover)
+			}
 			if s[0] == "Checkout bug" {
 				fs.WaitsOn = []string{"Checkout fix, take two"}
 			}
@@ -497,8 +503,15 @@ func (s *sessions) hand(name, to string) error {
 	if err != nil {
 		return err
 	}
-	fs.Handover = to
+	fs.Handover, fs.Owner = to, ownerOf(to)
 	return nil
+}
+
+func ownerOf(handover string) string {
+	if handover == session.HandedOver {
+		return session.InShalom
+	}
+	return session.InDesktop
 }
 
 func (s *sessions) Archive(_ context.Context, name string) (string, error) {

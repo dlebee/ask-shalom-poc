@@ -50,6 +50,13 @@ const (
 	HandedOver  = "here"
 )
 
+// What Session.Owner says: who has the session now, on the owner's computer.
+const (
+	InDesktop  = "desktop"
+	InTerminal = "terminal"
+	InShalom   = "shalom"
+)
+
 type Session struct {
 	Name string `json:"name"`
 	// Workspace is the Name of the workspace it works in; "" is DefaultWorkspace.
@@ -71,6 +78,8 @@ type Session struct {
 	AskThere bool `json:"askThere,omitempty"`
 	// Handover, for one that is open in a program of the owner's: CanHandOver or HandedOver.
 	Handover string `json:"handover,omitempty"`
+	// Owner is who has it, on the owner's computer: InDesktop, InTerminal or InShalom. Empty when nobody has it open.
+	Owner string `json:"owner,omitempty"`
 	// Worktree: it works in a git worktree of its workspace, on the owner's computer.
 	Worktree bool `json:"worktree,omitempty"`
 	// Waiting is what it needs from the user since it stopped, in few words. Unlike with State needs-you nothing

@@ -35,6 +35,15 @@ func TestHandover(t *testing.T) {
 		if err != nil || len(ss) != 1 || ss[0].State != state || ss[0].Handover != handover {
 			t.Fatalf("%v %+v, want %s %q", err, ss, state, handover)
 		}
+		owner := session.InDesktop
+		if handover == session.HandedOver {
+			owner = session.InShalom
+		} else if state == session.Asleep {
+			owner = ""
+		}
+		if ss[0].Owner != owner {
+			t.Fatalf("%+v, want it to be of %q", ss[0], owner)
+		}
 	}
 	fails := func(err error, why string) {
 		t.Helper()

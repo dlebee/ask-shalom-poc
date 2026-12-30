@@ -98,6 +98,7 @@ type SessionView struct {
 	Ask      string   `json:"ask,omitempty"`
 	AskThere bool     `json:"askThere,omitempty"`
 	Handover string   `json:"handover,omitempty"` // session.CanHandOver or HandedOver
+	Owner    string   `json:"owner,omitempty"`    // who has it, on the owner's computer: session.InDesktop, InTerminal, InShalom, or nobody
 	Archived bool     `json:"archived,omitempty"` // put away here; the menu keeps it apart
 	Done     bool     `json:"done,omitempty"`     // the user is done with it for now; nothing happened in it since
 	Worktree bool     `json:"worktree,omitempty"` // it works in a git worktree, which may go when it is archived
@@ -196,7 +197,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Worktree: s.Worktree, Context: s.Context, Model: s.Model})
 				}
 			} else {
 				v.Error = err.Error()

@@ -303,6 +303,11 @@ export interface SessionCard {
     "waiting"?: string;
 
     /**
+     * as in SessionView
+     */
+    "owner"?: string;
+
+    /**
      * RFC 3339
      */
     "started"?: string;
@@ -368,6 +373,11 @@ export interface SessionView {
      * session.CanHandOver or HandedOver
      */
     "handover"?: string;
+
+    /**
+     * who has it, on the owner's computer: session.InDesktop, InTerminal, InShalom, or nobody
+     */
+    "owner"?: string;
 
     /**
      * put away here; the menu keeps it apart

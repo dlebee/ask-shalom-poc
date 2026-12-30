@@ -1,3 +1,4 @@
+import { OwnerMark, ownerWords } from './Owner'
 import { Ask, askLine } from '../ask'
 import type { ComponentChildren } from 'preact'
 import { lazy, Suspense } from 'preact/compat'
@@ -256,9 +257,9 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
           <div key={key} class="rail-group" role="group" aria-label={`${a.name}, ${g.name}`}>
             {g.sessions.length === 0 && <Peek {...at} id={key} label={a.name} current={same(selected, place(a))} onClick={() => onSelect(place(a))} icon={<Avatar of={a} />}>{panel}</Peek>}
             {g.sessions.map((s) => (
-              <Peek key={s.name} {...at} id={`${key}/${s.name}`} label={`${s.name}, ${stateLabel[stateOf(a, s)] ?? s.state}`} current={family(a, s).some((x) => same(selected, inAgent(a, x)))}
+              <Peek key={s.name} {...at} id={`${key}/${s.name}`} label={[s.name, stateLabel[stateOf(a, s)] ?? s.state, ownerWords(s.owner).toLowerCase()].filter(Boolean).join(', ')} current={family(a, s).some((x) => same(selected, inAgent(a, x)))}
                 onClick={() => onSelect(inAgent(a, s))} onMenu={(e) => { setPeek(''); onMenu(e, inAgent(a, s), s) }}
-                icon={<span class={`rail-session${s.state === 'asleep' ? ' asleep' : ''}`} style={{ background: agentColor(a) }}>{letters(s.name)}<span class={`dot dot-${stateOf(a, s)}`} /></span>}>{panel}</Peek>
+                icon={<span class={`rail-session${s.state === 'asleep' ? ' asleep' : ''}`} style={{ background: agentColor(a) }}>{letters(s.name)}<OwnerMark of={s.owner} size={10} /><span class={`dot dot-${stateOf(a, s)}`} /></span>}>{panel}</Peek>
             ))}
           </div>
         )
@@ -283,7 +284,7 @@ function SessionRow({ agent: a, s, selected, onSelect, onMenu, setDone, shows }:
     <div key={x.name} class="session-line">
     <button class={`session-btn${needsYou(x) ? ' needs' : x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} onContextMenu={(e) => onMenu(e, at(x), x)} title={[x.title || x.name, x.waiting].filter(Boolean).join('\n')}>
       <span class={`dot dot-${shownState(x)}`} title={stateLabel[shownState(x)] ?? x.state} /><span class="session-name">{x.name}</span>
-      <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span>
+      <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span><OwnerMark of={x.owner} />
     </button>
     <DoneButton p={at(x)} s={x} setDone={setDone} />
     </div>
@@ -593,7 +594,7 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
       <div class="agent-head">
         <div class="middle-head">
           {!onClose && <button class="back-btn" title={`All of ${pane.agent}'s sessions`} aria-label={`All of ${pane.agent}'s sessions`} onClick={onAgent}>←</button>}
-          <h1 title="Straight to this session, without Shalom"><Avatar of={agentOf(pane)} small /> {pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} <SpeakerButton {...readSession(pane)} /></h1>
+          <h1 title="Straight to this session, without Shalom"><Avatar of={agentOf(pane)} small /> {pane.agent} · {workspace && <><span class="in-folder">{workspace}</span> · </>}{pane.session} {talk?.state && <StateText state={talk.state} />} {own && it && (it.owner ? <OwnerMark of={it.owner} words /> : <span class="owner chip" title="Write to it here, or open it in Claude">Not open anywhere</span>)} <SpeakerButton {...readSession(pane)} /></h1>
         </div>
         <div class="head-tools">
         {!own && talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} />}

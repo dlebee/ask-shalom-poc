@@ -71,6 +71,19 @@ func (c *claude) handover(r row) string {
 	return ""
 }
 
+// owner is who has a session now. Ask Shalom does too while it works on one that is closed in Claude.
+func (c *claude) owner(r row) string {
+	switch {
+	case c.taken(r.id) && hostID.MatchString(r.host), r.ours:
+		return session.InShalom
+	case r.State == session.Asleep:
+		return ""
+	case hostID.MatchString(r.host):
+		return session.InDesktop
+	}
+	return session.InTerminal
+}
+
 // TakeOver implements target.Handover. It is there once the user has said yes in Claude, which is opened for that.
 func (c *client) TakeOver(ctx context.Context, name string) error {
 	r, err := c.c.find(ctx, name)

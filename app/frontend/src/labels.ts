@@ -2,7 +2,7 @@
 // label has only the name, then a shorter one, and then none until the mouse is on its robot.
 import type { Box, Spot } from './space'
 
-export type Label = Spot & { name: string; text: string; fork: boolean; more: boolean; first: number } // the highest first
+export type Label = Spot & { name: string; text: string; fork: boolean; more: boolean; sign: boolean; first: number } // the highest first
 export type Placed = { x: number; y: number; w: number; z: number; how: 'all' | 'name' | 'none'; size: number }
 
 let pen: CanvasRenderingContext2D | null = null
@@ -31,7 +31,7 @@ export function layLabels(all: Label[], wide: number, high: number): Map<string,
   for (const l of order) {
     // The text is smaller where the robot's place is.
     const size = l.first === 4 ? 1 : Math.max(0.7, Math.min(1, l.room / 125))
-    const name = (width(l.name, true) + 20) * size, all = Math.max(name, (width(l.text, false) + 20) * size), room = Math.max(48, Math.min(260, l.room))
+    const name = (width(l.name, true) + (l.sign ? 37 : 20)) * size, all = Math.max(name, (width(l.text, false) + 20) * size), room = Math.max(48, Math.min(260, l.room))
     const extra = l.more ? 27 * size : 0
     const tries: [Placed['how'], number][] = [['name', Math.min(name, room)], ['name', Math.min(name, room, 84 * size)], ['name', 56 * size]]
     if (l.text) tries.unshift(['all', Math.min(all, room)])
