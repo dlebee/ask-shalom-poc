@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/target"
 	"github.com/dlebee/ask-shalom-poc/target/local/claude"
+	"github.com/dlebee/ask-shalom-poc/target/local/codex"
 	"github.com/dlebee/ask-shalom-poc/target/local/here"
 )
 
@@ -34,12 +36,15 @@ type Program interface {
 	WritePicture(name string, data []byte) (string, error)
 }
 
-// programs are the ones there can be. Agent is what its agent is called; empty: as the computer.
+// programs are the ones there can be. Agent is what its agent is called; empty: as the computer. Missing says why it can't be
+// added on this computer, if so; it may be left out.
 var programs = []struct {
 	kind, agent string
 	open        func() Program
+	missing     func() error
 }{
 	{kind: "claude", open: func() Program { return claude.New() }},
+	{kind: codex.Kind, agent: "chatgpt", open: func() Program { return codex.New() }, missing: codex.Missing},
 }
 
 // Ref is this computer, as settings keep it. Its Context has the kinds of the programs to show, with commas between; empty is
@@ -52,6 +57,38 @@ func Shown(ref target.Ref) []string {
 		return []string{"claude"}
 	}
 	return strings.Split(ref.Context, ",")
+}
+
+// Missing says why the programs of that kind can't be added on this computer, if so.
+func Missing(kind string) error {
+	for _, p := range programs {
+		if p.kind == kind && p.missing != nil {
+			return p.missing()
+		}
+	}
+	return nil
+}
+
+// With is ref with the programs of that kind shown too, or not.
+func With(ref target.Ref, kind string, shown bool) (target.Ref, error) {
+	var kinds []string
+	known := false
+	for _, p := range programs { // in this order, however they were added
+		has := slices.Contains(Shown(ref), p.kind)
+		if p.kind == kind {
+			known, has = true, shown
+		}
+		if has {
+			kinds = append(kinds, p.kind)
+		}
+	}
+	if !known || len(kinds) == 0 {
+		return ref, errors.New("there is no program " + kind + " to show or hide here")
+	}
+	if ref.Context = strings.Join(kinds, ","); ref.Context == "claude" {
+		ref.Context = ""
+	}
+	return ref, nil
 }
 
 type agent struct {
