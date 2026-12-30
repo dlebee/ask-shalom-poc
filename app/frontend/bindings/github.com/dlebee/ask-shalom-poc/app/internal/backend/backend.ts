@@ -116,6 +116,13 @@ export function ConfigFiles(): $CancellablePromise<$models.ConfigFile[] | null> 
     return $Call.ByID(2811579221);
 }
 
+/**
+ * ConfigsAt reads the config at a path the user typed, or those in it when it is a folder.
+ */
+export function ConfigsAt(path: string): $CancellablePromise<$models.ConfigFile[] | null> {
+    return $Call.ByID(2117110678, path);
+}
+
 export function Conversation(p: $models.PaneRef): $CancellablePromise<$models.Conversation> {
     return $Call.ByID(906356851, p);
 }

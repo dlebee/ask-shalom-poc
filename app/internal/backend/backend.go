@@ -319,6 +319,9 @@ func (b *Backend) PickConfigFile() (ConfigFile, error) {
 	return b.w.Discover.Read(path)
 }
 
+// ConfigsAt reads the config at a path the user typed, or those in it when it is a folder.
+func (b *Backend) ConfigsAt(path string) ([]ConfigFile, error) { return b.w.Discover.At(path) }
+
 func (b *Backend) AddTarget(file ConfigFile, context string) (Settings, error) {
 	name := context
 	return b.st.update(func(s *Settings) {

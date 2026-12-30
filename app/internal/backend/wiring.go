@@ -2,9 +2,12 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -67,6 +70,7 @@ type ConfigFile struct {
 type Discoverer interface {
 	Known() []ConfigFile                  // the usual files on this machine
 	Read(path string) (ConfigFile, error) // a file the user picked
+	At(path string) ([]ConfigFile, error) // what a path the user typed has: a file, or a folder with some
 }
 
 type ProgramChoice struct {
@@ -170,6 +174,78 @@ func (FileDiscoverer) Read(path string) (ConfigFile, error) {
 		return ConfigFile{}, fmt.Errorf("%s: neither a kvo config nor a kubeconfig (no contexts)", path)
 	}
 	return f, nil
+}
+
+const (
+	mostConfig  = 1 << 20 // bytes; what is larger is something else
+	mostEntries = 500     // looked at in a folder
+)
+
+// At takes a path as one types it in a shell: with ~ or $HOME, in quotes. In a folder it looks for configs, and in the
+// folders right in it: the keys and certificates next to them aren't read.
+func (d FileDiscoverer) At(path string) ([]ConfigFile, error) {
+	path = strings.Trim(strings.TrimSpace(path), `"'`)
+	if path == "" {
+		return nil, errors.New("type a path first")
+	}
+	at := os.ExpandEnv(path)
+	if home, err := os.UserHomeDir(); err == nil {
+		if at == "~" {
+			at = home
+		} else if at = target.Path(at); !filepath.IsAbs(at) {
+			at = filepath.Join(home, at)
+		}
+	}
+	at = filepath.Clean(at)
+	info, err := os.Stat(at)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("there is nothing at %s", tildePath(at))
+	} else if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		f, err := d.Read(at)
+		if err != nil {
+			return nil, err
+		}
+		return []ConfigFile{f}, nil
+	}
+	var out []ConfigFile
+	seen := 0
+	err = filepath.WalkDir(at, func(p string, e fs.DirEntry, err error) error {
+		if p == at {
+			return err
+		}
+		if seen++; seen > mostEntries {
+			return fs.SkipAll
+		}
+		if err != nil { // a folder in it that can't be read
+			return nil
+		}
+		if e.IsDir() {
+			if filepath.Dir(p) != at || strings.HasPrefix(e.Name(), ".") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if x := strings.ToLower(filepath.Ext(p)); !slices.Contains([]string{"", ".yaml", ".yml", ".conf", ".config", ".kubeconfig"}, x) {
+			return nil
+		}
+		if i, err := os.Stat(p); err != nil || !i.Mode().IsRegular() || i.Size() > mostConfig {
+			return nil
+		}
+		if f, err := d.Read(p); err == nil && len(f.Contexts) > 0 {
+			out = append(out, f)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no kvo config or kubeconfig in %s", tildePath(at))
+	}
+	return out, nil
 }
 
 func tildePath(p string) string {

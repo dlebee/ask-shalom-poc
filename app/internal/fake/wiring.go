@@ -83,6 +83,17 @@ var files = []backend.ConfigFile{
 
 func (discover) Known() []backend.ConfigFile { return files }
 
+func (d discover) At(path string) ([]backend.ConfigFile, error) {
+	if path == "~/.kevaso/clusters" {
+		return []backend.ConfigFile{{Path: path + "/home", Platform: "kevaso", Contexts: []string{"home"}}, {Path: path + "/work", Platform: "kevaso", Contexts: []string{"work"}}}, nil
+	}
+	f, err := d.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	return []backend.ConfigFile{f}, nil
+}
+
 func (discover) Read(path string) (backend.ConfigFile, error) {
 	for _, f := range files {
 		if f.Path == path {

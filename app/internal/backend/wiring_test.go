@@ -22,3 +22,44 @@ func TestReadConfigFiles(t *testing.T) {
 		t.Fatalf("kube: %+v %v", f, err)
 	}
 }
+
+func TestConfigsAt(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	put := func(p, text string) {
+		p = filepath.Join(home, p)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kvo := func(name string) string { return "contexts:\n  " + name + ": {server: https://x:6443}\n" }
+	put("clusters/one", kvo("one")) // a file without an ending
+	put("clusters/two/kvo.yaml", kvo("two"))
+	put("clusters/two/key.pem", kvo("key"))
+	put("clusters/two/notes.yaml", "hello: there\n")
+	put("clusters/two/deep/er/kvo.yaml", kvo("deep")) // too deep, from either
+	put("clusters/.hidden/kvo.yaml", kvo("hidden"))
+	put("empty/readme.md", "x")
+	for path, want := range map[string]string{
+		"~/clusters/one": "~/clusters/one", " \"$HOME/clusters/one\" ": "~/clusters/one", "clusters/one": "~/clusters/one", home + "/clusters/one": "~/clusters/one",
+		"~/clusters/two": "~/clusters/two/kvo.yaml", "~/clusters/two/": "~/clusters/two/kvo.yaml", "~/clusters": "~/clusters/one ~/clusters/two/kvo.yaml",
+	} {
+		fs, err := FileDiscoverer{}.At(path)
+		got := ""
+		for i, f := range fs {
+			if i > 0 {
+				got += " "
+			}
+			got += f.Path
+		}
+		if err != nil || got != want {
+			t.Errorf("%q: %q %v, want %q", path, got, err, want)
+		}
+	}
+	for _, path := range []string{"", "~/nothing", "~/empty", "~/clusters/two/notes.yaml"} {
+		if fs, err := (FileDiscoverer{}).At(path); err == nil {
+			t.Errorf("%q: %+v", path, fs)
+		}
+	}
+}

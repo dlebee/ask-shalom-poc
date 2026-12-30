@@ -172,12 +172,21 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
     setInstalling('')
     load()
   }
+  // What you ask for comes first.
+  const show = (l: ConfigFile[]) => setFiles((fs) => [...l, ...fs.filter((x) => !l.some((y) => y.path === x.path))])
+  const [path, setPath] = useState('')
+  const [badFile, setBadFile] = useState('')
   const pick = async () => {
-    setError('')
+    setBadFile('')
     try {
       const f = await Backend.PickConfigFile()
-      if (f?.path) setFiles((fs) => [...fs.filter((x) => x.path !== f.path), f])
-    } catch (e) { setError(errText(e)) }
+      if (f?.path) show([f])
+    } catch (e) { setBadFile(errText(e)) }
+  }
+  const read = async (e: Event) => {
+    e.preventDefault()
+    setBadFile('')
+    try { show((await Backend.ConfigsAt(path)) ?? []); setPath('') } catch (err) { setBadFile(errText(err)) }
   }
 
   return (
@@ -260,8 +269,14 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
       <section class="section">
         <div class="row-between">
           <h2>Add a cluster: pick a config file, then a context</h2>
-          <button class="btn btn-outline" onClick={pick}>Choose another file…</button>
+          <button class="btn btn-outline" onClick={pick}>Choose a file…</button>
         </div>
+        <form class="path-row" onSubmit={read}>
+          <input class="input mono" aria-label="Path of a config file, or of a folder with some" placeholder="Or type a path: ~/.kevaso/clusters/my-cluster" value={path} spellcheck={false} autocomplete="off" autocapitalize="off" onInput={(e) => setPath(e.currentTarget.value)} />
+          <button class="btn btn-primary" disabled={!path.trim()}>Read</button>
+        </form>
+        <p class="note">A file, or a folder with config files in it.</p>
+        {badFile && <p class="form-error" role="alert">{badFile}</p>}
         {error && <p class="form-error" role="alert">{error}</p>}
         <div class="cards">
           {files.map((f) => (
@@ -280,7 +295,7 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
               ))}
             </div>
           ))}
-          {files.length === 0 && <p class="note">No kvo config or kubeconfig found in the usual places. Choose a file.</p>}
+          {files.length === 0 && <p class="note">No kvo config or kubeconfig found in the usual places. Choose a file, or type its path.</p>}
         </div>
       </section>
 
