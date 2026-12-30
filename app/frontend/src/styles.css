@@ -678,3 +678,5 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .bot-name .owner svg { width: 1.1em; height: 1.1em; }
 .rail-session .owner { position: absolute; right: -4px; top: -4px; padding: 1px; border-radius: 50%; background: var(--bg); }
 .bot-label .bot-name b .owner { display: inline-flex; } /* also where the label has only the name */
+.owner.is-shalom svg > path { fill: var(--dawn); } /* the logo's own colors are too dark this small */
+.owner.is-shalom svg g { stroke: #1B2A41; stroke-width: 24; }
