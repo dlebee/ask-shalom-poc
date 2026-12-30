@@ -55,7 +55,10 @@ export function AddTarget({ targets, link, setLink, onSettings, onChange, onClos
     onSettings(await Backend.ShowProgram('grok', true))
     await onChange()
     const u = await Backend.Usage(true)
-    if (u.accounts?.some((a) => a.name === 'Grok Build' && a.signIn)) await Backend.SignInHere('Grok Build')
+    if (u.accounts?.some((a) => a.name === 'Grok Build' && a.signIn)) {
+      await Backend.SignInHere('Grok Build')
+      onClose() // its terminal is behind this
+    }
   }
   const tile = (k: Kind) => (
     <button type="button" key={k.id} class="kind" disabled={!!k.soon} onClick={() => { setError(''); setKind(k) }}>

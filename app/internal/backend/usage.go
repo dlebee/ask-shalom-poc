@@ -63,6 +63,9 @@ func (b *Backend) SignInHere(name string) error {
 	if name != usage.Grok {
 		return errors.New("there is no sign-in for " + name + " here")
 	}
+	if b.w.Mode != "real" { // made-up data doesn't sign anybody in
+		return errors.New("there is no sign-in with demo data")
+	}
 	bin := signin.GrokHere()
 	if bin == "" {
 		return errors.New("Grok Build isn't on this Mac")
