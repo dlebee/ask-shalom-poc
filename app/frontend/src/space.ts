@@ -208,6 +208,7 @@ function pack(sizes: Size[], gap: number, ratio: number): Size & { at: { x: numb
 
 // cluster puts circles close together, the first or the biggest in the middle, and says how big a circle around all is.
 function cluster(rs: number[], gap: number, ratio = 1, hub = false): { r: number; at: { x: number; z: number }[] } {
+  if (!rs.length) return { r: 0, at: [] } // no sessions yet
   const order = rs.map((_, i) => i).sort((a, b) => (hub ? Number(b === 0) - Number(a === 0) : 0) || rs[b] - rs[a] || a - b)
   const put: { x: number; z: number; r: number; i: number }[] = []
   for (const i of order) {
