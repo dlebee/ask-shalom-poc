@@ -1,5 +1,5 @@
 // What a session is doing, in a few words, from the last tool it used ("Bash: git push"). No model is asked.
-export type Kind = 'write' | 'read' | 'run' | 'test' | 'push' | 'web' | 'think' | 'wait' | 'idle' | 'asleep' | 'failed'
+export type Kind = 'write' | 'read' | 'run' | 'build' | 'test' | 'push' | 'web' | 'think' | 'wait' | 'idle' | 'asleep' | 'failed'
 export type Doing = { kind: Kind; text: string }
 
 const base = (path: string) => path.split(/[\\/]/).pop()?.trim() ?? ''
@@ -10,8 +10,8 @@ const commands: [RegExp, Kind, string][] = [
   [/\bgh (pr|release)\b|\bgit tag\b/, 'push', 'Working on GitHub'],
   [/\bgit commit\b/, 'push', 'Committing'],
   [/\b(go|cargo|npm|pnpm|yarn|bun|swift|make|dotnet)( run)? test\b|\b(pytest|vitest|jest|playwright)\b/, 'test', 'Running tests'],
-  [/\b(npm|pnpm|yarn|bun|pip3?|uv|brew|apt(-get)?) (install|add|ci)\b/, 'run', 'Installing something'],
-  [/\b(build|tsc|xcodebuild|docker build|package)\b/, 'run', 'Building'],
+  [/\b(npm|pnpm|yarn|bun|pip3?|uv|brew|apt(-get)?) (install|add|ci)\b/, 'build', 'Installing something'],
+  [/\b(build|tsc|xcodebuild|docker build|package)\b/, 'build', 'Building'],
   [/\b(kubectl|kvo|kvoadm|ssh|terraform|helm|ansible\S*)\b/, 'run', 'Working on a server'],
   [/\b(curl|wget)\b/, 'web', 'Fetching from the web'],
   [/^\s*(cd [^;&]+(;|&&)\s*)?(ls|cat|head|tail|grep|rg|find|sed -n|wc|git (log|diff|show|status))\b/, 'read', 'Looking through files'],

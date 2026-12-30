@@ -14,9 +14,10 @@ const parts: { title: string; text: string; items: Item[] }[] = [
     { id: 'idea-bulb', name: 'Light bulb', when: 'When a session finishes, which has no animation today', moves: 'It flickers, then lights up with rays. 3 seconds.', kind: 'idle', color: VIOLET, idea: 'bulb' },
   ] },
   { title: 'What a session is doing', text: 'A sign floats over the robot while it works. It follows the last tool the session used.', items: [
-    { id: 'write', name: 'Lines filling up', when: 'Writing or editing a file', moves: 'Three lines grow one after the other, then start over. 5 seconds.', kind: 'write', color: TEAL },
+    { id: 'write', name: 'Keyboard', when: 'Writing or editing a file', moves: 'A keyboard in its hands. Keys go down and light up as it types. Nothing above its head.', kind: 'write', color: TEAL },
     { id: 'read', name: 'Magnifying glass', when: 'Reading files, searching the code', moves: 'It drifts in a flat figure of eight. 4.5 seconds.', kind: 'read', color: PINK },
-    { id: 'run', name: 'Gear', when: 'Any command: building, installing, working on a server', moves: 'It turns steadily. 4 seconds a turn.', kind: 'run', color: VIOLET },
+    { id: 'run', name: 'Console', when: 'Any other command, or working on a server', moves: 'A command is typed, then its output comes line by line. 3.6 seconds.', kind: 'run', color: VIOLET },
+    { id: 'build', name: 'Hammer and nail', when: 'Building or installing', moves: 'Three blows drive a nail in, with sparks, then comes the next one. 2.7 seconds.', kind: 'build', color: PINK },
     { id: 'test', name: 'Checkboxes filling', when: 'Running tests', moves: 'Three boxes fill and get their tick, one after the other. 4 seconds. It isn’t the real test progress.', kind: 'test', color: BLUE },
     { id: 'push', name: 'Parcel taking off', when: 'Committing, pushing, working on GitHub', moves: 'A parcel rises, turns and shrinks. 2 seconds.', kind: 'push', color: TEAL },
     { id: 'web', name: 'Globe', when: 'Searching the web, reading a page, using a browser', moves: 'It turns. 8 seconds a turn.', kind: 'web', color: PINK },
@@ -122,7 +123,7 @@ const flat = (key: string, name: string, color: string, bots: Bot[]): Area => ({
 
 function stage() {
   const host = $('#stage'), names = $('#names'), ring = $('#ring')
-  const says: Record<string, string> = { a: 'Writing', b: 'Running tests', c: 'Needs you', d: 'Pushing', e: 'Waits for “Running tests”', f: 'Asleep', g: 'Searching the web', h: 'Fork, reading', i: 'Failed', j: 'Thinking' }
+  const says: Record<string, string> = { a: 'Writing', b: 'Running tests', c: 'Needs you', d: 'Building', e: 'Waits for “Running tests”', f: 'Asleep', g: 'Running a command', h: 'Fork, reading', i: 'Failed', j: 'Thinking' }
   names.innerHTML = Object.entries(says).map(([k, t]) => `<span data-k="${k}">${t}</span>`).join('')
   let near = ''
   const s = view(host, (spots) => {
@@ -134,8 +135,8 @@ function stage() {
   })
   s.show([
     flat('web', 'storefront', TEAL, [bot('a', TEAL, 'write', { helpers: ['a1', 'a2'], forks: [bot('h', TEAL, 'read')] }), bot('b', TEAL, 'test')]),
-    flat('api', 'payments', PINK, [bot('c', PINK, 'wait'), bot('e', PINK, 'idle'), bot('d', PINK, 'push')]),
-    flat('ops', 'servers', VIOLET, [bot('g', VIOLET, 'web'), bot('i', VIOLET, 'failed'), bot('f', VIOLET, 'asleep'), bot('j', VIOLET, 'think')]),
+    flat('api', 'payments', PINK, [bot('c', PINK, 'wait'), bot('e', PINK, 'idle'), bot('d', PINK, 'build')]),
+    flat('ops', 'servers', VIOLET, [bot('g', VIOLET, 'run'), bot('i', VIOLET, 'failed'), bot('f', VIOLET, 'asleep'), bot('j', VIOLET, 'think')]),
   ], [['e', 'b']])
   const back = () => { if (!near) return; near = ''; ring.hidden = true; s.leave() }
   const go = (k: string) => { near = k; ring.hidden = true; void ring.offsetWidth; ring.hidden = false; s.lean(k) }

@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import glb from './shalom-robot.glb?url&inline'
 import type { Kind } from './doing'
-import { boxes, face } from './signs'
+import { boxes, face, hammer, keyboard, terminal } from './signs'
 
 export type Bot = { key: string; color: string; kind: Kind; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
 export type Folder = { key: string; name: string; bots: Bot[] }
@@ -36,20 +36,13 @@ const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z
 
 type Move = (t: number) => void
 
-// What floats above the desk, and how it moves. t is in seconds.
+// What floats above the robot or lies in its hands, and how it moves. t is in seconds.
 function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
   const o = new THREE.Group()
   switch (kind) {
-    case 'write': { // lines that fill up
-      const lines = [0, 1, 2].map((i) => {
-        const shape = new THREE.BoxGeometry(0.9, 0.09, 0.05)
-        shape.translate(0.45, 0, 0)
-        const l = mesh(shape, paint(i === 1 ? SKY : PAPER, 0.4), -0.45, 0.2 - i * 0.2)
-        o.add(l)
-        return l
-      })
-      return { o, move: (t) => lines.forEach((l, i) => { l.scale.x = Math.max(0.03, Math.min(1, ((t * 0.8) % 4) - i)) }) }
-    }
+    case 'write': return keyboard()
+    case 'build': return hammer()
+    case 'run': return terminal()
     case 'read': { // a magnifying glass
       const g = new THREE.Group()
       g.add(mesh(new THREE.TorusGeometry(0.22, 0.05, 12, 32), paint(SKY, 0.4)))
@@ -58,17 +51,6 @@ function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
       g.add(grip)
       o.add(g)
       return { o, move: (t) => g.position.set(Math.sin(t * 1.4) * 0.35, Math.sin(t * 2.8) * 0.1, 0) }
-    }
-    case 'run': { // a gear
-      const g = new THREE.Group()
-      g.add(mesh(new THREE.TorusGeometry(0.2, 0.08, 10, 28), paint(SKY, 0.35)))
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2, tooth = box(0.12, 0.12, 0.12, paint(SKY, 0.35), Math.cos(a) * 0.32, Math.sin(a) * 0.32)
-        tooth.rotation.z = a
-        g.add(tooth)
-      }
-      o.add(g)
-      return { o, move: (t) => { g.rotation.z = -t * 1.6 } }
     }
     case 'test': return boxes()
     case 'push': { // a parcel that takes off
@@ -127,7 +109,7 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
   const open = eyes[0].scale.y
   o.add(own)
   const above = sign(kind)
-  above.o.position.set(0, kind === 'think' ? 2.42 : 2.3, 0)
+  above.o.position.y += kind === 'write' ? 0 : kind === 'think' || kind === 'run' ? 2.42 : 2.3 // the keyboard is in its hands
   o.add(above.o)
   if (kind === 'wait') arms[1].scale.setScalar(1.45) // to be seen beside that head
   if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.12 }
