@@ -190,11 +190,18 @@ tasks:
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'
 
   codesign:adhoc:
-    summary: Ad-hoc signs the app bundle (macOS only)
+    summary: Signs the app bundle for this Mac
     internal: true
     cmds:
       - xattr -cr "{{.BIN_DIR}}/{{.APP_NAME}}.app"
-      - codesign --force --deep --sign - "{{.BIN_DIR}}/{{.APP_NAME}}.app"
+      # With the developer's own certificate each build is the same app to macOS, which then keeps what the user allowed, like
+      # the microphone. Signed ad hoc, each build is a new one.
+      - |
+        app="{{.BIN_DIR}}/{{.APP_NAME}}.app"
+        id="$(security find-identity -v -p codesigning | awk '/"Apple Development/{print $2; exit}')"
+        if [ -z "$id" ] || ! codesign --force --deep --timestamp=none --sign "$id" "$app"; then
+          codesign --force --deep --sign - "$app"
+        fi
       - codesign --verify --deep --strict "{{.BIN_DIR}}/{{.APP_NAME}}.app"
 
   codesign:skip:
