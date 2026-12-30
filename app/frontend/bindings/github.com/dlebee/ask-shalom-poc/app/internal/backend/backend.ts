@@ -357,6 +357,13 @@ export function SendDirect(p: $models.PaneRef, text: string): $CancellablePromis
 }
 
 /**
+ * SendLater has a session of this computer read it once it is done with what it is doing.
+ */
+export function SendLater(p: $models.PaneRef, text: string): $CancellablePromise<void> {
+    return $Call.ByID(2868929164, p, text);
+}
+
+/**
  * SendToAgent sends to the session of an agent that fits (pick), else its newest, else a new one, and
  * says which.
  */

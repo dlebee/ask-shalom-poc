@@ -128,6 +128,12 @@ type Handover interface {
 	GiveBack(ctx context.Context, name string) error
 }
 
+// Later is a SessionClient whose sessions can be given a message for when they are done with what they are doing. Send
+// is for right away: a session at work gets it at its next step.
+type Later interface {
+	SendLater(ctx context.Context, name, text string) error
+}
+
 // Folders is a SessionClient whose sessions work in folders of this computer. Folder is a session's.
 type Folders interface {
 	Folder(ctx context.Context, name string) (string, error)

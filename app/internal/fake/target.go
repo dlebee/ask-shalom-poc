@@ -599,6 +599,11 @@ func (s *sessions) Send(_ context.Context, name, text string) error {
 	return nil
 }
 
+// SendLater implements target.Later.
+func (s *sessions) SendLater(ctx context.Context, name, text string) error {
+	return s.Send(ctx, name, text)
+}
+
 func (s *sessions) Output(_ context.Context, name string, lines int) (session.Output, error) {
 	s.w.mu.Lock()
 	defer s.w.mu.Unlock()

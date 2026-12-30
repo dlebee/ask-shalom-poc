@@ -32,8 +32,8 @@ export function useConversation(p: PaneRef, every = 1000): Conversation | null {
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-export function SessionChat({ pane, own, talk, agent, sent, onSeen, onAnswer }: {
-  pane: PaneRef; own: boolean; talk: Conversation | null; agent: string; sent: string[]
+export function SessionChat({ pane, own, talk, agent, sent, late, onSeen, onAnswer }: {
+  pane: PaneRef; own: boolean; talk: Conversation | null; agent: string; sent: string[]; late?: string[]
   onSeen: (update: (s: string[]) => string[]) => void; onAnswer: (approve: boolean) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -70,7 +70,7 @@ export function SessionChat({ pane, own, talk, agent, sent, onSeen, onAnswer }: 
       {talk && msgs.length === 0 && sent.length === 0 && !talk.error && talk.state !== 'needs-you' &&
         <span class="muted">Nothing said yet. Send {agent} its first message.</span>}
       {rows(pane, own, msgs, talk?.files ?? [], talk?.state !== 'running')}
-      {sent.map((t, i) => <div key={`s${i}`} class="bubble-me sending">{said(pane, t, (x) => x)}</div>)}
+      {sent.map((t, i) => <div key={`s${i}`} class="bubble-me sending">{said(pane, t, (x) => x)}{own && talk?.state === 'running' && <span class="when">{late?.includes(t) ? 'Waits until it’s done' : 'It reads this at its next step'}</span>}</div>)}
       {talk?.state === 'running' && <Working since={begun(last)} />}
       {talk?.state === 'needs-you' && !talk.ask?.startsWith('sign in:') && (
         <div class="ask-card">

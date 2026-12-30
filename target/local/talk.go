@@ -148,8 +148,25 @@ func entry(line []byte, calls map[string]call) []session.Message {
 		Message   struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
+		Attachment struct { // what the user said while it was at work
+			Type   string          `json:"type"`
+			Mode   string          `json:"commandMode"`
+			Prompt json.RawMessage `json:"prompt"`
+			Meta   bool            `json:"isMeta"`
+			Origin struct {
+				Kind string `json:"kind"`
+			} `json:"origin"`
+		} `json:"attachment"`
 	}
-	if json.Unmarshal(line, &l) != nil || l.Type != "user" && l.Type != "assistant" || l.Meta || l.Side || l.Compacted {
+	if json.Unmarshal(line, &l) != nil {
+		return nil
+	}
+	midway := false
+	if a := l.Attachment; l.Type == "attachment" && a.Type == "queued_command" && a.Mode == "prompt" && !a.Meta {
+		l.Type, l.Message.Content = "user", a.Prompt
+		midway = a.Origin.Kind != "" && a.Origin.Kind != "human" // then only what came through Ask Shalom is the user's
+	}
+	if l.Type != "user" && l.Type != "assistant" || l.Meta || l.Side || l.Compacted {
 		return nil
 	}
 	type part struct {
@@ -183,6 +200,8 @@ func entry(line []byte, calls map[string]call) []session.Message {
 				m.Text = spoken.ReplaceAllString(m.Text, "")
 				if w := passedOn.FindStringSubmatch(m.Text); w != nil {
 					m.Text = strings.TrimSpace(w[1])
+				} else if midway {
+					continue
 				}
 				m.Text = pictures.Detach(m.Text)
 			}

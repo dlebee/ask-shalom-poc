@@ -122,7 +122,8 @@ const take = async ($: $) => {
       await $.fs.remove(mine)
       // A message must never land on a question that is the user's to answer.
       if (isAsking) await $.fs.write(`${at.slice(0, -4)}.refused`, 'it is asking you something')
-      else void $.prompt.submit({ text: `From the user, through Ask Shalom: ${text}` }).catch((e: unknown) => $.ui.log(`Ask Shalom's message didn't arrive: ${String(e)}`))
+      // One for now goes into the work at its next step, any other waits until that is done.
+      else void $.prompt.submit({ text: `From the user, through Ask Shalom: ${text}`, wait: !(isBusy && name.endsWith('.now.txt')) }).catch((e: unknown) => $.ui.log(`Ask Shalom's message didn't arrive: ${String(e)}`))
     }
   } finally { isTaking = false }
 }

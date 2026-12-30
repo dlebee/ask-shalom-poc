@@ -681,3 +681,10 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .session-line:hover .more-btn, .more-btn:focus-visible { opacity: 1; }
 .session-line:hover .session-btn { padding-right: 30px; } /* the button stands beside the mark, not on it */
 .menu-owner { padding: 3px 5px 6px; }
+.later-btn { align-self: flex-end; white-space: nowrap; }
+.sending .when { display: block; margin-top: 4px; font-size: 11px; opacity: .8; }
+.compose { container-type: inline-size; }
+@container (max-width: 480px) { /* with two ways to send, the words get a line of their own */
+  .composer:has(.later-btn) { flex-wrap: wrap; justify-content: flex-end; }
+  .composer:has(.later-btn) textarea { flex: 1 0 100%; }
+}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -12,11 +13,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/pictures"
+	"github.com/dlebee/ask-shalom-poc/session"
 )
 
 // TestLinkForReal sends through the link into a Claude session of its own that stays open, and asks that session
@@ -35,7 +38,7 @@ func TestLinkForReal(t *testing.T) {
 		t.Fatal(err)
 	}
 	config, asked := desktopConfig(t, dir)
-	cmd := exec.Command(bin, "-p", "--mcp-config", config, "--strict-mcp-config", "--model", "haiku", "--plugin-dir", plugin, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	cmd := exec.Command(bin, "-p", "--mcp-config", config, "--strict-mcp-config", "--model", "haiku", "--plugin-dir", plugin, "--allowedTools", "Bash(sleep:*)", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
 	if mode := os.Getenv("LOCAL_LINK_MODE"); mode != "" {
 		cmd.Args = append(cmd.Args, "--permission-mode", mode)
 	}
@@ -50,7 +53,7 @@ func TestLinkForReal(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	stop := time.AfterFunc(55*time.Second, func() { _ = cmd.Process.Kill() })
+	stop := time.AfterFunc(110*time.Second, func() { _ = cmd.Process.Kill() })
 	defer stop.Stop()
 	type result struct {
 		Type string `json:"type"`
@@ -130,6 +133,22 @@ func TestLinkForReal(t *testing.T) {
 		if !strings.Contains(strings.ToLower(got), "yellow") {
 			t.Error("it didn't see the picture")
 		}
+	}
+	// Words for it while it works: one steers it, one waits until it is done.
+	fmt.Fprintf(in, `{"type":"user","message":{"role":"user","content":%q}}`+"\n", "Use Bash in four separate calls, one after the other and never at once: sleep 2 / sleep 2 / sleep 2 / sleep 2. Then say: finished.")
+	time.Sleep(2500 * time.Millisecond)
+	if err := errors.Join(c.SendLater(t.Context(), name, "What is 6 times 7? Only the number."), c.Send(t.Context(), name, "Stop after the call you are in, and say: steered.")); err != nil {
+		t.Fatal(err)
+	}
+	first, second := (<-results).Text, (<-results).Text
+	t.Logf("steered: %q, later: %q", first, second)
+	if !strings.Contains(strings.ToLower(first), "steered") || !strings.Contains(second, "42") {
+		t.Error("not steered, or not in order")
+	}
+	if chat, _ := c.Chat(t.Context(), name); !slices.ContainsFunc(chat.Messages, func(m session.Message) bool {
+		return m.Role == session.RoleYou && strings.HasPrefix(m.Text, "Stop after the call")
+	}) {
+		t.Errorf("not shown: %+v", chat.Messages)
 	}
 	// Claude Desktop's tools, here a stand-in for them.
 	if err := os.MkdirAll(filepath.Join(cl.desktop, "o", "u"), 0o755); err != nil {

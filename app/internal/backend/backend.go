@@ -572,14 +572,19 @@ func (b *Backend) StopShalom() {
 
 // SendDirect skips Shalom: your words go straight to one session. Not while it asks for approval: its
 // menu would take the first letter or digit as a choice.
-func (b *Backend) SendDirect(p PaneRef, text string) error {
+func (b *Backend) SendDirect(p PaneRef, text string) error { return b.sendDirect(p, text, false) }
+
+// SendLater has a session of this computer read it once it is done with what it is doing.
+func (b *Backend) SendLater(p PaneRef, text string) error { return b.sendDirect(p, text, true) }
+
+func (b *Backend) sendDirect(p PaneRef, text string, later bool) error {
 	if _, s, err := b.pick(context.Background(), p); err != nil {
 		return err
 	} else if s.State == "needs-you" {
 		return fmt.Errorf("%s is waiting for your answer first: approve it or not", p.Agent)
 	}
 	b.working(p, time.Now())
-	err := b.TypeInTerminal(p, text)
+	err := b.typeIn(p, text, later)
 	if err != nil {
 		b.mu.Lock()
 		delete(b.given, paneKey(p))
@@ -620,14 +625,20 @@ func (b *Backend) SendToAgent(p PaneRef, text string) (PaneRef, error) {
 }
 
 // TypeInTerminal types into a session as it is, for someone looking at its terminal.
-func (b *Backend) TypeInTerminal(p PaneRef, text string) error {
+func (b *Backend) TypeInTerminal(p PaneRef, text string) error { return b.typeIn(p, text, false) }
+
+func (b *Backend) typeIn(p PaneRef, text string, later bool) error {
 	sc, err := b.sessions(p)
 	if err != nil {
 		return err
 	}
 	defer sc.Close()
 	b.setFocus(p)
-	err = sc.Send(context.Background(), p.Session, text)
+	send := sc.Send
+	if l, ok := sc.(target.Later); ok && later {
+		send = l.SendLater
+	}
+	err = send(context.Background(), p.Session, text)
 	go b.refresh(context.Background())
 	if err == nil {
 		b.aloud(paneKey(p), func() string {

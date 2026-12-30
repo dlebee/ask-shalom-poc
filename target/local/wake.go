@@ -2,6 +2,7 @@ package local
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,7 @@ import (
 )
 
 // A session nobody has open is continued by Ask Shalom itself: Claude Code goes on with the same conversation
-// for one message (claude -p --resume), so Claude Desktop doesn't have to be there. One that is open somewhere
+// for one message (claude -p --resume), and those that come while it is at work, so Claude Desktop doesn't have to be there. One that is open somewhere
 // is left alone, because two of them would write to the same conversation.
 
 // turn is one message being answered that way, or the last one that was.
@@ -35,6 +36,7 @@ type turn struct {
 // run is a Claude Code that Ask Shalom started.
 type run struct {
 	pid  int
+	more func(text string, look []pictures.Picture, later bool) bool // false: it is ending, and didn't take them
 	wait func() error
 	stop func()
 }
@@ -67,26 +69,54 @@ type job struct {
 	asks                         func([]ask)
 }
 
-// content is the message as Claude Code takes it.
-func (j job) content() any {
-	if len(j.look) == 0 {
-		return j.text
+// ending is how long Claude Code may take to end once it is done.
+var ending = 5 * time.Second
+
+// message is the user's words as Claude Code takes them. It reads one that comes while it is at work at its next
+// step, or with later once it is done.
+func message(id, text string, look []pictures.Picture, later bool) map[string]any {
+	var content any = text
+	if len(look) > 0 {
+		var parts []any
+		for _, p := range look {
+			parts = append(parts, p.Block())
+		}
+		content = append(parts, map[string]any{"type": "text", "text": text})
 	}
-	var parts []any
-	for _, p := range j.look {
-		parts = append(parts, p.Block())
+	m := map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": content}}
+	if later {
+		m["priority"] = "later"
 	}
-	return append(parts, map[string]any{"type": "text", "text": j.text})
+	return m
 }
 
-func (c *claude) wake(r row, text string) error {
+func newID() string { // a UUID, version 4
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+func (c *claude) wake(r row, text string, later bool) error {
 	if st, err := os.Stat(r.cwd); err != nil || !st.IsDir() {
 		return fmt.Errorf("not sent: the folder %s works in is gone", r.Name)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.turns[r.id].atWork() {
-		return fmt.Errorf("not sent: %s is still working on your last message", r.Name)
+	for start := time.Now(); c.turns[r.id].atWork(); {
+		if more := c.turns[r.id].run.more; more != nil {
+			t, look := pictures.Attach(c.pictures(), text)
+			if more(t, look, later) {
+				c.at = time.Time{}
+				return nil
+			}
+		}
+		if time.Since(start) > ending { // it was as good as done
+			return fmt.Errorf("not sent: %s is still working on your last message", r.Name)
+		}
+		c.mu.Unlock()
+		time.Sleep(50 * time.Millisecond)
+		c.mu.Lock()
 	}
 	var rec record
 	for _, x := range c.records() {
@@ -152,7 +182,7 @@ func (c *claude) answer(r row, yes bool, words string) error {
 // "never ask" isn't taken over: that becomes auto, where Claude still looks at what it is about to do. A session
 // Claude Desktop doesn't know goes by the user's own settings.
 func (j job) args() []string {
-	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
 		"--permission-prompt-tool", "stdio"}
 	mode := j.mode
 	switch mode {
@@ -207,12 +237,13 @@ func startClaude(j job) (r run, err error) {
 		return r, err
 	}
 	h := &host{in: in, asks: j.asks}
-	if err := h.say(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": j.content()}}); err != nil {
+	if err := h.say(message(newID(), j.text, j.look, false)); err != nil {
 		h.other = err.Error()
 	}
 	gone := make(chan error, 1)
 	go func() { gone <- cmd.Wait() }()
 	r.pid, r.stop = cmd.Process.Pid, func() { _ = cmd.Process.Signal(syscall.SIGTERM) }
+	r.more = h.more
 	r.wait = func() error {
 		defer out.Close()
 		var at int64
@@ -258,6 +289,10 @@ type host struct {
 	asks func([]ask)
 	open []ask
 
+	unread map[string]bool // messages it hasn't come to yet
+	lines  int             // heard so far
+	closed bool
+
 	done  bool
 	why   string // the result, when it is an error
 	other string // the last line that wasn't an event
@@ -272,6 +307,46 @@ func (h *host) say(v any) error {
 	defer h.mu.Unlock()
 	_, err = h.in.Write(append(b, '\n'))
 	return err
+}
+
+// more gives it another message while it is at work.
+func (h *host) more(text string, look []pictures.Picture, later bool) bool {
+	id := newID()
+	b, err := json.Marshal(message(id, text, look, later))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil || h.closed {
+		return false
+	}
+	if _, err := h.in.Write(append(b, '\n')); err != nil {
+		return false
+	}
+	if h.unread == nil {
+		h.unread = map[string]bool{}
+	}
+	h.unread[id] = true
+	return true
+}
+
+// over ends it after its answer, unless a message still waits. That one it comes to by itself; if it doesn't, it isn't
+// kept waiting forever.
+func (h *host) over() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.unread) == 0 {
+		h.closed = true
+		_ = h.in.Close()
+		return
+	}
+	lines := h.lines
+	time.AfterFunc(30*time.Second, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.lines == lines && !h.closed {
+			h.closed = true
+			_ = h.in.Close()
+		}
+	})
 }
 
 // put changes what is open and says so.
@@ -291,6 +366,8 @@ func (h *host) hear(line []byte) {
 	var e struct {
 		Type    string `json:"type"`
 		ID      string `json:"request_id"`
+		UUID    string `json:"uuid"`
+		Replay  bool   `json:"isReplay"`
 		Error   bool   `json:"is_error"`
 		Result  string `json:"result"`
 		Request struct {
@@ -306,6 +383,12 @@ func (h *host) hear(line []byte) {
 		h.other = string(line)
 		return
 	}
+	h.mu.Lock()
+	h.lines++
+	if e.Type == "user" && e.Replay {
+		delete(h.unread, e.UUID)
+	}
+	h.mu.Unlock()
 	switch e.Type {
 	case "result":
 		h.done = true
@@ -315,7 +398,7 @@ func (h *host) hear(line []byte) {
 				h.why = "Claude Code stopped with an error"
 			}
 		}
-		_ = h.in.Close() // it was one message
+		h.over()
 	case "control_cancel_request":
 		h.drop(e.ID)
 	case "control_request":

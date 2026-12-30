@@ -17,7 +17,7 @@ import (
 
 // A Claude session takes words from outside through Ask Shalom Link (link.go), a Claude Code plugin loaded in
 // that session, or in one that passes texts on to the others. It keeps <session id>.json about itself in modDir while it is open, and takes the texts put
-// in <session id>.in there as *.txt, each once, in the order of their names. The answer is read from the
+// in <session id>.in there as *.txt, each once, in the order of their names; *.now.txt also while it is at work. The answer is read from the
 // session's own conversation.
 
 // What is put before the words, so the session knows they weren't typed into it: by the voice extension, and by
@@ -107,7 +107,17 @@ func about(file string) (a aboutFile, ok bool) {
 
 func alive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
 
+// Send gives a session the user's words, at its next step when it is at work.
 func (c *client) Send(ctx context.Context, name, text string) error {
+	return c.send(ctx, name, text, false)
+}
+
+// SendLater implements target.Later: they wait until it is done with what it is doing.
+func (c *client) SendLater(ctx context.Context, name, text string) error {
+	return c.send(ctx, name, text, true)
+}
+
+func (c *client) send(ctx context.Context, name, text string, later bool) error {
 	c.c.mu.Lock()
 	c.c.at = time.Time{} // it may have been opened just now
 	c.c.mu.Unlock()
@@ -125,7 +135,7 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 		if r.State == string(v1.SessionNeedsYou) {
 			return c.c.answer(r, false, text)
 		}
-		return c.c.wake(r, text)
+		return c.c.wake(r, text, later)
 	}
 	box := c.c.box(r)
 	if box == "" {
@@ -138,7 +148,11 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 	if text == "" {
 		return errors.New("nothing to send")
 	}
-	file, err := put(box, c.c.now(), text)
+	kind := ".now.txt"
+	if later {
+		kind = ".txt" // all that extensions before 0.4 know
+	}
+	file, err := put(box, kind, c.c.now(), text)
 	if err != nil {
 		return fmt.Errorf("not sent to %s: %w", r.Name, err)
 	}
@@ -150,7 +164,7 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 }
 
 // put leaves text in a box in one step, so it is never read half written.
-func put(box string, at time.Time, text string) (string, error) {
+func put(box, kind string, at time.Time, text string) (string, error) {
 	if err := os.MkdirAll(box, 0o700); err != nil {
 		return "", err
 	}
@@ -162,7 +176,7 @@ func put(box string, at time.Time, text string) (string, error) {
 	if e := f.Close(); err == nil {
 		err = e
 	}
-	file := filepath.Join(box, fmt.Sprintf("%d.txt", at.UnixNano()))
+	file := filepath.Join(box, fmt.Sprintf("%d%s", at.UnixNano(), kind))
 	if err == nil {
 		err = os.Rename(f.Name(), file)
 	}

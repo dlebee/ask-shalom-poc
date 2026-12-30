@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/pictures"
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
@@ -28,9 +29,16 @@ func TestWake(t *testing.T) {
 	}
 	var jobs []job
 	ends, stopped := make(chan error), 0
+	var more []any
+	takes := true
 	c.c.start = func(j job) (run, error) {
 		jobs = append(jobs, j)
-		return run{pid: 7, wait: func() error { return <-ends }, stop: func() { stopped++; go func() { ends <- errors.New("terminated") }() }}, nil
+		return run{pid: 7, more: func(s string, _ []pictures.Picture, later bool) bool {
+			if takes {
+				more = append(more, s, later)
+			}
+			return takes
+		}, wait: func() error { return <-ends }, stop: func() { stopped++; go func() { ends <- errors.New("terminated") }() }}, nil
 	}
 	is := func(state, note string) {
 		t.Helper()
@@ -56,7 +64,12 @@ func TestWake(t *testing.T) {
 	is("running", "")
 	*list = []listed{{home, "home-4f", "abcd-1", 1, "busy", 7}} // claude lists it too, under a name of its own
 	is("running", "")
-	if err := c.Send(t.Context(), "Docs", "and more"); err == nil || !strings.Contains(err.Error(), "still working") {
+	if err := errors.Join(c.Send(t.Context(), "Docs", "and more"), c.SendLater(t.Context(), "Docs", "then this")); err != nil || fmt.Sprint(more) != "[and more false then this true]" || len(jobs) != 1 {
+		t.Fatal(err, more)
+	}
+	defer func(d time.Duration) { ending = d }(ending)
+	ending, takes = 60*time.Millisecond, false // it is ending, and then it does or doesn't
+	if err := c.Send(t.Context(), "Docs", "too late"); err == nil || !strings.Contains(err.Error(), "still working") {
 		t.Fatal(err)
 	}
 	*list = nil
@@ -196,5 +209,62 @@ func TestAsksAsMuchAsClaude(t *testing.T) {
 		if got != want || !slices.Contains(args, "--add-dir=/other") {
 			t.Errorf("%q: %q", mode, args)
 		}
+	}
+}
+
+// It goes on until it has come to every message, and takes none once it is ending.
+func TestMore(t *testing.T) {
+	var in wire
+	h := &host{in: &in, asks: func([]ask) {}}
+	if !h.more("one", nil, false) || !h.more("two", nil, true) {
+		t.Fatal("not taken")
+	}
+	var ids []string
+	for i, l := range strings.Split(strings.TrimSpace(in.String()), "\n") {
+		var m struct{ UUID, Priority string }
+		if json.Unmarshal([]byte(l), &m) != nil || len(m.UUID) != 36 || (m.Priority == "later") != (i == 1) {
+			t.Fatal(l)
+		}
+		ids = append(ids, m.UUID)
+	}
+	done := func() { h.hear([]byte(`{"type":"result","result":"ok"}`)) }
+	read := func(id string) { h.hear([]byte(`{"type":"user","isReplay":true,"uuid":"` + id + `"}`)) }
+	read(ids[0])
+	if done(); h.closed {
+		t.Fatal("ended with a message unread")
+	}
+	read(ids[1])
+	if done(); !h.closed || h.more("three", nil, false) {
+		t.Fatal("goes on")
+	}
+}
+
+// What the user says while it is at work is kept as an attachment. Not everything there is theirs.
+func TestSaidMidway(t *testing.T) {
+	line := func(rest string) []session.Message {
+		return entry([]byte(`{"type":"attachment","uuid":"a","attachment":{"type":"queued_command","commandMode":"prompt",`+rest+`}}`), map[string]call{})
+	}
+	for rest, want := range map[string]string{
+		`"prompt":"go left","origin":{"kind":"human"}`: "go left",
+		`"prompt":"go left"`:                           "go left",
+		`"prompt":[{"type":"image"},{"type":"text","text":"see"}],"origin":{"kind":"human"}`: "see",
+		`"prompt":"From the user, through Ask Shalom: go left","origin":{"kind":"plugin"}`:   "go left",
+		`"prompt":"The weather plugin says rain","origin":{"kind":"plugin"}`:                 "",
+		`"prompt":"hello","origin":{"kind":"peer"},"isMeta":true`:                            "",
+		`"prompt":"hello","origin":{"kind":"peer"}`:                                          "",
+	} {
+		got := ""
+		for _, m := range line(rest) {
+			got += m.Text
+			if m.Role != session.RoleYou {
+				t.Error(m.Role)
+			}
+		}
+		if got != want {
+			t.Errorf("%s: %q", rest, got)
+		}
+	}
+	if m := entry([]byte(`{"type":"attachment","uuid":"a","attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"done"}}`), map[string]call{}); len(m) != 0 {
+		t.Error(m)
 	}
 }

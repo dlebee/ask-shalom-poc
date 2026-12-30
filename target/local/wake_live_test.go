@@ -107,6 +107,37 @@ func TestWakeForReal(t *testing.T) {
 			t.Fail()
 		}
 	}
+	// Words for it while it works: one steers it, one waits until it is done.
+	say := func(send func() error) {
+		t.Helper()
+		if err := send(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const name = "Throwaway wake test"
+	start := time.Now()
+	say(func() error {
+		return c.Send(t.Context(), name, "With Bash, in four separate calls, one after the other and never at once: sleep 2; echo one / sleep 2; echo two / sleep 2; echo three / sleep 2; echo four. Then say: finished.")
+	})
+	time.Sleep(1500 * time.Millisecond)
+	say(func() error { return c.SendLater(t.Context(), name, "What is 6 times 7? Only the number.") })
+	say(func() error { return c.Send(t.Context(), name, "Stop after the call you are in, and say: steered.") })
+	for s := now(); s.State != "idle" && time.Since(start) < 50*time.Second; s = now() {
+		if s.State == "needs-you" {
+			say(func() error { return c.Answer(t.Context(), name, true) })
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	chat, _ := c.Chat(t.Context(), name)
+	var got []string
+	for _, m := range chat.Messages[len(chat.Messages)-min(12, len(chat.Messages)):] {
+		got = append(got, m.Role+": "+m.Text)
+	}
+	all := strings.ToLower(strings.Join(got, "\n"))
+	t.Logf("%v\n%s", time.Since(start).Round(100*time.Millisecond), all)
+	if !strings.Contains(all, "you: stop after") || strings.Contains(all, "echo four\n") && !strings.Contains(all, "steered") || !strings.HasSuffix(all, "42") || strings.Index(all, "you: what is 6") < strings.Index(all, "you: stop after") {
+		t.Error("not steered, or not in order")
+	}
 	if _, err := os.Stat(filepath.Join(dir, "made.txt")); err != nil {
 		t.Error("approved, not done:", err)
 	}

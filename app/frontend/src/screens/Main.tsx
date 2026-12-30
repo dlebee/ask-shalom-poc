@@ -563,11 +563,13 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
   const page = talk?.page
   const view = choice === 'page' && page ? 'page' : noChat ? 'term' : choice && choice !== 'page' ? choice : 'chat'
   const made = (talk?.files ?? []).filter((f) => f.listed)
-  const send = async (t: string) => {
+  const [late, setLate] = useState<string[]>([]) // of those, the ones for when it is done
+  const send = async (t: string, later = false) => {
     setError('')
     setText('')
+    setLate((l) => (later ? [...l, t] : l.filter((x) => x !== t)))
     if (!t.startsWith('/')) setSent((s) => [...s, t]) // the program's own commands aren't part of the chat
-    try { await (view === 'term' ? Backend.TypeInTerminal(pane, t) : Backend.SendDirect(pane, t)) } catch (err) {
+    try { await (view === 'term' ? Backend.TypeInTerminal(pane, t) : later ? Backend.SendLater(pane, t) : Backend.SendDirect(pane, t)) } catch (err) {
       setError(errText(err))
       setText(t)
       setSent((s) => s.filter((x) => x !== t))
@@ -622,9 +624,9 @@ function Direct({ setDone: finish, hand, info, pane, workspace, agent, onAgent, 
       </div>}
           {view === 'term' ? <DirectTerm pane={pane} />
             : view === 'files' ? <FileList files={made} />
-            : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={sent} onSeen={setSent} onAnswer={answer} />}
+            : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={sent} late={late} onSeen={setSent} onAnswer={answer} />}
           {error && <p class="form-error" role="alert">{error}</p>}
-          <Composer info={info} to={pane} placeholder={`Message ${pane.agent} · ${pane.session}`} text={text} setText={setText} onSend={send} />
+          <Composer info={info} to={pane} placeholder={`Message ${pane.agent} · ${pane.session}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />
         </div>}
         {right && wide && <Divider label="File width" of={share} step={-3} at={(x, row) => ((row.right - x) / row.width) * 100} />}
         {right && <div class="split-file" style={wide ? { flex: `0 0 ${share.size}%` } : undefined}>{right}</div>}
