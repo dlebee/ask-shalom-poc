@@ -114,6 +114,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "pane" {
 		os.Exit(door.Pane(home, os.Args[2:], os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "fork" {
+		os.Exit(door.StartFork(home, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	w := wiring()
 	var window *application.WebviewWindow
 	if w.Door = os.Getenv("ASKSHALOM_DOOR"); w.Mode == "real" {

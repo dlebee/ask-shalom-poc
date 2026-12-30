@@ -128,7 +128,7 @@ func (c *claude) waitsOn(rows []row, recs map[string]record) {
 		wrote := c.others(c.paths[up.id])
 		says := wrote.says || saysWaits(recs[up.id].Last.Detail)
 		for _, r := range rows {
-			if r.id == up.id || r.host == "" || r.State != string(v1.SessionRunning) && r.State != string(v1.SessionNeedsYou) {
+			if r.id == up.id || r.host == "" && recs[r.id].ID == "" || r.State != string(v1.SessionRunning) && r.State != string(v1.SessionNeedsYou) {
 				continue
 			}
 			notify, open := wrote.open[r.host]

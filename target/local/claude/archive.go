@@ -95,6 +95,9 @@ func (c *client) Rename(ctx context.Context, name, to string) (string, error) {
 		return "", err
 	}
 	if r.host == "" {
+		if ours, err := c.c.changeFork(r.id, func(x *record) { x.Title = to }); ours || err != nil {
+			return strings.ReplaceAll(to, "/", "-"), err
+		}
 		return "", fmt.Errorf("%s isn't one of Claude Desktop's sessions, so it can't be renamed from here", r.Name)
 	}
 	b, _ := json.Marshal(map[string]string{"session": r.host, "title": to})

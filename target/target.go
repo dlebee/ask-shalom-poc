@@ -147,6 +147,12 @@ type Paner interface {
 	SetPane(ctx context.Context, id string, news session.PaneNews) error
 }
 
+// Forker is a SessionClient whose sessions can start forks of themselves. id is what its program calls the session; it returns the
+// name of the fork.
+type Forker interface {
+	Fork(ctx context.Context, id, name, task string) (string, error)
+}
+
 // Renamer is a SessionClient whose sessions can get another name. It returns the one they are called by from then on.
 type Renamer interface {
 	Rename(ctx context.Context, name, to string) (string, error)

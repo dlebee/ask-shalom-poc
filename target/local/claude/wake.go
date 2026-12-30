@@ -66,6 +66,7 @@ type ask struct {
 
 // job is what Claude Code is started with. asks gets what is still open whenever that changes.
 type job struct {
+	fork                               string // the id of a new session that begins with this one's conversation
 	id, name, dir, model, effort, text string
 	mode                               string             // how much it asks (--permission-mode)
 	folders                            []string           // it may work in these too
@@ -133,23 +134,35 @@ func (c *claude) wake(r row, text string, later bool) error {
 		folders = append(folders, c.pictures()) // to work with the files too
 	}
 	text, look := pictures.Attach(c.pictures(), text)
+	if err := c.launch(r, job{id: r.id, name: r.Name, dir: r.cwd, model: r.model, effort: r.effort, text: text, look: look, mode: rec.Mode, folders: folders}, nil); err != nil {
+		return fmt.Errorf("not sent to %s: %w", r.Name, err)
+	}
+	return nil
+}
+
+// launch starts Claude Code for r. over, if any, is called once that has ended. c.mu is held.
+func (c *claude) launch(r row, j job, over func(error)) error {
 	t := &turn{}
-	run, err := c.start(job{id: r.id, name: r.Name, dir: r.cwd, model: r.model, effort: r.effort, text: text, look: look, mode: rec.Mode, folders: folders, asks: func(open []ask) {
+	j.asks = func(open []ask) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		t.asks, c.at = open, time.Time{}
 		if t.left {
 			t.leave()
 		}
-	}})
+	}
+	run, err := c.start(j)
 	if err != nil {
-		return fmt.Errorf("not sent to %s: %w", r.Name, err)
+		return err
 	}
 	t.run = run
 	c.turns[r.id], c.at = t, time.Time{}
 	c.working(r.id, run.pid)
 	go func() {
 		err := run.wait()
+		if over != nil {
+			defer func() { go over(err) }()
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.working(r.id, 0)
@@ -193,7 +206,13 @@ The user also sees all their sessions as robots in a 3D view, with a small card 
 
 ~/.shalom/pane 'Moving the orders' 17/540
 
-The second part is how far you are, a count or a percentage like 60; leave it out when you don't know. Under 60 characters, never a secret. When a picture says more, put one small .html file there: ~/.shalom/pane --page FILE.html. It is shown 320 by 180 pixels, always that small, so design it for that: one thing at a glance, big type, no scrolling, everything in the one file, nothing loaded from elsewhere. It follows the file. A report or anything longer is not for the pane: write it as a file and name it in your answer. If the command fails, go on without it, and don't mention the pane in your answers.`
+The second part is how far you are, a count or a percentage like 60; leave it out when you don't know. Under 60 characters, never a secret. When a picture says more, put one small .html file there: ~/.shalom/pane --page FILE.html. It is shown 320 by 180 pixels, always that small, so design it for that: one thing at a glance, big type, no scrolling, everything in the one file, nothing loaded from elsewhere. It follows the file. A report or anything longer is not for the pane: write it as a file and name it in your answer. If the command fails, go on without it, and don't mention the pane in your answers.
+
+Forked sessions and sub-agents are two different things: when the user names one, use that one. For forked sessions, which the user can follow, write to and answer beside this one, run this once for each, at the same time if there are several:
+
+~/.shalom/fork 'Short name' 'The task, with all it should and should not do'
+
+A fork knows this whole conversation, works in the same folder and goes on by itself. Its last words come to you as a message from Ask Shalom when it is done: don't wait for it or look after it meanwhile. Two that change the same files need a git worktree each. Never start claude yourself for this. For sub-agents use your own tool for them. Fork only when the user asks for it.`
 
 // paneRule lets it write there without asking: that command and nothing else. All it does is show the text in the app.
 const paneRule = "Bash(~/.shalom/pane:*)"
@@ -204,6 +223,9 @@ const paneRule = "Bash(~/.shalom/pane:*)"
 func (j job) args() []string {
 	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
 		"--permission-prompt-tool", "stdio", "--chrome"} // the user's own browser, as Claude Desktop gives it
+	if j.fork != "" {
+		args = append(args, "--fork-session", "--session-id", j.fork, "--name", j.name)
+	}
 	args = append(args, "--append-system-prompt", inApp, "--allowedTools", paneRule)
 	mode := j.mode
 	switch mode {

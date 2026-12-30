@@ -787,3 +787,6 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .found-row:hover:not(:disabled), .found-row:focus-visible { background: var(--active); }
 .found-row:disabled { cursor: default; }
 .add-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+
+.space-labels > .bot-says { position: absolute; left: 0; top: 0; z-index: 2100; visibility: hidden; pointer-events: none; width: max-content; max-width: 230px; padding: 7px 12px 8px; border-radius: 14px; background: var(--panel); color: var(--fg); font: 500 13px/1.35 var(--font-body); text-align: center; box-shadow: 0 0 0 1px var(--line), 0 5px 18px rgba(0, 0, 0, .2); }
+.bot-says::after { content: ''; position: absolute; left: var(--tip, 50%); bottom: -5px; width: 10px; height: 10px; margin-left: -5px; background: var(--panel); transform: rotate(45deg); border-radius: 2px; }

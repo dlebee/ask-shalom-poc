@@ -6,14 +6,15 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import glb from './shalom-robot.glb?url&inline'
 import type { Kind } from './doing'
+import { Stroll, type Actor, type Walker } from './stroll'
 import { boxes, face, finished, hammering, keyboard, plaque, terminal } from './signs'
 
-export type Bot = { key: string; color: string; kind: Kind; model: string; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
+export type Bot = { key: string; name: string; color: string; kind: Kind; model: string; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
 export type Folder = { key: string; name: string; bots: Bot[] }
 export type Area = { key: string; name: string; color: string; flat?: boolean; folders: Folder[] }
 // An area that is flat is one folder by itself.
 // Where a robot is in the window, in pixels: its label belongs at x, y; body is what shouldn't be covered.
-export type Spot = { key: string; x: number; y: number; far: number; room: number; body: Box }
+export type Spot = { key: string; x: number; y: number; far: number; room: number; body: Box; say?: string } // say: what it tells another robot
 export type Box = { l: number; t: number; r: number; b: number }
 
 const GOLD = 0xe0a93b, SKY = 0x5b9bd0, OLIVE = 0x7f9648, EMBER = 0xb5483a, PAPER = 0xfaf7f0, INK = 0x1b2a41
@@ -35,6 +36,7 @@ const rounded = (w: number, h: number, d: number, r: number, m: THREE.Material, 
 const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z)
 
 type Move = (t: number) => void
+type Pose = (t: number, w?: Walker) => void
 
 // What floats above the robot or lies in its hands, and how it moves. t is in seconds.
 function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
@@ -99,7 +101,7 @@ const modelled = (async () => {
 })()
 
 // A robot: how it stands and what its eyes do say its state from afar.
-function robot(kind: Kind, color: string, at: number, runs = ''): { o: THREE.Group; move: Move } {
+function robot(kind: Kind, color: string, at: number, runs = ''): { o: THREE.Group; move: Pose } {
   const o = new THREE.Group(), own = model!.clone()
   const asleep = kind === 'asleep', off = asleep || kind === 'idle'
   const shell = paint(asleep ? new THREE.Color(color).lerp(new THREE.Color(0x8a8f98), 0.65) : color)
@@ -128,8 +130,41 @@ function robot(kind: Kind, color: string, at: number, runs = ''): { o: THREE.Gro
   if (kind === 'news') { arms[1].scale.setScalar(1.9); arms[1].position.x += 0.14; arms[1].position.z += 0.12 }
   if (kind === 'wait') arms[1].scale.setScalar(1.45) // to be seen beside that head
   if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.12 }
-  return {
-    o, move: (t) => {
+  // Little feet, to walk with.
+  const boots = [-1, 1].map((s) => { const b = rounded(0.23, 0.15, 0.36, 0.06, paint(INK), s * 0.17, 0.075, 0.04); own.add(b); return b })
+  const ring = part('Ring')
+  ring.visible = false
+  const front = own.rotation.y, rests = arms.map((a) => a.rotation.clone()), signs = above.o
+  // go puts the walk, and what it does for fun, over how it stands.
+  const go = (t: number, w: Walker) => {
+    own.rotation.y = front + w.h
+    own.position.y = 0
+    body.rotation.set(0, 0, 0)
+    signs.visible = w.v < 0.25 || kind !== 'write' && !builds // nobody types while running back
+    const v = Math.min(1, w.v / 0.8), s = Math.sin(w.step * 5.2)
+    boots.forEach((b, i) => { const k = i ? s : -s; b.position.z = 0.04 + k * 0.2 * v; b.position.y = 0.075 + Math.max(0, i ? Math.cos(w.step * 5.2) : -Math.cos(w.step * 5.2)) * 0.13 * v })
+    body.rotation.z = s * 0.075 * v
+    body.rotation.x = 0.07 * v
+    body.position.y += Math.abs(Math.cos(w.step * 5.2)) * 0.07 * v
+    if (off) {
+      arms.forEach((a, i) => { a.rotation.copy(rests[i]); a.rotation.x += (i ? -s : s) * 0.8 * v })
+      if (asleep) { if (v > 0.05) for (const a of arms) a.rotation.x = -1.45 * v } // sleepwalking
+      else head.rotation.z = head.rotation.x = 0
+    }
+    if (w.act && off && !asleep) {
+      const k = (t - w.began) / (w.ends - w.began), up = Math.sin(Math.PI * Math.min(1, Math.max(0, k))) // from rest to rest
+      const both = (z: number, x = 0) => { arms[0].rotation.z = rests[0].z - z * up; arms[1].rotation.z = rests[1].z + z * up; for (const a of arms) a.rotation.x += x * up }
+      if (w.act === 'hop') { own.position.y = Math.abs(Math.sin(k * Math.PI * 3)) * 0.42; both(1.3) }
+      if (w.act === 'spin') { own.rotation.y += (k * k * (3 - 2 * k)) * Math.PI * 2; own.position.y = up * 0.15; both(1.1) }
+      if (w.act === 'dance') { const b = Math.sin((t - w.began) * 8.5); body.rotation.z = b * 0.16 * up; own.rotation.y += b * 0.35 * up; body.position.y += Math.abs(b) * 0.09 * up; both(1.4 + b * 0.5); head.rotation.z = -b * 0.14 * up }
+      if (w.act === 'stretch') { both(2.5); body.rotation.x = -0.14 * up; head.rotation.x = -0.25 * up }
+      if (w.act === 'look') head.rotation.y = Math.sin(k * Math.PI * 2) * 0.95
+      if (w.act === 'wave') { arms[1].rotation.z = rests[1].z + (1.7 + Math.sin(t * 11) * 0.35) * up; head.rotation.z = -0.1 * up }
+    }
+    if (w.say && !asleep) { head.rotation.x = Math.sin(t * 13) * 0.05; if (off) arms[1].rotation.x = -0.75 + Math.sin(t * 7) * 0.3 }
+    if (w.jolt > 0) { const j = w.jolt * w.jolt; body.rotation.x -= 0.4 * j; body.rotation.z += Math.sin(w.jolt * 28) * 0.13 * j; own.position.y += Math.sin(Math.PI * Math.min(1, (1 - w.jolt) * 3)) * 0.16 }
+  }
+  const stand: Move = (t) => {
       t += at * 1.7 // not all in step
       above.move(t)
       if (asleep) { body.position.y = -0.06 + Math.sin(t * 1.1) * 0.012; return }
@@ -157,8 +192,8 @@ function robot(kind: Kind, color: string, at: number, runs = ''): { o: THREE.Gro
       arms.forEach((a, i) => { a.rotation.x = -1.1 + Math.sin(t * 7 + i * Math.PI) * 0.25 })
       head.rotation.y = Math.sin(t * 1.3) * 0.14
       chest.scale.setScalar(0.75 + Math.abs(Math.sin(t * 2.2)) * 0.35)
-    },
   }
+  return { o, move: (t, w) => { stand(t); if (w) go(w.now, w) } }
 }
 
 // text painted on the floor, no wider than room.
@@ -275,7 +310,10 @@ export class Space {
   private readonly look: OrbitControls
   private readonly sizes: ResizeObserver
   private world = new THREE.Group()
-  private bots = new Map<string, { o: THREE.Object3D; move: Move; room: number }>()
+  private bots = new Map<string, { o: THREE.Object3D; move: Pose; room: number; over?: string; at?: THREE.Vector3 }>() // over: whom it flies over. at: its place
+  private floors: { x: number; z: number; y: number; r?: number; w?: number; d?: number }[] = []
+  private readonly crowd = new Stroll((x, z, edge) => this.floor(x, z, edge) !== null)
+  hover = '' // the robot the mouse is on stands still, to be clicked
   private had = ''
   private frame = 0
   private last = 0
@@ -318,6 +356,7 @@ export class Space {
     el.addEventListener('wheel', moves, { passive: true })
     this.sizes = new ResizeObserver(() => this.resize())
     this.sizes.observe(host)
+    this.crowd.still = !Space.strolls()
     this.resize()
     this.frame = requestAnimationFrame(this.tick)
     void document.fonts.load('600 40px Rubik').then(() => { // names are painted once
@@ -339,7 +378,7 @@ export class Space {
     const now = JSON.stringify(areas), others = JSON.stringify(waits) !== JSON.stringify(this.waits)
     this.waits = waits
     if (now === this.had) { if (others) this.arch(); return }
-    const plan = (all: Area[]) => JSON.stringify(all, (k, v) => (k === 'kind' || k === 'model' || k === 'helpers' ? undefined : v))
+    const plan = (all: Area[]) => JSON.stringify(all, function (this: object, k, v) { return k === 'kind' || k === 'model' || k === 'helpers' || k === 'name' && 'forks' in this ? undefined : v })
     const same = this.had && plan(JSON.parse(this.had) as Area[]) === plan(areas)
     this.had = now
     this.clear()
@@ -368,6 +407,7 @@ export class Space {
     }
     this.world.updateMatrixWorld(true)
     this.arch()
+    this.gather(areas)
     for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.55, 0)))
     this.bounds.setFromObject(this.world)
     if (this.back && this.bots.size) { // as you left it, once those are there that you looked at
@@ -379,6 +419,53 @@ export class Space {
     }
     if (!this.moved || !same && !this.inSight()) this.frameAll() // where you went stays
     this.draw(performance.now() / 1000)
+  }
+
+  // gather tells the crowd who is there and where it can walk.
+  private gather(areas: Area[]) {
+    const v = new THREE.Vector3(), actors: Actor[] = [], waits = new Set(this.waits.flat())
+    this.floors = []
+    this.world.traverse((o) => { const f = o.userData.floor as { r?: number; w?: number; d?: number; high: number } | undefined; if (f) { o.getWorldPosition(v); this.floors.push({ ...f, x: v.x, z: v.z, y: v.y + f.high }) } })
+    const add = (b: Bot, from: string) => {
+      const o = this.bots.get(b.key)
+      if (o) {
+        o.at = o.o.position.clone()
+        o.o.getWorldPosition(v)
+        actors.push({ key: b.key, x: v.x, z: v.z, size: o.o.scale.x, kind: b.kind, name: b.name, model: b.model, from, pinned: waits.has(b.key) }) // a dotted line starts or ends at it
+      }
+      for (const h of b.helpers) { const d = this.bots.get(h); if (d) { d.over = b.key; d.at = d.o.position.clone() } }
+      for (const f of b.forks) add(f, b.key)
+    }
+    for (const a of areas) for (const f of a.folders) for (const b of f.bots) add(b, '')
+    this.crowd.set(actors)
+  }
+
+  // floor is how high it is there, null beside everything; edge: that far from its rim.
+  private floor(x: number, z: number, edge: number): number | null {
+    let y: number | null = null
+    for (const f of this.floors) if ((f.r ? Math.hypot(x - f.x, z - f.z) <= f.r - edge : Math.abs(x - f.x) <= f.w! / 2 - edge && Math.abs(z - f.z) <= f.d! / 2 - edge) && (y === null || f.y > y)) y = f.y
+    return y
+  }
+
+  // stroll lets them walk about, or keeps them at their places.
+  static strolls() { return moving && localStorage.getItem('space.stroll') !== 'no' }
+  stroll(on: boolean) { localStorage.setItem('space.stroll', on ? 'yes' : 'no'); this.crowd.still = !on }
+
+  private walked = 0
+  private walk(t: number) {
+    const dt = this.walked ? t - this.walked : 0
+    this.walked = t
+    this.crowd.held.clear()
+    for (const k of [this.hover, this.leaned]) if (k) this.crowd.held.add(this.bots.get(k)?.over ?? k)
+    if (dt > 0) this.crowd.go(dt)
+    for (const [key, b] of this.bots) {
+      const w = this.crowd.all.get(b.over ?? key)
+      if (!w || !b.at) continue
+      const x = b.at.x + w.x - w.a.x, z = b.at.z + w.z - w.a.z
+      const here = this.floor(w.x, w.z, 0), home = this.floor(w.a.x, w.a.z, 0) ?? 0
+      const y = b.at.y + (here ?? home) - home
+      b.o.position.set(x, b.o.position.y + (y - b.o.position.y) * (dt ? Math.min(1, dt * 12) : 1), z)
+    }
   }
 
   private early: { areas: Area[]; waits: [string, string][] } | null = null
@@ -439,6 +526,7 @@ export class Space {
     on.forEach((x, i) => { x.o.position.set(c.at[i].x, high, c.at[i].z - name / 2); o.add(x.o) })
     const at = r - tall / 2 - 0.12, w = writing(text, tall, at * 2, ink)
     if (w) { bend(w, at); w.position.y = high + 0.012; o.add(w) }
+    o.userData.floor = { r, high }
     return { o, r }
   }
 
@@ -508,6 +596,7 @@ export class Space {
     const name = writing(text, tall, size.w - 0.4, ink)
     name?.position.set(0, high + 0.012, size.d / 2 - tall / 2 - 0.16)
     if (name) o.add(name)
+    o.userData.floor = { ...size, high }
     return { o, size }
   }
 
@@ -580,11 +669,14 @@ export class Space {
 
   private before: { at: THREE.Vector3; far: number; moved: boolean } | null = null // where it looked from before lean
 
+  private leaned = '' // it stands still meanwhile
+
   // lean goes up to a robot, with room around it and more below. leave goes back to where it was, unless the
   // view was moved by hand in between.
   lean(key: string) {
     const b = this.bots.get(key)
     if (!b) return
+    this.leaned = key
     this.before ??= { at: this.goal?.at.clone() ?? this.look.target.clone(), far: this.goal?.far ?? this.look.getDistance(), moved: this.moved }
     const far = Math.min(this.before.far, 14 * b.o.getWorldScale(new THREE.Vector3()).x)
     const down = new THREE.Vector3(0, 0, far * 0.1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.look.getAzimuthalAngle())
@@ -592,6 +684,7 @@ export class Space {
   }
 
   leave() {
+    this.leaned = ''
     const b = this.before
     this.before = null
     if (!b) return
@@ -715,7 +808,8 @@ export class Space {
   }
 
   private draw(t: number) {
-    for (const b of this.bots.values()) b.move(moving ? t : 1.3)
+    if (moving) this.walk(t)
+    for (const [key, b] of this.bots) b.move(moving ? t : 1.3, this.crowd.all.get(key))
     for (const f of this.flow) f(moving ? t : 0)
     this.renderer.render(this.scene, this.camera)
     const w = this.host.clientWidth, h = this.host.clientHeight, v = new THREE.Vector3()
@@ -729,7 +823,7 @@ export class Space {
       const far = v.distanceTo(this.camera.position)
       v.project(this.camera)
       const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, half = (tall / far) * 0.68 * size, mid = ((top.x + 1) / 2) * w
-      spots.push({ key, x, y, far: v.z > 1 ? Infinity : far, room: (tall / far) * b.room, body: { l: Math.min(x, mid) - half, r: Math.max(x, mid) + half, t: ((1 - top.y) / 2) * h, b: y - 3 } })
+      spots.push({ key, x, y, far: v.z > 1 ? Infinity : far, room: (tall / far) * b.room, body: { l: Math.min(x, mid) - half, r: Math.max(x, mid) + half, t: ((1 - top.y) / 2) * h, b: y - 3 }, say: this.crowd.all.get(key)?.say || undefined })
     }
     this.place(spots)
   }

@@ -191,7 +191,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 		dir := here.Project(here.Real(s.CWD), c.home)
 		dirs[dir] = ""
 		named[name]++
-		rows = append(rows, row{id: s.ID, host: recs[s.ID].ID, pid: s.PID, dir: dir, cwd: here.Real(s.CWD), model: recs[s.ID].Model, effort: recs[s.ID].Effort, Session: session.Session{Name: name, Worktree: recs[s.ID].ID != "" && here.IsWorktree(here.Real(s.CWD), c.home), State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
+		rows = append(rows, row{id: s.ID, host: recs[s.ID].desktops(), pid: s.PID, dir: dir, cwd: here.Real(s.CWD), model: recs[s.ID].Model, effort: recs[s.ID].Effort, Session: session.Session{Name: name, Worktree: recs[s.ID].ID != "" && here.IsWorktree(here.Real(s.CWD), c.home), State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
 	}
 	here.NameDirs(dirs, c.home)
 	for i := range rows {

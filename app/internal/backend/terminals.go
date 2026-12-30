@@ -71,7 +71,53 @@ func (b *Backend) paneOf(a door.Ask) error {
 	return errors.New("the app doesn't show the sessions of this Mac. The user can add it in Settings, Targets")
 }
 
+// forkOf starts a fork of a session of this computer.
+func (b *Backend) forkOf(a door.Ask) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, ref := range b.st.get().Targets {
+		if !isComputer(ref) {
+			continue
+		}
+		t, err := b.fl.get(ctx, ref)
+		if err != nil {
+			return "", err
+		}
+		agents, err := t.ListAgents(ctx, "")
+		if err != nil {
+			return "", err
+		}
+		for _, x := range agents {
+			sc, err := t.Sessions(ctx, target.AgentRef{Namespace: x.Metadata.Namespace, Name: x.Metadata.Name})
+			if err != nil {
+				continue
+			}
+			f, ok := sc.(target.Forker)
+			if !ok {
+				_ = sc.Close()
+				continue
+			}
+			defer sc.Close()
+			name, err := f.Fork(ctx, a.ID, a.Fork.Name, a.Fork.Task)
+			if err == nil {
+				b.emit(EventAgents, b.agents(ctx))
+			}
+			return name, err
+		}
+	}
+	return "", errors.New("the app doesn't show the Claude sessions of this Mac. The user can add them in Settings, Targets")
+}
+
 func (b *Backend) runFor(a door.Ask, say func(door.Said) error) {
+	if a.Fork != nil {
+		name, err := b.forkOf(a)
+		s := door.Said{Over: true, Output: []byte(name)}
+		if err != nil {
+			s.Error = err.Error()
+		}
+		_ = say(s)
+		return
+	}
 	if a.Pane != nil {
 		s := door.Said{Over: true}
 		if err := b.paneOf(a); err != nil {

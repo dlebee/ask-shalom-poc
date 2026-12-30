@@ -96,6 +96,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   const over = useRef('') // the robot the mouse is on
   const drawn = useRef('')
   const [wheel, setWheel] = useState('') // the robot whose options are open
+  const bubble = useRef<HTMLDivElement | null>(null) // what a robot says to another
   const ring = useRef<HTMLDivElement | null>(null), ringed = useRef(''), nudged = useRef('')
   ringed.current = wheel
   const inRing = all.find((x) => x.key === wheel)
@@ -104,7 +105,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   const same = (p: PaneRef) => { const q = pick.current; return !!q && q.session === p.session && q.agent === p.agent && q.namespace === p.namespace && q.target === p.target }
   const small = new Set(all.flatMap((o) => o.forks.map((f) => f.key)))
   const running = all.filter((x) => shownState(x.s) === 'running').slice(0, WATCHED)
-  const bot = (o: One, color: string): Bot => ({ key: o.key, color, kind: o.doing.kind, model: modelName(o.s.model).name, forks: o.forks.map((f) => bot(f, color)), helpers: helps.filter((h) => h.of === o).map((h) => h.key) })
+  const bot = (o: One, color: string): Bot => ({ key: o.key, name: o.s.name, color, kind: o.doing.kind, model: modelName(o.s.model).name, forks: o.forks.map((f) => bot(f, color)), helpers: helps.filter((h) => h.of === o).map((h) => h.key) })
   // By agent, each with its folders; or the folders of all agents side by side, in their agent's color.
   const scene = (): Area[] => {
     const as = areas.map((x) => { const color = agentColor(x.a); return { key: x.key, name: x.a.name, color, folders: x.folders.map((f) => ({ key: f.key, name: f.name, bots: f.ones.map((o) => bot(o, color)) })) } })
@@ -126,6 +127,17 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
             nudged.current = what
           }
         } else nudged.current = ''
+        if (space.current) space.current.hover = over.current
+        const b = bubble.current, talks = spots.find((p) => p.say && p.far !== Infinity)
+        if (b) {
+          b.style.visibility = talks ? 'visible' : 'hidden'
+          if (talks) {
+            if (b.firstChild?.textContent !== talks.say) b.firstChild!.textContent = talks.say!
+            const high = talks.body.b - talks.body.t, x = (talks.body.l + talks.body.r) / 2, w = b.offsetWidth, l = Math.max(4, Math.min(el.clientWidth - w - 4, x - w / 2))
+            b.style.transform = `translate(${l.toFixed(1)}px, ${Math.max(4, talks.body.t - high * 0.12 - b.offsetHeight - 8).toFixed(1)}px)`
+            b.style.setProperty('--tip', `${Math.max(14, Math.min(w - 14, x - l)).toFixed(1)}px`)
+          }
+        }
         const says = new Map(now.current.map((o) => [o.key, o]))
         for (const p of spots) { // the cards stand over what the robots do, and take that room from the labels
           const c = cards.current.get(p.key)
@@ -194,6 +206,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
     if (!x || !e.detail) show()
     else first.current = { key: x.key, t: setTimeout(show, 260) }
   }
+  const [strolls, setStrolls] = useState(Space.strolls)
   const [round, setRound] = useState(() => localStorage.getItem('space.round') !== 'no')
   const keys: Record<string, Parameters<Space['step']>[0]> = {
     ArrowLeft: { x: -0.15 }, ArrowRight: { x: 0.15 }, ArrowUp: { z: -0.15 }, ArrowDown: { z: 0.15 }, '+': { nearer: 0.75 }, '=': { nearer: 0.75 }, '-': { nearer: 1.33 }, q: { turn: 0.26 }, e: { turn: -0.26 },
@@ -215,6 +228,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         onPointerMove={(e) => { if (e.target instanceof HTMLCanvasElement) over.current = e.buttons ? '' : space.current?.at(e.clientX, e.clientY) ?? '' }}
         onContextMenu={(e) => { if (!(e.target instanceof HTMLCanvasElement)) return; e.preventDefault(); const s = under(e); if (s) onMenu(e, s.pane, s.s) }}>
         <div class="space-labels">
+          <div class="bot-says" ref={bubble} aria-hidden="true"><span>{''}</span></div>
           {all.map((x) => { const bar = barOf(x.s), page = x.s.page; return (bar || page) && (
             <div key={`card ${x.key}`} class="bot-card" data-page={page ? 'yes' : undefined} data-bar={bar ? 'yes' : undefined} ref={(el) => { if (el) cards.current.set(x.key, el); else cards.current.delete(x.key) }}>
               {page && <MiniPage pane={x.pane} page={page} scale={PAGE} />}
@@ -244,6 +258,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
       <div class="space-foot">{byFolder && areas.length > 0 && <span class="space-who">{areas.map((x) => <span key={x.key}><Avatar of={x.a} small /> {x.a.name}</span>)}</span>}{owners.length > 0 && <span class="space-who">{owners.map((o) => <OwnerMark key={o} of={o} words />)}</span>}<span class="muted small">Drag to move, scroll to zoom, right-drag to turn, click a robot for what you can do, double-click to open it</span><div class="space-tools" role="group" aria-label="Move the view">
         {([['Closer', '+', { nearer: 0.7 }], ['Further away', '−', { nearer: 1.43 }], ['Turn left', '↺', { turn: 0.4 }], ['Turn right', '↻', { turn: -0.4 }]] as const).map(([what, sign, by]) => <button key={what} class="icon-btn" aria-label={what} title={what} onClick={() => space.current?.step(by)}>{sign}</button>)}
         <button class="icon-btn" aria-label={round ? 'Square sections' : 'Round sections'} title={round ? 'Square sections' : 'Round sections'} onClick={() => { space.current?.shapes(!round); setRound(!round) }}>{round ? '▢' : '◯'}</button>
+        <button class="btn btn-outline btn-sm" aria-pressed={strolls} title={strolls ? 'Everybody back to their place' : 'Let them walk about'} onClick={() => { space.current?.stroll(!strolls); setStrolls(!strolls) }}>{strolls ? 'Stop walking' : 'Let them walk'}</button>
         <button class="btn btn-outline btn-sm" onClick={() => space.current?.reset()}>Show all</button>
       </div></div>
     </section>

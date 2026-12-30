@@ -103,6 +103,9 @@ func (c *claude) records() map[string]record {
 		seen[f], out[k.ID] = k, k.record
 	}
 	c.read = seen
+	for _, r := range c.forks() {
+		out[r.ID] = r
+	}
 	return out
 }
 
