@@ -811,9 +811,7 @@ func (b *Backend) watch(ctx context.Context) {
 // working notes when a session was given something to do.
 func (b *Backend) working(p PaneRef, at time.Time) {
 	key := paneKey(p)
-	if b.snoozes(p) { // it is taken up again
-		_, _ = b.st.update(func(s *Settings) { s.Snoozed = snoozed(s.Snoozed, p.key(), 0) })
-	}
+	b.takenUp(p)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if done := b.quiet[key]; done.After(at) { // it has finished already

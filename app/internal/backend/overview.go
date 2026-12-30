@@ -198,6 +198,7 @@ func (b *Backend) handover(p PaneRef, do func(target.Handover, context.Context, 
 // AnswerSession approves or declines what a session asks, from the agent overview. An open card for
 // it in Shalom's chat is marked answered too.
 func (b *Backend) AnswerSession(p PaneRef, approve bool) error {
+	b.takenUp(p)
 	b.mu.Lock()
 	id := ""
 	for _, e := range b.chat {

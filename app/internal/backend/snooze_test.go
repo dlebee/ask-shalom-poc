@@ -80,6 +80,12 @@ func TestSnooze(t *testing.T) {
 	if told() != 1 || get(asks).Snoozed != 0 {
 		t.Fatal(v.all())
 	}
+	if err := b.Snooze(asks, soon); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.AnswerSession(asks, false); err != nil || get(asks).Snoozed != 0 {
+		t.Fatal(err, get(asks))
+	}
 	if says, err := b.Manage(docs, "snooze"); err != nil || !strings.Contains(says, "for 15 minutes") {
 		t.Fatal(says, err)
 	}

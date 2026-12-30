@@ -207,7 +207,9 @@ func (b *Backend) snoozeFor(p PaneRef, minutes string) (string, error) {
 	return b.called(p) + " is snoozed " + how + ". I'll tell you when it's back.", nil
 }
 
-// snoozes: whether it is put off now.
-func (b *Backend) snoozes(p PaneRef) bool {
-	return b.st.get().Snoozed[p.key()] > time.Now().UnixMilli()
+// takenUp ends the snooze of a session that the user says something to.
+func (b *Backend) takenUp(p PaneRef) {
+	if b.st.get().Snoozed[p.key()] > 0 {
+		_, _ = b.st.update(func(s *Settings) { s.Snoozed = snoozed(s.Snoozed, p.key(), 0) })
+	}
 }
