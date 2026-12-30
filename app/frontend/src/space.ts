@@ -125,6 +125,7 @@ function robot(kind: Kind, color: string, at: number, runs = ''): { o: THREE.Gro
   if (builds) { arms[1].add(builds.tool); own.rotation.y = builds.o.rotation.y = -0.85 } // from the side its blows are seen
   above.o.position.y += kind === 'write' || builds ? 0 : kind === 'think' || kind === 'run' ? 2.42 : 2.3 // the keyboard is in its hands
   o.add(above.o)
+  if (kind === 'news') { arms[1].scale.setScalar(1.9); arms[1].position.x += 0.14; arms[1].position.z += 0.12 }
   if (kind === 'wait') arms[1].scale.setScalar(1.45) // to be seen beside that head
   if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.12 }
   return {
@@ -138,7 +139,12 @@ function robot(kind: Kind, color: string, at: number, runs = ''): { o: THREE.Gro
       if (kind === 'idle') { head.rotation.y = Math.sin(t * 0.6) * 0.3; return }
       if (kind === 'wait') { arms[1].rotation.z = 1.35 + Math.sin(t * 6) * 0.25; return }
       if (kind === 'failed') { head.rotation.z = 0.16; return }
-      if (kind === 'news') { head.rotation.x = Math.max(0, Math.sin(t * 2.4)) * 0.12; arms.forEach((a, i) => { a.rotation.z = (i ? 1 : -1) * 0.35 }); return } // proud of it
+      if (kind === 'news') { // hello, it's done: it waves a few times, then rests with the hand up
+        const wave = Math.max(0, Math.min(1, Math.sin(t * 1.5) * 4 + 1))
+        arms[1].rotation.z = 1.62 + Math.sin(t * 9) * 0.36 * wave
+        head.rotation.z = Math.sin(t * 4.5) * 0.06 * wave
+        return
+      }
       if (builds) {
         const up = builds.swing(t)
         body.position.y = 0.06 // it stands firm, or it would miss
