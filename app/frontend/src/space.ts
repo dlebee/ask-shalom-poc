@@ -3,6 +3,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import glb from './shalom-robot.glb?url&inline'
 import type { Kind } from './doing'
 
 export type Bot = { key: string; color: string; kind: Kind; forks: Bot[] }
@@ -104,42 +106,38 @@ function sign(kind: Kind): { o: THREE.Object3D; move: Move } {
   return { o, move: () => {} }
 }
 
+// Shalom as a robot, made in Blender (app/art/shalom-robot.blend): the logo's bubble is its head, the shin its smile.
+let model: THREE.Object3D | null = null
+const modelled = (async () => {
+  const bytes = Uint8Array.from(atob(glb.slice(glb.indexOf(',') + 1)), (c) => c.charCodeAt(0))
+  model = (await new GLTFLoader().parseAsync(bytes.buffer, '')).scene
+})()
+
 // A robot: how it stands and what its eyes do say its state from afar.
 function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: Move } {
-  const o = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group()
+  const o = new THREE.Group(), own = model!.clone()
   const asleep = kind === 'asleep', off = asleep || kind === 'idle'
   const shell = paint(asleep ? new THREE.Color(color).lerp(new THREE.Color(0x8a8f98), 0.65) : color)
   shell.metalness = 0.15
   shell.roughness = 0.4
-  const dark = paint(INK), light = paint(PAPER)
   const eye = kind === 'wait' ? GOLD : kind === 'failed' ? EMBER : off ? OLIVE : SKY
-  const lit = paint(asleep ? 0x4a5563 : eye, asleep ? 0 : 1.1)
-  // It hovers on a ring.
-  const ring = mesh(new THREE.TorusGeometry(0.3, 0.05, 10, 32), lit, 0, 0.1)
-  ring.rotation.x = Math.PI / 2
-  o.add(ring)
-  body.add(rounded(0.72, 0.66, 0.5, 0.16, shell, 0, 0.62), rounded(0.4, 0.26, 0.05, 0.02, dark, 0, 0.64, 0.25), mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.12, 14), dark, 0, 1.0))
-  const chest = box(0.3, 0.05, 0.02, lit, 0, 0.64, 0.285)
-  body.add(chest)
-  head.position.y = 1.28
-  head.add(rounded(0.78, 0.5, 0.52, 0.17, shell), rounded(0.62, 0.3, 0.06, 0.03, dark, 0, 0, 0.255))
-  const eyes = [-0.14, 0.14].map((x) => mesh(new THREE.SphereGeometry(0.062, 16, 12), lit, x, 0.01, 0.285))
-  const tip = mesh(new THREE.SphereGeometry(0.055, 14, 10), lit, 0, 0.45)
-  head.add(...eyes, mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.2, 8), light, 0, 0.34), tip)
-  for (const x of [-0.41, 0.41]) head.add(rounded(0.07, 0.2, 0.2, 0.03, light, x, 0))
-  const arms = [-1, 1].map((side) => {
-    const arm = new THREE.Group()
-    arm.position.set(side * 0.44, 0.82, 0)
-    arm.add(mesh(new THREE.CapsuleGeometry(0.075, 0.26, 4, 12), shell, 0, -0.18), mesh(new THREE.SphereGeometry(0.095, 16, 12), light, 0, -0.42))
-    body.add(arm)
-    return arm
+  const paints: Record<string, THREE.Material> = {
+    Shell: shell, Dark: paint(INK), Light: paint(PAPER), Lit: paint(asleep ? 0x4a5563 : eye, asleep ? 0 : 1.1),
+    Gold: paint(asleep ? 0x8a7a55 : GOLD, asleep ? 0 : 0.45),
+  }
+  own.traverse((x) => {
+    if (!(x instanceof THREE.Mesh)) return
+    x.material = paints[(x.material as THREE.Material).name] ?? shell
+    x.castShadow = x.receiveShadow = true
   })
-  body.add(head)
-  o.add(body)
+  const part = (name: string) => own.getObjectByName(name)!
+  const body = part('Body'), head = part('Head'), chest = part('Chest'), eyes = [part('EyeL'), part('EyeR')], arms = [part('ArmL'), part('ArmR')]
+  const open = eyes[0].scale.y
+  o.add(own)
   const above = sign(kind)
-  above.o.position.set(0, 2.2, 0)
+  above.o.position.set(0, 2.45, 0)
   o.add(above.o)
-  if (asleep) { head.rotation.x = 0.45; head.position.set(0, 1.18, 0.06) }
+  if (asleep) { head.rotation.x = 0.3; head.position.y -= 0.06; for (const e of eyes) e.scale.y = open * 0.15 }
   return {
     o, move: (t) => {
       t += at * 1.7 // not all in step
@@ -147,13 +145,13 @@ function robot(kind: Kind, color: string, at: number): { o: THREE.Group; move: M
       if (asleep) { body.position.y = -0.06 + Math.sin(t * 1.1) * 0.012; return }
       body.position.y = 0.06 + Math.sin(t * 2) * 0.035
       const blink = t % 4.3 < 0.12 ? 0.1 : 1
-      for (const e of eyes) e.scale.y = blink
+      for (const e of eyes) e.scale.y = open * blink
       if (kind === 'idle') { head.rotation.y = Math.sin(t * 0.6) * 0.3; return }
-      if (kind === 'wait') { arms[1].rotation.z = 2.5 + Math.sin(t * 6) * 0.3; return }
+      if (kind === 'wait') { arms[1].rotation.z = 2.3 + Math.sin(t * 6) * 0.25; return }
       if (kind === 'failed') { head.rotation.z = 0.16; return }
       arms.forEach((a, i) => { a.rotation.x = -1.1 + Math.sin(t * 7 + i * Math.PI) * 0.25 })
       head.rotation.y = Math.sin(t * 1.3) * 0.14
-      chest.scale.x = 0.3 + ((t * 0.7) % 1) * 0.7
+      chest.scale.setScalar(0.75 + Math.abs(Math.sin(t * 2.2)) * 0.35)
     },
   }
 }
@@ -318,6 +316,12 @@ export class Space {
 
   // waits are pairs of robots: the first goes on once the second is done.
   show(areas: Area[], waits = this.waits) {
+    if (!model) { // a moment after the start
+      const first = !this.early
+      this.early = { areas, waits }
+      if (first) void modelled.then(() => { if (this.early && this.host.contains(this.renderer.domElement)) this.show(this.early.areas, this.early.waits) })
+      return
+    }
     const now = JSON.stringify(areas), others = JSON.stringify(waits) !== JSON.stringify(this.waits)
     this.waits = waits
     if (now === this.had) { if (others) this.arch(); return }
@@ -350,7 +354,7 @@ export class Space {
     }
     this.world.updateMatrixWorld(true)
     this.arch()
-    for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.5, 0)))
+    for (const b of this.bots.values()) this.edge.push(b.o.localToWorld(new THREE.Vector3(0, 2.7, 0)))
     this.bounds.setFromObject(this.world)
     if (this.back && this.bots.size) { // as you left it, once those are there that you looked at
       this.camera.position.fromArray(this.back.from)
@@ -363,6 +367,7 @@ export class Space {
     this.draw(performance.now() / 1000)
   }
 
+  private early: { areas: Area[]; waits: [string, string][] } | null = null
   private waits: [string, string][] = []
   private arcs = new THREE.Group() // apart from the world: they are not clicked, and take no room
   private flow: Move[] = []
@@ -375,7 +380,7 @@ export class Space {
       if (!from || !to) continue
       const p = from.getWorldPosition(new THREE.Vector3()), q = to.getWorldPosition(new THREE.Vector3())
       p.y += 1.5 * from.scale.y
-      q.y += 1.75 * to.scale.y
+      q.y += 2 * to.scale.y
       const flat = Math.hypot(q.x - p.x, q.z - p.z), mid = p.clone().lerp(q, 0.5)
       mid.y = Math.max(p.y, q.y) + 0.9 + flat * 0.55
       mid.x += (Math.abs(q.z - p.z) / (flat || 1)) * (1.1 + flat * 0.5) // one behind the other: around them, not over their faces
@@ -710,11 +715,11 @@ export class Space {
     for (const [key, b] of this.bots) {
       const size = b.o.scale.z
       b.o.getWorldPosition(v)
-      const top = v.clone().setY(v.y + 1.85 * size).project(this.camera)
+      const top = v.clone().setY(v.y + 1.97 * size).project(this.camera)
       v.z += size * 0.5
       const far = v.distanceTo(this.camera.position)
       v.project(this.camera)
-      const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, half = (tall / far) * 0.46 * size, mid = ((top.x + 1) / 2) * w
+      const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, half = (tall / far) * 0.58 * size, mid = ((top.x + 1) / 2) * w
       spots.push({ key, x, y, far: v.z > 1 ? Infinity : far, room: (tall / far) * b.room, body: { l: Math.min(x, mid) - half, r: Math.max(x, mid) + half, t: ((1 - top.y) / 2) * h, b: y - 3 } })
     }
     this.place(spots)
