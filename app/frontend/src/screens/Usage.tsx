@@ -11,9 +11,25 @@ const when = (ms: number) => {
 }
 const Bar = ({ of }: { of: number }) => <span class={`use-bar use-${level(of)}`}><i style={{ width: `${Math.min(100, of)}%` }} /></span>
 
+type Plan = { name: string; top: number; known: boolean }
+
+// One circle for all plans: each has an equal part of it, which fills as the plan does.
+function Ring({ all }: { all: Plan[] }) {
+  const r = 8, round = 2 * Math.PI * r, part = round / all.length, gap = all.length > 1 ? 3.5 : 0
+  const arc = (i: number, long: number) => ({ 'stroke-dasharray': `${long} ${round}`, 'stroke-dashoffset': -(i * part + gap / 2) })
+  return (
+    <svg class="use-ring" viewBox="0 0 22 22" aria-hidden="true">
+      <g transform="rotate(-90 11 11)" fill="none" stroke-width="4">
+        {all.map((x, i) => <circle key={x.name} cx="11" cy="11" r={r} class="use-rest" {...arc(i, part - gap)} />)}
+        {all.map((x, i) => x.top > 0 && <circle key={x.name} cx="11" cy="11" r={r} class={`use-${level(x.top)}`} {...arc(i, Math.max(1.2, (part - gap) * Math.min(1, x.top / 100)))} />)}
+      </g>
+    </svg>
+  )
+}
+
 export function UsageGauge() {
   const [v, setV] = useState<View | null>(null)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState('') // the name of a plan, or "all"
   const [busy, setBusy] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -26,29 +42,35 @@ export function UsageGauge() {
     if (!open) return
     setBusy(true)
     Backend.Usage(true).then(setV, () => {}).finally(() => setBusy(false))
-    const out = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    const out = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen('') }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen('') }
     addEventListener('pointerdown', out)
     addEventListener('keydown', key)
     return () => { removeEventListener('pointerdown', out); removeEventListener('keydown', key) }
   }, [open])
-  const all = (v?.accounts ?? []).map((x) => ({ ...x, limits: x.limits ?? [] })).map((a) => ({ a, top: Math.max(0, ...a.limits.map((l) => l.percent)) }))
-  const shown = all.filter((x) => x.a.limits.length)
+  const all = (v?.accounts ?? []).map((a) => { const limits = a.limits ?? []; return { ...a, limits, known: limits.length > 0, top: Math.max(0, ...limits.map((l) => l.percent)) } })
   if (!all.length) return null
+  const turn = (what: string) => setOpen(open === what ? '' : what)
+  const listed = open === 'all' ? all : all.filter((a) => a.name === open)
   return (
     <div class="current usage" ref={box}>
-      <button type="button" class="current-btn" aria-haspopup="dialog" aria-expanded={open} title="How much of your plans is used" onClick={() => setOpen(!open)}>
-        {shown.length ? shown.map((x) => <span key={x.a.name} class="use-one"><span class="muted">{x.a.name}</span><Bar of={x.top} /><b>{Math.round(x.top)}%</b></span>) : <span class="muted">Usage</span>}
-      </button>
-      {open && (
-        <div class="current-list use-list" role="dialog" aria-label="Usage of your plans">
-          {all.map(({ a }) => (
+      <div class="use-btns" role="group" aria-label="Usage of your plans">
+        {all.map((a) => (
+          <button key={a.name} type="button" class="use-one" aria-haspopup="dialog" aria-expanded={open === a.name} title={`How much of ${a.name} is used`} onClick={() => turn(a.name)}>
+            <span class="muted">{a.name}</span>{a.known ? <><Bar of={a.top} /><b>{Math.round(a.top)}%</b></> : <b>?</b>}
+          </button>
+        ))}
+        {all.length > 1 && <button type="button" class="use-one" aria-haspopup="dialog" aria-expanded={open === 'all'} aria-label="Usage of all your plans" title={`All plans: ${all.map((a) => `${a.name} ${a.known ? `${Math.round(a.top)}%` : 'not known'}`).join(', ')}`} onClick={() => turn('all')}><Ring all={all} /></button>}
+      </div>
+      {listed.length > 0 && (
+        <div class="current-list use-list" role="dialog" aria-label={open === 'all' ? 'Usage of your plans' : `Usage of ${open}`}>
+          {listed.map((a) => (
             <section key={a.name}>
               <h3>{a.name}{a.plan && <span class="muted"> {a.plan}</span>}</h3>
               {a.limits.map((l) => (
                 <div key={l.name} class="use-row"><span>{l.name}</span><b>{Math.round(l.percent)}%</b><Bar of={l.percent} />{l.resets > 0 && <span class="muted small">Resets {when(l.resets)}</span>}</div>
               ))}
-              {a.error && <p class="note">{a.limits.length ? 'An earlier reading: ' : ''}{a.error}</p>}
+              {a.error && <p class="note">{a.known ? 'An earlier reading: ' : ''}{a.error}</p>}
             </section>
           ))}
           <span class="muted small">{busy ? 'Asking…' : v && `As of ${when(v.at)}`}</span>

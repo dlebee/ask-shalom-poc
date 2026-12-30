@@ -510,12 +510,12 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .app-note { align-self: center; font-size: 11.5px; color: var(--muted); text-align: center; }
 .app-note.inline { display: inline-block; border-radius: 999px; padding: 0 8px; background: var(--active); }
 
-.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var(--side), 100% - 12px) - 12px); min-width: 0; display: flex; background: var(--bg); animation: beside .18s ease-out; }
+aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var(--side), 100% - 12px) - 12px); min-width: 0; display: flex; background: var(--bg); animation: beside .18s ease-out; }
 .beside .agent-head { flex-wrap: wrap; position: relative; padding-right: 34px; }
 .beside .head-tools { flex: 0 1 auto; justify-content: flex-start; }
 .beside .agent-head .icon-btn[aria-label^="Close"] { position: absolute; top: 0; right: 0; }
 @keyframes beside { from { transform: translateX(24px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .beside { animation: none; } }
+@media (prefers-reduced-motion: reduce) { aside.beside { animation: none; } }
 .bot-name[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--sky); color: var(--fg); }
 
 /* ---- a file to the right of the conversation, a Markdown file as a page ---- */
@@ -741,8 +741,15 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .pane-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 4px 2px 8px; }
 
 /* How much of the plans is used. */
-.usage .current-btn { gap: 12px; max-width: none; }
-.use-one { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.use-btns { display: flex; align-items: center; padding: 2px; border-radius: 999px; background: var(--chip); }
+.use-one { display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--fg); font-size: 12.5px; white-space: nowrap; }
+.use-one:hover, .use-one[aria-expanded="true"] { background: var(--panel); }
+.use-one:has(.use-ring) { padding: 0 5px; }
+.use-ring { width: 20px; height: 20px; display: block; }
+.use-ring .use-rest { stroke: var(--border); }
+.use-ring .use-ok { stroke: var(--olive); }
+.use-ring .use-high { stroke: var(--dawn); }
+.use-ring .use-full { stroke: var(--err); }
 .use-one .use-bar { width: 34px; }
 .use-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .use-bar i { display: block; height: 100%; border-radius: 3px; background: var(--olive); }
@@ -755,7 +762,7 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .use-row { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: 13px; }
 .use-row .use-bar, .use-row .small { grid-column: 1 / -1; }
 .use-list .note { margin: 0; }
-@media (max-width: 1100px) { .usage .use-one .muted, .usage .use-one .use-bar { display: none; } }
+@media (max-width: 1100px) { .usage .use-one .use-bar { display: none; } .use-one { padding: 0 7px; } }
 .wheel-card .chosen img { height: 48px; }
 .wheel-card .compose > .btn { align-self: flex-end; }
 .path-row { display: flex; gap: 8px; }

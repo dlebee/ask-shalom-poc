@@ -156,7 +156,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
         ) : (
           <>
             <ShalomChat info={info} onChanged={onChanged} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
-            <Divider label="Shalom and agent width" of={half} step={3} at={(x, row) => ((x - row.left - side.size) / (row.width - side.size)) * 100} />
+            <Divider label="Shalom and agent width" of={half} step={3} at={(x, _, from, to) => ((x - from - 24) / (to - from - 45)) * 100 /* less what is empty at their sides */} />
             <Live agents={agents} focus={focus} file={file} onFile={setFile} onOpen={setSelected} />
           </>
         )}
@@ -680,7 +680,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
           {error && <p class="form-error" role="alert">{error}</p>}
           <Composer info={info} to={pane} typing={typing} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />
         </div>}
-        {right && wide && <Divider label="File width" of={share} step={-3} at={(x, row) => ((row.right - x) / row.width) * 100} />}
+        {right && wide && <Divider label="File width" of={share} step={-3} at={(x, row) => ((row.right - x - 6.5) / row.width) * 100 /* less the gap */} />}
         {right && <div class="split-file" style={wide ? { flex: `0 0 ${share.size}%` } : undefined}>{right}</div>}
       </div>
       </Files.Provider>
