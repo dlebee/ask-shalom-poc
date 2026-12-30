@@ -2,13 +2,19 @@ import * as THREE from 'three'
 // @ts-expect-error robot and modelled are opened up by build.mjs
 import { Space, robot, modelled, type Area, type Bot, type Spot } from '../src/space'
 import type { Kind } from '../src/doing'
+import { ideas } from './ideas'
 
 const TEAL = '#2F7F73', PINK = '#B0487A', VIOLET = '#6B5AA8', BLUE = '#3E7CB1'
 const $ = <T extends HTMLElement>(q: string, of: ParentNode = document) => of.querySelector<T>(q)!
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-type Item = { id: string; name: string; when: string; moves: string; kind?: Kind; color?: string; near?: boolean; bare?: boolean; scene?: string; fixed?: boolean; none?: boolean }
+type Item = { id: string; name: string; when: string; moves: string; kind?: Kind; color?: string; near?: boolean; bare?: boolean; scene?: string; fixed?: boolean; none?: boolean; idea?: string }
 const parts: { title: string; text: string; items: Item[] }[] = [
+  { title: 'Your ideas, to try', text: 'These aren’t in the app yet. Compare them with what is there now, just below.', items: [
+    { id: 'idea-boxes', name: 'Checkboxes filling', when: 'Running tests, in place of the four lamps', moves: 'Three boxes fill and get their tick, one after the other. 4 seconds. Not the real test progress either.', kind: 'test', color: BLUE, idea: 'boxes' },
+    { id: 'idea-bulb', name: 'Light bulb', when: 'Thinking, in place of the three dots', moves: 'It flickers, then lights up with rays. 3 seconds.', kind: 'think', color: VIOLET, idea: 'bulb' },
+    { id: 'idea-face', name: 'Thinking face', when: 'Thinking, in place of the three dots', moves: 'It tilts its head, its eyes wander and a brow goes up. A hand is at its chin.', kind: 'think', color: TEAL, idea: 'face' },
+  ] },
   { title: 'What a session is doing', text: 'A sign floats over the robot while it works. It follows the last tool the session used.', items: [
     { id: 'write', name: 'Lines filling up', when: 'Writing or editing a file', moves: 'Three lines grow one after the other, then start over. 5 seconds.', kind: 'write', color: TEAL },
     { id: 'read', name: 'Magnifying glass', when: 'Reading files, searching the code', moves: 'It drifts in a flat figure of eight. 4.5 seconds.', kind: 'read', color: PINK },
@@ -52,19 +58,19 @@ type Choice = { do: string; speed: number; note: string }
 const KEY = 'ask-shalom-animations'
 let mine: Record<string, Choice> = {}
 try { mine = JSON.parse(localStorage.getItem(KEY) ?? '{}') } catch { /* then without */ }
-const plain = (x: Item) => (x.none ? 'leave' : 'keep')
+const plain = (x: Item) => (x.none ? 'leave' : x.idea ? 'open' : 'keep')
 const of = (x: Item): Choice => (mine[x.id] ??= { do: plain(x), speed: 1, note: '' })
 const touched = (x: Item) => { const c = of(x); return c.do !== plain(x) || c.speed !== 1 || !!c.note.trim() }
 const inWords = () => {
   const l = items.filter(touched).map((x) => {
     const c = of(x)
-    return `- ${x.name} (${x.when.toLowerCase()}): ${c.do === 'add' ? 'add an animation' : c.do}${c.speed !== 1 ? `, ${c.speed}x speed` : ''}${c.note.trim() ? `. ${c.note.trim()}` : ''}`
+    return `- ${x.name} (${x.when.toLowerCase()}): ${{ add: 'add an animation', use: 'use this idea', no: 'not this idea', open: 'undecided' }[c.do] ?? c.do}${c.speed !== 1 ? `, ${c.speed}x speed` : ''}${c.note.trim() ? `. ${c.note.trim()}` : ''}`
   })
   return l.length ? `My choices for the 3D animations. Keep the rest as it is.\n${l.join('\n')}` : 'Keep all 3D animations as they are.'
 }
 
 $('#parts').innerHTML = parts.map((p) => `<section><h2>${p.title}</h2><p>${p.text}</p><div class="grid">${p.items.map((x) => {
-  const c = of(x), ways = x.none ? [['leave', 'Leave'], ['add', 'Animate it']] : [['keep', 'Keep'], ['change', 'Change'], ['remove', 'Remove']]
+  const c = of(x), ways = x.idea ? [['use', 'Use it'], ['change', 'Change'], ['no', 'Not this']] : x.none ? [['leave', 'Leave'], ['add', 'Animate it']] : [['keep', 'Keep'], ['change', 'Change'], ['remove', 'Remove']]
   return `<article id="x-${x.id}" class="${x.none ? 'none' : ''}">
     ${x.none ? '' : `<div class="pic" data-scene="${x.scene ?? ''}">${x.kind ? '<canvas role="img"></canvas>' : ''}</div>`}
     <h3>${x.name}</h3><p class="when">${x.when}</p><p>${x.moves}</p>
@@ -74,7 +80,7 @@ $('#parts').innerHTML = parts.map((p) => `<section><h2>${p.title}</h2><p>${p.tex
   </article>` }).join('')}</div></section>`).join('')
 
 const count = () => { const n = items.filter(touched).length; $('#count').textContent = n ? `${n} ${n === 1 ? 'choice' : 'choices'} to tell Claude` : 'Nothing changed yet' }
-const mark = (x: Item) => { const a = $(`#x-${x.id}`), c = of(x); a.dataset.do = c.do; a.classList.toggle('says', c.do !== plain(x) && c.do !== 'remove' || !!c.note) }
+const mark = (x: Item) => { const a = $(`#x-${x.id}`), c = of(x); a.dataset.do = c.do; a.classList.toggle('says', !['remove', 'no', plain(x)].includes(c.do) || !!c.note) }
 items.forEach(mark)
 count()
 $('#parts').addEventListener('input', (e) => {
@@ -179,10 +185,12 @@ function tiles() {
     const floor = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.16, 64), new THREE.MeshStandardMaterial({ color: new THREE.Color(x.color).lerp(new THREE.Color(0xfaf7f0), 0.62), roughness: 0.65 }))
     floor.position.y = -0.08
     floor.receiveShadow = true
-    if (x.bare) b.o.children[1].visible = false
+    if (x.bare || x.idea) b.o.children[1].visible = false
+    const idea = x.idea ? ideas[x.idea]() : null
+    if (idea) { idea.o.position.y = 2.42; b.o.add(idea.o) }
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5a, 1.7), sun, floor, b.o)
     watch.observe(canvas)
-    return { x, canvas, scene, move: b.move, t: 0 }
+    return { x, canvas, scene, move: (t: number) => { b.move(t); idea?.move(t) }, t: 0 }
   })
   let was = 0
   const tick = (now: number) => {

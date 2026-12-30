@@ -34,8 +34,8 @@ button:hover{background:var(--gold);color:#1B2A41}
 article{display:flex;flex-direction:column;gap:6px}
 .pic{position:relative;height:230px;border-radius:18px;background:var(--floor);overflow:hidden;margin-bottom:6px}
 .pic canvas{width:100%;height:100%;display:block;pointer-events:none}
-article[data-do=remove] .pic{opacity:.35}
-article[data-do=change] .pic,article[data-do=add]{box-shadow:0 0 0 3px var(--gold)}
+article[data-do=remove] .pic,article[data-do=no] .pic{opacity:.35}
+article[data-do=change] .pic,article[data-do=use] .pic,article[data-do=add]{box-shadow:0 0 0 3px var(--gold)}
 article.none{padding:16px 18px;border-radius:18px;background:var(--floor)}
 .when{color:var(--sky);font-weight:600}
 article>p{font-size:15px;line-height:1.45}
