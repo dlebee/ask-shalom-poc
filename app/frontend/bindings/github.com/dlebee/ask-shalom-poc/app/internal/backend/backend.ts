@@ -444,6 +444,13 @@ export function SendToAgent(p: $models.PaneRef, text: string): $CancellablePromi
 }
 
 /**
+ * SessionStatistics are the numbers of one session of all times. Like Statistics it doesn't wait.
+ */
+export function SessionStatistics(p: $models.PaneRef): $CancellablePromise<$models.SessionStats> {
+    return $Call.ByID(1021215755, p);
+}
+
+/**
  * SetBackground picks the models for the small jobs.
  */
 export function SetBackground(m: $models.BackgroundModels): $CancellablePromise<$models.Settings> {
@@ -569,6 +576,14 @@ export function StartListening(mode: string, to: $models.PaneRef | null): $Cance
  */
 export function StartSession(p: $models.PaneRef, prompt: string, workspace: string, pick: session$0.ModelPick | null): $CancellablePromise<$models.PaneRef> {
     return $Call.ByID(2118136468, p, prompt, workspace, pick);
+}
+
+/**
+ * Statistics is what is known now, for the last days (0: all). It never waits: what is old is read anew behind it, and
+ * EventStats tells how that goes.
+ */
+export function Statistics(days: number): $CancellablePromise<$models.StatsView> {
+    return $Call.ByID(1446237239, days);
 }
 
 export function StopLearning(): $CancellablePromise<void> {

@@ -68,6 +68,11 @@ export interface AgentView {
      * Starts: sessions can be started all the same, and what they do stopped.
      */
     "starts"?: boolean;
+
+    /**
+     * Counts: there are statistics of its sessions.
+     */
+    "counts"?: boolean;
 }
 
 export interface AppInfo {
@@ -393,6 +398,28 @@ export interface SessionCard {
     "progress"?: number | null;
 }
 
+/**
+ * SessionStats is one session.
+ */
+export interface SessionStats {
+    "progress": StatsProgress;
+    "known": boolean;
+
+    /**
+     * without its sub-agents
+     */
+    "all": session$0.Used;
+
+    /**
+     * the same
+     */
+    "today": session$0.Used;
+    "helpers": session$0.Used;
+    "helperCount": number;
+    "first": number;
+    "last": number;
+}
+
 export interface SessionView {
     "context"?: session$0.Context | null;
     "model"?: string;
@@ -563,6 +590,87 @@ export interface SignInState {
      */
     "phase": string;
     "error"?: string;
+}
+
+/**
+ * StatsBar is one day, or a week in a long period.
+ */
+export interface StatsBar {
+    "day": string;
+    "days": number;
+    "used": session$0.Used;
+}
+
+/**
+ * StatsProgress is how far the reading is.
+ */
+export interface StatsProgress {
+    "reading": boolean;
+
+    /**
+     * files
+     */
+    "done": number;
+    "total": number;
+    "error"?: string;
+}
+
+/**
+ * StatsRow is one session in the period, its sub-agents' tokens included.
+ */
+export interface StatsRow {
+    "pane": PaneRef;
+
+    /**
+     * it can be opened
+     */
+    "listed": boolean;
+    "workspace": string;
+    "path": string;
+    "output": number;
+    "tokens": number;
+
+    /**
+     * tokens, of those
+     */
+    "helpers": number;
+    "messages": number;
+
+    /**
+     * ms
+     */
+    "work": number;
+    "last": number;
+}
+
+/**
+ * StatsView is what was used in a period, the user's days up to today.
+ */
+export interface StatsView {
+    "progress": StatsProgress;
+
+    /**
+     * ms; 0: nothing was read yet
+     */
+    "at": number;
+
+    /**
+     * the first day, "2026-12-01"
+     */
+    "from": string;
+    "bars": StatsBar[] | null;
+
+    /**
+     * of all times, the most used first: one keeps its color whatever the period
+     */
+    "models": string[] | null;
+
+    /**
+     * Total has all of it. Helpers is the part of sub-agents in it.
+     */
+    "total": session$0.Used;
+    "helpers": session$0.Used;
+    "sessions": StatsRow[] | null;
 }
 
 export interface TargetView {

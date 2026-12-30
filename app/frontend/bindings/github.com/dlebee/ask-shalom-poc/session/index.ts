@@ -12,6 +12,8 @@ export type {
     Page,
     Sent,
     Suggestion,
+    Tokens,
+    Used,
     Window,
     Workspace,
     WorkspaceRequest

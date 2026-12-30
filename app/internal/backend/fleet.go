@@ -80,6 +80,8 @@ type AgentView struct {
 	Computer bool `json:"computer,omitempty"`
 	// Starts: sessions can be started all the same, and what they do stopped.
 	Starts bool `json:"starts,omitempty"`
+	// Counts: there are statistics of its sessions.
+	Counts bool `json:"counts,omitempty"`
 }
 
 func isComputer(ref target.Ref) bool { return ref.Platform == local.Platform }
@@ -207,6 +209,9 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 		if sc, err := t.Sessions(ctx, target.AgentRef{Namespace: v.Namespace, Name: v.Name}); err == nil {
 			if s, ok := sc.(target.Starter); ok {
 				v.Starts = s.Starts()
+			}
+			if s, ok := sc.(target.Counter); ok {
+				v.Counts = s.Counts()
 			}
 			var both sync.WaitGroup
 			both.Go(func() { v.Workspaces = f.workspaces(ctx, v, sc) })

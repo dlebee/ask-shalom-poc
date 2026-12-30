@@ -80,6 +80,7 @@ type claude struct {
 	last    map[string]lastSaid    // by path
 	wrote   map[string]askedOthers // the same
 	done    string                 // the file of handled
+	counts  counts
 }
 
 func newClaude() *claude {
@@ -92,6 +93,7 @@ func newClaude() *claude {
 		}
 	}
 	return &claude{run: runClaude, models: cli.ClaudeModels, home: here.Real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, above: above, show: show, start: startClaude, turns: map[string]*turn{}, consoles: map[string]int{}, end: end, tty: tty, ttys: map[int]bool{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
+		counts:  counts{path: filepath.Join(filepath.Dir(modDir(home)), "statistics", "claude.json")},
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }
