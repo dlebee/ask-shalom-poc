@@ -396,6 +396,11 @@ export interface SessionCard {
 export interface SessionView {
     "context"?: session$0.Context | null;
     "model"?: string;
+
+    /**
+     * how much it asks, where that can be changed: session.AsksNever and so on
+     */
+    "asks"?: string;
     "name": string;
 
     /**

@@ -116,6 +116,11 @@ type Allower interface {
 	Allow(ctx context.Context, name, message string, alike bool) (rules []string, err error)
 }
 
+// Asker is a SessionClient whose sessions can ask more or less before they do something: session.AsksNever and so on.
+type Asker interface {
+	SetAsks(ctx context.Context, name, asks string) error
+}
+
 // Window is a SessionClient of a program with a window of its own on this computer. Open shows a session there.
 type Window interface {
 	Open(ctx context.Context, name string) error

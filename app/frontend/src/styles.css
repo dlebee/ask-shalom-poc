@@ -808,3 +808,5 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .rail-folder > span { max-width: 100%; overflow: hidden; white-space: nowrap; font: 500 10.5px/1.2 var(--font-body); color: var(--fg); text-overflow: ellipsis; }
 .peek-folder { display: flex; align-items: center; gap: 7px; padding: 3px 8px 5px; }
 .peek-folder b { font: 600 14px var(--font-display); overflow-wrap: anywhere; }
+
+.asks-pick { height: 28px; max-width: 190px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--fg); font: 500 13px var(--font-body); }

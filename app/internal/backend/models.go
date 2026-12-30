@@ -11,6 +11,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/program"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/target"
 )
 
 // ---- Shalom's own model ----
@@ -147,6 +148,22 @@ func (b *Backend) SetSessionModel(p PaneRef, pick session.ModelPick) error {
 	}
 	defer sc.Close()
 	err = sc.SetModel(context.Background(), p.Session, pick)
+	go b.refresh(context.Background())
+	return err
+}
+
+// SetSessionAsks changes how much one session asks before it does something.
+func (b *Backend) SetSessionAsks(p PaneRef, asks string) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	a, ok := sc.(target.Asker)
+	if !ok {
+		return fmt.Errorf("%s has no choice in that", p.Agent)
+	}
+	err = a.SetAsks(context.Background(), p.Session, asks)
 	go b.refresh(context.Background())
 	return err
 }

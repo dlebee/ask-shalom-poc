@@ -15,7 +15,7 @@ import { CurrentSession } from './Current'
 import { UsageGauge } from './Usage'
 import { SignInCard } from './SignIn'
 import { Avatar, ago, agentOf, ModeBadge, Clock, PaneNote, StateText, Times, errText, modelWords, refName, stateLabel } from './common'
-import { SessionModel, ShalomModel } from './Models'
+import { SessionAsks, SessionModel, ShalomModel } from './Models'
 import { CallStrip, Composer, TalkButton, Voice } from './Composer'
 import { said } from './Pictures'
 import { Divider, Tiles, useSize } from './Divider'
@@ -657,6 +657,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
         </div>
         <div class="head-tools">
         {talk && !talk.error && (!own || it) && <SessionModel pane={pane} model={talk.model} context={talk.context} s={own ? it : undefined} hand={hand} />}
+        {own && it && <SessionAsks pane={pane} s={it} />}
         {(!own || made.length > 0) && <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
           {(!own || made.length > 0) && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}

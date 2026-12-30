@@ -12,8 +12,8 @@ import (
 	"github.com/dlebee/ask-shalom-poc/target/local/here"
 )
 
-// Start begins a session of Ask Shalom's own, with a record like that of a fork (fork.go). It asks as much as the owner's settings
-// for Claude Code say.
+// Start begins a session of Ask Shalom's own, with a record like that of a fork (fork.go). It doesn't ask for each command: Claude looks at them
+// itself (asks.go), and the user can change that.
 func (c *client) Start(ctx context.Context, req session.StartRequest) (session.Session, error) {
 	none, text := session.Session{}, strings.TrimSpace(req.Prompt)
 	if text == "" {
@@ -48,11 +48,11 @@ func (c *client) Start(ctx context.Context, req session.StartRequest) (session.S
 	c.c.mu.Lock()
 	defer c.c.mu.Unlock()
 	n, had := newID(), c.c.forks()
-	if err := c.c.keepForks(append(slices.Clone(had), record{ID: forkIDs + n, Claude: n, Title: name, CWD: dir, ActiveAt: c.c.now().UnixMilli(), Model: pick.Model, Effort: pick.Effort})); err != nil {
+	if err := c.c.keepForks(append(slices.Clone(had), record{ID: forkIDs + n, Claude: n, Title: name, CWD: dir, ActiveAt: c.c.now().UnixMilli(), Model: pick.Model, Effort: pick.Effort, Mode: session.AsksNever})); err != nil {
 		return none, err
 	}
 	s := session.Session{Name: name, State: string(v1.SessionRunning), Started: c.c.now()}
-	if err := c.c.launch(row{id: n, Session: s}, job{fork: n, name: name, dir: dir, model: pick.Model, effort: pick.Effort, text: text}, nil); err != nil {
+	if err := c.c.launch(row{id: n, Session: s}, job{fork: n, name: name, dir: dir, model: pick.Model, effort: pick.Effort, text: text, mode: session.AsksNever}, nil); err != nil {
 		_ = c.c.keepForks(had)
 		return none, err
 	}

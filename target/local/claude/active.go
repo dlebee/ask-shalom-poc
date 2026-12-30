@@ -58,6 +58,9 @@ func (c *claude) active(rows []row, recs map[string]record) {
 			r.Active = said.at
 		}
 		r.over = modelName(r.model, r.effort)
+		if r.Asks = c.mode(r.id, recs[r.id].Mode); r.Asks == "" {
+			r.Asks = session.AsksAsSet
+		}
 		p, here := picks[r.id]
 		if here = here && p.Over == r.over; here {
 			r.model, r.effort = p.Model, p.Effort

@@ -462,6 +462,13 @@ export function SetOllama(addr: string): $CancellablePromise<$models.AppInfo> {
 }
 
 /**
+ * SetSessionAsks changes how much one session asks before it does something.
+ */
+export function SetSessionAsks(p: $models.PaneRef, asks: string): $CancellablePromise<void> {
+    return $Call.ByID(1687039742, p, asks);
+}
+
+/**
  * SetSessionModel goes on with one session on another model.
  */
 export function SetSessionModel(p: $models.PaneRef, pick: session$0.ModelPick): $CancellablePromise<void> {

@@ -15,10 +15,10 @@ func TestStart(t *testing.T) {
 	c, list, home := machine(t)
 	_ = os.MkdirAll(filepath.Join(home, "shop"), 0o755)
 	*list = []listed{}
-	jobs, ends := make(chan job, 9), make(chan error, 9)
+	jobs, ends, told := make(chan job, 9), make(chan error, 9), make(chan string, 1)
 	c.c.start = func(j job) (run, error) {
 		jobs <- j
-		return run{pid: 7, wait: func() error { return <-ends }, stop: func() { ends <- os.ErrClosed }}, nil
+		return run{pid: 7, wait: func() error { return <-ends }, stop: func() { ends <- os.ErrClosed }, asks: func(m string) error { told <- m; return nil }}, nil
 	}
 	if _, err := c.Start(t.Context(), session.StartRequest{Name: "x"}); err == nil {
 		t.Error("started with nothing to do")
@@ -32,12 +32,25 @@ func TestStart(t *testing.T) {
 	}
 	j := <-jobs
 	args := strings.Join(j.args(), " ")
-	if j.dir != filepath.Join(home, "shop") || j.text != "Count the pages" || strings.Contains(args, "--resume") || strings.Contains(args, "--fork-session") || strings.Contains(args, "--permission-mode") || !strings.Contains(args, "--session-id "+j.fork+" --name Count the pages") {
+	if j.dir != filepath.Join(home, "shop") || j.text != "Count the pages" || strings.Contains(args, "--resume") || strings.Contains(args, "--fork-session") || !strings.Contains(args, "--permission-mode auto") || !strings.Contains(args, "--session-id "+j.fork+" --name Count the pages") {
 		t.Fatalf("%+v %s", j, args)
 	}
 	*list = []listed{{j.dir, "Count the pages", j.fork, 1, "busy", 7}}
 	if ss, _ := c.List(t.Context()); len(ss) != 1 || ss[0].State != "running" || ss[0].Owner != "shalom" {
 		t.Fatalf("%+v", ss)
+	}
+	// How much it asks changes at once, and stays for its next run.
+	if ss, _ := c.List(t.Context()); ss[0].Asks != session.AsksNever {
+		t.Errorf("asks %q", ss[0].Asks)
+	}
+	if err := c.SetAsks(t.Context(), "Count the pages", "bypassPermissions"); err == nil {
+		t.Error("took a mode without any check")
+	}
+	if err := c.SetAsks(t.Context(), "Count the pages", session.AsksAlways); err != nil || <-told != session.AsksAlways {
+		t.Fatal(err)
+	}
+	if ss, _ := c.List(t.Context()); ss[0].Asks != session.AsksAlways {
+		t.Errorf("asks %q", ss[0].Asks)
 	}
 	if err := c.Stop(t.Context(), "Count the pages"); err != nil {
 		t.Fatal(err)
@@ -56,7 +69,7 @@ func TestStart(t *testing.T) {
 	if err := c.Send(t.Context(), "Count the pages", "again"); err != nil {
 		t.Fatal(err)
 	}
-	if n := <-jobs; n.id != j.fork || n.fork != "" {
+	if n := <-jobs; n.id != j.fork || n.fork != "" || n.mode != session.AsksAlways {
 		t.Fatalf("%+v", n)
 	}
 	ends <- nil

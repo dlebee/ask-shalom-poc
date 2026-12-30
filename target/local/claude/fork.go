@@ -105,14 +105,14 @@ func (c *client) Fork(ctx context.Context, id, name, task string) (string, error
 			up = r
 		}
 	}
-	n := newID()
-	rec := record{ID: forkIDs + n, Claude: n, Title: name, CWD: from.cwd, ActiveAt: c.c.now().UnixMilli(), Model: from.model, Effort: from.effort, Mode: up.Mode, Allowed: up.Allowed}
+	n, mode := newID(), c.c.mode(id, up.Mode)
+	rec := record{ID: forkIDs + n, Claude: n, Title: name, CWD: from.cwd, ActiveAt: c.c.now().UnixMilli(), Model: from.model, Effort: from.effort, Mode: mode, Allowed: up.Allowed}
 	rec.Spawned.From, rec.Spawned.Wake = up.ID, true
 	if err := c.c.keepForks(append(all, rec)); err != nil {
 		return "", err
 	}
 	text := fmt.Sprintf("You are the forked session “%s” now. All before this is the conversation you were forked from; that session goes on without you and wrote this task for you. Do this and nothing else of what was going on there:\n\n%s\n\nWhen you are done, end with a short report: that session gets your last words.", name, task)
-	if err := c.c.launch(row{id: n, Session: session.Session{Name: name}}, job{id: id, fork: n, name: name, dir: from.cwd, model: from.model, effort: from.effort, text: text, mode: up.Mode, folders: up.folders()}, func(err error) { c.report(id, n, name, err) }); err != nil {
+	if err := c.c.launch(row{id: n, Session: session.Session{Name: name}}, job{id: id, fork: n, name: name, dir: from.cwd, model: from.model, effort: from.effort, text: text, mode: mode, folders: up.folders()}, func(err error) { c.report(id, n, name, err) }); err != nil {
 		_ = c.c.keepForks(all)
 		return "", err
 	}

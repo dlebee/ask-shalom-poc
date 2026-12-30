@@ -42,8 +42,10 @@ type run struct {
 	sooner func(text string) error
 	// model changes what it goes on with.
 	model func(model, effort string) error
-	wait  func() error
-	stop  func()
+	// asks changes how much it asks from now on.
+	asks func(mode string) error
+	wait func() error
+	stop func()
 }
 
 // leave is for when the session has been opened in Claude as well: two of them don't see what the other does. Ours
@@ -135,7 +137,7 @@ func (c *claude) wake(r row, text string, later bool) error {
 		folders = append(folders, c.pictures()) // to work with the files too
 	}
 	text, look := pictures.Attach(c.pictures(), text)
-	if err := c.launch(r, job{id: r.id, name: r.Name, dir: r.cwd, model: r.model, effort: r.effort, text: text, look: look, mode: rec.Mode, folders: folders}, nil); err != nil {
+	if err := c.launch(r, job{id: r.id, name: r.Name, dir: r.cwd, model: r.model, effort: r.effort, text: text, look: look, mode: c.mode(r.id, rec.Mode), folders: folders}, nil); err != nil {
 		return fmt.Errorf("not sent to %s: %w", r.Name, err)
 	}
 	return nil
@@ -235,14 +237,7 @@ func (j job) args() []string {
 		args = append(args, "--session-id", j.fork, "--name", j.name)
 	}
 	args = append(args, "--append-system-prompt", inApp, "--allowedTools", paneRule)
-	mode := j.mode
-	switch mode {
-	case "bypassPermissions":
-		mode = "auto"
-	case "default":
-		mode = "manual"
-	}
-	if slices.Contains([]string{"auto", "acceptEdits", "plan", "manual", "dontAsk"}, mode) {
+	if mode := modeOf(j.mode); mode != "" {
 		args = append(args, "--permission-mode", mode)
 	}
 	if j.model != "" {
@@ -299,7 +294,7 @@ func startClaude(j job) (r run, err error) {
 	gone := make(chan error, 1)
 	go func() { gone <- cmd.Wait() }()
 	r.pid, r.stop = cmd.Process.Pid, func() { _ = cmd.Process.Signal(syscall.SIGTERM) }
-	r.more, r.sooner, r.model = h.more, h.sooner, h.model
+	r.more, r.sooner, r.model, r.asks = h.more, h.sooner, h.model, h.mode
 	r.wait = func() error {
 		defer out.Close()
 		var at int64
@@ -485,6 +480,14 @@ func (h *host) model(model, effort string) error {
 		level = effort
 	}
 	return h.tell(map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": level}})
+}
+
+// mode changes how much it asks.
+func (h *host) mode(mode string) error {
+	if mode == session.AsksAlways {
+		mode = "default" // its name here
+	}
+	return h.tell(map[string]any{"subtype": "set_permission_mode", "mode": mode})
 }
 
 // over ends it after its answer, unless a message still waits, or something it left running in the background: Claude

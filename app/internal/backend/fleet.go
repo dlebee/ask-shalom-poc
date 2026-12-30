@@ -87,6 +87,7 @@ func isComputer(ref target.Ref) bool { return ref.Platform == local.Platform }
 type SessionView struct {
 	Context *session.Context `json:"context,omitempty"`
 	Model   string           `json:"model,omitempty"`
+	Asks    string           `json:"asks,omitempty"` // how much it asks, where that can be changed: session.AsksNever and so on
 	Name    string           `json:"name"`
 	// Workspace is the folder it works in, by its name there.
 	Workspace string `json:"workspace,omitempty"`
@@ -213,7 +214,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, Helpers: s.Helpers, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Worktree: s.Worktree, Context: s.Context, Model: s.Model, answered: ms(s.Answered), seen: ms(s.Seen), judged: s.Judged, Page: s.Page})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, Helpers: s.Helpers, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Worktree: s.Worktree, Context: s.Context, Model: s.Model, Asks: s.Asks, answered: ms(s.Answered), seen: ms(s.Seen), judged: s.Judged, Page: s.Page})
 					v.Sessions[len(v.Sessions)-1].itself(s)
 				}
 			} else {

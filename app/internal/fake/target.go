@@ -596,6 +596,9 @@ func (s *sessions) Start(_ context.Context, req session.StartRequest) (session.S
 	fs := s.a.addSession(name, req.Prompt, "idle", nil, "", "", 1)
 	fs.Workspace = in
 	fs.lines = []string{banner(s.a.a.Spec.Program.Kind)}
+	if s.a.a.Metadata.Name == local.Name {
+		fs.Asks = session.AsksNever
+	}
 	if req.Prompt != "" {
 		fs.send(req.Prompt)
 	}
@@ -823,6 +826,17 @@ func (s *sessions) SetModel(_ context.Context, name string, pick session.ModelPi
 		}
 	}
 	return nil
+}
+
+// SetAsks is for Claude's sessions on this computer, as with the real one.
+func (s *sessions) SetAsks(_ context.Context, name, asks string) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err == nil {
+		fs.Asks = asks
+	}
+	return err
 }
 
 func (s *sessions) Panes(context.Context) ([]session.Pane, error) {

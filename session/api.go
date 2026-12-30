@@ -73,6 +73,14 @@ func OwnerWords(owner string) string {
 	return "Nobody has this session open: not Ask Shalom, and not Claude Desktop."
 }
 
+// How much a session asks, by Claude Code's names.
+const (
+	AsksNever    = "auto"        // the program itself looks at what it is about to do, and stops what seems dangerous
+	AsksCommands = "acceptEdits" // it changes files freely
+	AsksAlways   = "manual"
+	AsksAsSet    = "settings" // as the owner's settings for the program say
+)
+
 type Session struct {
 	Name string `json:"name"`
 	// Workspace is the Name of the workspace it works in; "" is DefaultWorkspace.
@@ -108,6 +116,9 @@ type Session struct {
 	Answered time.Time `json:"answered,omitzero"`
 	Seen     time.Time `json:"seen,omitzero"`
 	Judged   bool      `json:"judged,omitempty"`
+	// Asks is how much it asks before it does something, where that can be changed: AsksNever and so on, another mode of the
+	// program's, or AsksAsSet.
+	Asks string `json:"asks,omitempty"`
 	// Context is how full the model's context is, when known.
 	Context *Context `json:"context,omitempty"`
 	// Model is the one in use, as the program names it, e.g. "Grok 4.7 (high)".
