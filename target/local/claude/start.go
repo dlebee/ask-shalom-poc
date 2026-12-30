@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -67,6 +68,10 @@ func (c *client) Stop(ctx context.Context, name string) error {
 	c.c.mu.Lock()
 	defer c.c.mu.Unlock()
 	t := c.c.turns[r.id]
+	if !t.atWork() && c.c.leftRunning(r.id, r.pid) { // from before the app was restarted
+		c.c.at = time.Time{}
+		return c.c.stop(r.pid)
+	}
 	if !t.atWork() || t.left {
 		if r.console {
 			return fmt.Errorf("%s is in its console: press Esc there", r.Name)

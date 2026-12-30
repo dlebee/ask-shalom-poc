@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -66,6 +67,7 @@ type claude struct {
 
 	consoles map[string]int      // their processes, by session (console.go)
 	end      func(pid int) error // line.go
+	stop     func(pid int) error // the same, without waiting for it
 	tty      func(pid int) bool  // the same
 	ttys     map[int]bool
 
@@ -92,7 +94,7 @@ func newClaude() *claude {
 			_ = os.Setenv("ASK_SHALOM_DIR", d)
 		}
 	}
-	return &claude{run: runClaude, models: cli.ClaudeModels, home: here.Real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, above: above, show: show, start: startClaude, turns: map[string]*turn{}, consoles: map[string]int{}, end: end, tty: tty, ttys: map[int]bool{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
+	return &claude{run: runClaude, models: cli.ClaudeModels, home: here.Real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, above: above, show: show, start: startClaude, turns: map[string]*turn{}, consoles: map[string]int{}, end: end, stop: func(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }, tty: tty, ttys: map[int]bool{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
 		counts:  counts{path: filepath.Join(filepath.Dir(modDir(home)), "statistics", "claude.json")},
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}

@@ -227,4 +227,9 @@ func TestLostLine(t *testing.T) {
 	if err := c.Send(t.Context(), "Docs", "hi"); err == nil || !strings.Contains(err.Error(), "before Ask Shalom was restarted") {
 		t.Fatal(err)
 	}
+	stopped := 0
+	c.c.stop = func(pid int) error { stopped = pid; return nil }
+	if err := c.Stop(t.Context(), "Docs"); err != nil || stopped != 9 {
+		t.Fatal(err, stopped)
+	}
 }
