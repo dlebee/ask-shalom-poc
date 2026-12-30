@@ -367,6 +367,11 @@ export interface SessionView {
      * the ones it stopped to wait for
      */
     "waitsOn"?: string[] | null;
+
+    /**
+     * its sub-agents at work
+     */
+    "helpers"?: session$0.Helper[] | null;
     "state": string;
     "title"?: string;
 

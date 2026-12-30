@@ -34,6 +34,18 @@ export interface Context {
     "max"?: number;
 }
 
+/**
+ * Helper is a sub-agent that a session gave a task to.
+ */
+export interface Helper {
+    "id": string;
+
+    /**
+     * in few words
+     */
+    "task": string;
+}
+
 export interface Message {
     /**
      * stable while the session lives; a message keeps it as its text grows

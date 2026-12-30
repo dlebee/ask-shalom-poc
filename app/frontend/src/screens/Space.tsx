@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { AgentView, AppInfo, PaneRef, SessionView } from '../api'
 import { agentColor } from '../agentColor'
 import { type Doing, doing } from '../doing'
-import { type Bot, Space, type Area } from '../space'
+import { type Bot, FLY, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
 import type { SetDone } from './Archive'
@@ -40,7 +40,7 @@ const calm = (s: SessionView): Doing => {
     case 'asleep': return { kind: 'asleep', text: s.waitsOn?.length ? `Waits for ${s.waitsOn.join(', ')}` : 'Asleep' }
     case 'running': return { kind: 'think', text: 'Working' }
   }
-  return { kind: 'idle', text: s.waitsOn?.length ? `Waits for ${s.waitsOn.join(', ')}` : 'Ready' }
+  return { kind: 'idle', text: s.waitsOn?.length ? `Waits for ${s.waitsOn.join(', ')}` : s.helpers?.length ? 'Its sub-agents are at work' : 'Ready' }
 }
 
 // agents have only the sessions that the menu shows too.
@@ -70,9 +70,12 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   }).filter((x) => x.folders.length > 0)
   const flat = (o: One): One[] => [o, ...o.forks.flatMap(flat)]
   const all = areas.flatMap((x) => x.folders.flatMap((f) => f.ones.flatMap(flat)))
+  const helps = all.flatMap((o) => (o.s.helpers ?? []).slice(0, FLY).map((h) => ({ key: `${o.key}#${h.id}`, task: h.task, of: o }))) // its sub-agents: they fly over it
   const owners = ['desktop', 'terminal', 'shalom'].filter((o) => all.some((x) => x.s.owner === o))
   const now = useRef(all)
   now.current = all
+  const nowHelps = useRef(helps)
+  nowHelps.current = helps
   const over = useRef('') // the robot the mouse is on
   const drawn = useRef('')
   const [wheel, setWheel] = useState('') // the robot whose options are open
@@ -84,7 +87,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   const same = (p: PaneRef) => { const q = pick.current; return !!q && q.session === p.session && q.agent === p.agent && q.namespace === p.namespace && q.target === p.target }
   const small = new Set(all.flatMap((o) => o.forks.map((f) => f.key)))
   const running = all.filter((x) => shownState(x.s) === 'running').slice(0, WATCHED)
-  const bot = (o: One, color: string): Bot => ({ key: o.key, color, kind: o.doing.kind, forks: o.forks.map((f) => bot(f, color)) })
+  const bot = (o: One, color: string): Bot => ({ key: o.key, color, kind: o.doing.kind, forks: o.forks.map((f) => bot(f, color)), helpers: helps.filter((h) => h.of === o).map((h) => h.key) })
   // By agent, each with its folders; or the folders of all agents side by side, in their agent's color.
   const scene = (): Area[] => {
     const as = areas.map((x) => { const color = agentColor(x.a); return { key: x.key, name: x.a.name, color, folders: x.folders.map((f) => ({ key: f.key, name: f.name, bots: f.ones.map((o) => bot(o, color)) })) } })
@@ -108,7 +111,8 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         } else nudged.current = ''
         const says = new Map(now.current.map((o) => [o.key, o]))
         const ls: Label[] = spots.map((p) => {
-          const o = says.get(p.key)
+          const o = says.get(p.key), h = o ? undefined : nowHelps.current.find((h) => h.key === p.key)
+          if (h) return { ...p, name: h.task, text: '', fork: true, more: false, sign: false, first: h.key === over.current ? 4 : 0 }
           return { ...p, name: o?.s.name ?? '', text: o && !['idle', 'asleep'].includes(o.doing.kind) ? o.doing.text : '', fork: p.body.b - p.body.t < 40, more: !!o?.more, sign: !!o?.s.owner, first: !o ? 0 : o.key === over.current ? 4 : same(o.pane) ? 3 : o.doing.kind === 'wait' ? 2 : shownState(o.s) === 'running' ? 1 : 0 }
         })
         const mark = JSON.stringify(ls)
@@ -169,7 +173,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
   }
 
   const label = useCallback((key: string) => (el: HTMLElement | null) => { if (el) labels.current.set(key, el); else labels.current.delete(key) }, [])
-  const under = (e: MouseEvent) => { const k = space.current?.at(e.clientX, e.clientY); return k ? all.find((x) => x.key === k) : undefined }
+  const under = (e: MouseEvent) => { const k = space.current?.at(e.clientX, e.clientY); return k ? all.find((x) => x.key === k) ?? helps.find((x) => x.key === k)?.of : undefined }
 
   return (
     <section class="space" aria-label="3D view">
@@ -190,6 +194,11 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
               <b><OwnerMark of={x.s.owner} />{x.s.name}</b><span>{x.doing.text}</span>
             </button>
             {x.more > 0 && <button class="bot-more" aria-expanded={!!open[x.key]} title={open[x.key] ? 'Hide what was forked from it' : 'Show what was forked from it'} onClick={() => turn(x.key)}>{open[x.key] ? '−' : `+${x.more}`}</button>}
+            </div>
+          ))}
+          {helps.map((x) => (
+            <div key={x.key} ref={label(x.key)} onPointerEnter={() => { over.current = x.key }} onPointerLeave={() => { over.current = '' }}>
+              <button class="bot-name helper" title={`${x.task}\nA sub-agent of ${x.of.s.name}`} onClick={(e) => press(e, x.of)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.of.pane, x.of.s) }}><b>{x.task}</b></button>
             </div>
           ))}
         </div>

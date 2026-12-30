@@ -541,6 +541,8 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .sh-opt { color: var(--sky-text); }
 .sh-op { color: var(--err); }
 .sh-note { color: var(--muted); font-style: italic; }
+.bot-name.helper { padding-block: .15em .2em; opacity: .85; }
+.bot-name.helper b { font-weight: 500; color: var(--muted); }
 .bot-label.how-name .bot-name span { display: none; }
 .bot-label.how-none { visibility: hidden; }
 .bot-label.over .bot-name { max-width: 340px; background: var(--panel); opacity: 1; }

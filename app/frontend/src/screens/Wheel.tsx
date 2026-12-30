@@ -25,6 +25,7 @@ function verdict(s: SessionView, last: string): { how: 'you' | 'busy' | 'calm' |
   if (s.state === 'running') return { how: 'busy', text: 'Working, nothing needed from you' }
   if (s.state === 'failed') return { how: 'bad', text: 'Failed' }
   if (s.waitsOn?.length) return { how: 'busy', text: 'Waiting for another session, not for you' }
+  if (s.helpers?.length) return { how: 'busy', text: 'Waiting for its sub-agents, not for you' }
   const end = last.trim().split(/\n\s*\n/).pop() ?? ''
   if (/\?[\s*_"”)]*$/.test(end)) return { how: 'you', text: 'Stopped with a question for you' }
   return { how: 'calm', text: 'Stopped, nothing needed from you' }

@@ -207,6 +207,9 @@ func (c *claude) parse(out []byte) ([]row, error) {
 	for i := range rows {
 		rows[i].Parent, rows[i].From = names[parents[rows[i].id]], names[from[rows[i].id]]
 		c.waiting(&rows[i])
+		if rows[i].State != session.Asleep {
+			rows[i].Helpers = c.helpers(c.paths[rows[i].id], rows[i].Started)
+		}
 	}
 	c.waitsOn(rows, recs)
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Started.Before(rows[j].Started) })

@@ -4,6 +4,7 @@
 export type {
     Blocked,
     Context,
+    Helper,
     Message,
     Model,
     ModelPick,

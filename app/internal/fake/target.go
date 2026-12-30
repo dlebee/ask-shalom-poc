@@ -101,6 +101,12 @@ func NewWorld(seed bool) *World {
 			if s[0] == "Checkout bug" {
 				fs.WaitsOn = []string{"Checkout fix, take two"}
 			}
+			if s[0] == "Storefront redesign" {
+				fs.Helpers = []session.Helper{{ID: "a1", Task: "Find the old styles"}, {ID: "a2", Task: "Check the tests"}, {ID: "a3", Task: "Read the design notes"}}
+			}
+			if s[0] == "Checkout fix, take two" {
+				fs.Helpers = []session.Helper{{ID: "b1", Task: "Compare the prices"}}
+			}
 			if s[2] == "needs-you" {
 				fs.Ask, fs.AskThere = "Auto mode stopped something, and Claude asks if it may go ahead this once.", true
 			}

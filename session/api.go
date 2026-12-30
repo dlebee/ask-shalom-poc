@@ -79,7 +79,9 @@ type Session struct {
 	// From is the one it was directly forked from, when that is itself a fork: Parent is then the first of them all.
 	From string `json:"from,omitempty"`
 	// WaitsOn are the sessions, of any workspace, that it stopped to wait for.
-	WaitsOn []string  `json:"waitsOn,omitempty"`
+	WaitsOn []string `json:"waitsOn,omitempty"`
+	// Helpers are the sub-agents at work for it now. They are part of it, not sessions: nobody can write to them.
+	Helpers []Helper  `json:"helpers,omitempty"`
 	State   string    `json:"state"` // api/v1 SessionState values
 	Title   string    `json:"title,omitempty"`
 	Started time.Time `json:"started"`
@@ -107,6 +109,12 @@ type Session struct {
 	Progress *int   `json:"progress,omitempty"` // percent
 	// Page is the HTML file the agent has put on its pane (shalom-pane --page).
 	Page *Page `json:"page,omitempty"`
+}
+
+// Helper is a sub-agent that a session gave a task to.
+type Helper struct {
+	ID   string `json:"id"`
+	Task string `json:"task"` // in few words
 }
 
 // Workspace is a folder that sessions work in, usually a project: on an agent, or on a computer whose own
