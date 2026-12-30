@@ -126,6 +126,12 @@ type Window interface {
 	Open(ctx context.Context, name string) error
 }
 
+// Consoler is a SessionClient whose program has a console of its own. Console opens it with start, which runs a command in a
+// folder in a terminal and returns its process, unless it is open already; it returns that process.
+type Consoler interface {
+	Console(ctx context.Context, name string, start func(dir, command string) (int, error)) (int, error)
+}
+
 // Handover is a SessionClient that can get a session from the program it is open in, when the user agrees there, and
 // give it back.
 type Handover interface {

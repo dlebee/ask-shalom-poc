@@ -18,7 +18,7 @@ export type Hand = (p: PaneRef, s: SessionView) => void
 export function HandButton({ p, s, hand }: { p: PaneRef; s: SessionView; hand: Hand }) {
   if (!s.handover) return null
   const here = s.handover === 'here', busy = s.state === 'running' || s.state === 'needs-you'
-  return <button class="btn btn-outline btn-sm" disabled={busy} title={busy ? 'It is still at work' : here ? 'Ask Shalom has it. Give it back to go on in Claude' : 'Go on with it here. Claude asks you first'} onClick={() => hand(p, s)}>{here ? 'Give back to Claude' : 'Take over'}</button>
+  return <button class="btn btn-outline btn-sm" disabled={busy} title={busy ? 'It is still at work' : s.owner === 'terminal' ? 'Go on with it here. Claude ends in its terminal window; nothing that was said is lost' : here ? 'Ask Shalom has it. Give it back to go on in Claude' : 'Go on with it here. Claude asks you first'} onClick={() => hand(p, s)}>{here ? 'Give back to Claude' : 'Take over'}</button>
 }
 
 export const canBeDone = (s: SessionView) => !s.done && s.state !== 'running' && s.state !== 'needs-you'
@@ -94,10 +94,10 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   }
   const hand: Hand = async (p, s) => {
     const back = s.handover === 'here'
-    setSays({ text: back ? `Giving ${s.name} back…` : `Say yes in Claude, and ${s.name} goes on here.` })
+    setSays({ text: back ? `Giving ${s.name} back…` : s.owner === 'terminal' ? `Taking ${s.name} over…` : `Say yes in Claude, and ${s.name} goes on here.` })
     try {
       await (back ? Backend.GiveBack(p) : Backend.TakeOver(p))
-      setSays({ text: back ? `${s.name} is Claude's again. What was said here is in it.` : `${s.name} is with you here now. It stays in Claude's list.`, passing: true })
+      setSays({ text: back ? `${s.name} is Claude's again. What was said here is in it.` : s.owner === 'terminal' ? `${s.name} is with you here now. It has ended in the terminal.` : `${s.name} is with you here now. It stays in Claude's list.`, passing: true })
     } catch (e) { setSays({ text: errText(e), bad: true }) }
   }
   const rename = async () => {
@@ -140,7 +140,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
           {!menu.s.archived && (menu.s.snoozed
             ? <button role="menuitem" onClick={() => { void snooze(menu.p, menu.s, 0); setMenu(null) }}>Wake it now</button>
             : <button role="menuitem" title="Out of sight until then, and Shalom tells you when it's back" onClick={() => setMenu({ ...menu, snooze: true })}>Snooze…</button>)}
-          {!menu.s.archived && menu.s.handover && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => { hand(menu.p, menu.s); setMenu(null) }}>{menu.s.handover === 'here' ? 'Give back to Claude' : 'Take over from Claude'}</button>}
+          {!menu.s.archived && menu.s.handover && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => { hand(menu.p, menu.s); setMenu(null) }}>{menu.s.handover === 'here' ? 'Give back to Claude' : menu.s.owner === 'terminal' ? 'Take over from the terminal' : 'Take over from Claude'}</button>}
           {!menu.s.archived && menu.s.owner === 'desktop' && !menu.s.handover && <button role="menuitem" disabled title="It runs with an older version of the extension. Update it in Settings, then quit Claude and open it again">Take over from Claude</button>}
           {menu.s.archived
             ? <button role="menuitem" onClick={() => { bringBack(menu.p, '', menu.s.name); setMenu(null) }}>Bring back</button>

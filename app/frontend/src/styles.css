@@ -286,6 +286,10 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .pane-tabs button[aria-pressed="true"] { background: var(--active); color: var(--fg); }
 .pane-tabs .needs { box-shadow: inset 0 0 0 1px var(--dawn); }
 
+.console { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.console-line { flex: none; display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.console-line button { margin-left: auto; }
+.console-note { margin: auto; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .direct { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
 
 /* ---- a session as a chat ---- */
@@ -612,6 +616,7 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .runnable { display: flex; flex-direction: column; gap: 6px; }
 .run-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
 .run-term { min-width: 0; padding: 10px 6px 10px 12px; border-radius: 10px; background: var(--term); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.run-term.fill { flex: 1; min-height: 0; }
 .run-term:focus-within { box-shadow: inset 0 0 0 1.5px var(--sky); }
 
 /* What's going on, under the ring around a robot */

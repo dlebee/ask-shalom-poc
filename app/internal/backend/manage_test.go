@@ -137,8 +137,8 @@ func TestTurnedTo(t *testing.T) {
 	if _, err := b.Send("is anything waiting on me?"); err != nil || b.Current().Agent == "builder" { // it looks at one
 		t.Fatal(err, b.Current())
 	}
-	photos := *ref(t, b, "this-mac", "Holiday photos")
-	if _, _ = b.Manage(photos, "archive"); *b.Current() == photos {
+	away, photos := *ref(t, b, "this-mac", "Tax letters"), *ref(t, b, "this-mac", "Holiday photos")
+	if _, _ = b.Manage(away, "archive"); *b.Current() == away { // it goes on in the background
 		t.Fatal("goes on with one that is put away")
 	}
 	if _, _ = b.Manage(photos, "not_done"); *b.Current() != photos {

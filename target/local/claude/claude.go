@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
@@ -35,6 +36,8 @@ type row struct {
 	dir           string // its workspace's folder
 	model, effort string // as Claude Desktop has them, or as picked here (model.go)
 	over          string // what Claude Desktop has, to see it change
+	own           bool   // Ask Shalom started it, or took it from a terminal
+	console       bool   // it is open in its console in the app (console.go)
 	ours          bool   // Ask Shalom itself goes on with it (wake.go)
 	cwd           string // where it was started, in there or in a worktree of it
 }
@@ -61,6 +64,11 @@ type claude struct {
 	models func(context.Context) []session.Model
 	turns  map[string]*turn // by session
 
+	consoles map[string]int      // their processes, by session (console.go)
+	end      func(pid int) error // line.go
+	tty      func(pid int) bool  // the same
+	ttys     map[int]bool
+
 	desktop string          // where Claude Desktop keeps its records (family.go)
 	read    map[string]kept // by file
 
@@ -76,7 +84,14 @@ type claude struct {
 
 func newClaude() *claude {
 	home, _ := os.UserHomeDir()
-	return &claude{run: runClaude, models: cli.ClaudeModels, home: here.Real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, above: above, show: show, start: startClaude, turns: map[string]*turn{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
+	if testing.Testing() && os.Getenv("ASK_SHALOM_DIR") == "" {
+		// A test that lists the owner's sessions must not take up the lines to them, or give their reports: that starts a second
+		// Claude in a session of theirs. It happened.
+		if d, err := os.MkdirTemp("", "ask-shalom-test-"); err == nil {
+			_ = os.Setenv("ASK_SHALOM_DIR", d)
+		}
+	}
+	return &claude{run: runClaude, models: cli.ClaudeModels, home: here.Real(home), now: time.Now, ids: map[string]string{}, sent: map[string]sent{}, given: map[string][]given{}, mods: modDir(home), alive: alive, above: above, show: show, start: startClaude, turns: map[string]*turn{}, consoles: map[string]int{}, end: end, tty: tty, ttys: map[int]bool{}, last: map[string]lastSaid{}, done: filepath.Join(filepath.Dir(modDir(home)), "handled.json"),
 		desktop: filepath.Join(home, "Library", "Application Support", "Claude", "claude-code-sessions"),
 		temp:    []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
 }
@@ -171,10 +186,11 @@ func (c *claude) parse(out []byte) ([]row, error) {
 	if err := json.Unmarshal(out, &list); err != nil {
 		return nil, errors.New("claude agents --json gave something else than its list of sessions; is Claude Code up to date?")
 	}
+	c.rejoin(list)
 	list = c.once(list)
 	asleep, parents, from, recs := c.family(list)
 	for i, s := range list {
-		if t := c.turns[s.ID]; t.atWork() && !t.left && recs[s.ID].Title != "" { // Claude names it otherwise while it runs for us
+		if t := c.turns[s.ID]; (t.atWork() && !t.left || c.console(s.ID) != 0 || recs[s.ID].own()) && recs[s.ID].Title != "" { // Claude names it otherwise while it runs for us
 			list[i].Name = recs[s.ID].Title
 		}
 	}
@@ -193,7 +209,7 @@ func (c *claude) parse(out []byte) ([]row, error) {
 		dir := here.Project(here.Real(s.CWD), c.home)
 		dirs[dir] = ""
 		named[name]++
-		rows = append(rows, row{id: s.ID, host: recs[s.ID].desktops(), pid: s.PID, dir: dir, cwd: here.Real(s.CWD), model: recs[s.ID].Model, effort: recs[s.ID].Effort, Session: session.Session{Name: name, Worktree: recs[s.ID].ID != "" && here.IsWorktree(here.Real(s.CWD), c.home), State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
+		rows = append(rows, row{id: s.ID, host: recs[s.ID].desktops(), own: recs[s.ID].own(), pid: s.PID, dir: dir, cwd: here.Real(s.CWD), model: recs[s.ID].Model, effort: recs[s.ID].Effort, Session: session.Session{Name: name, Worktree: recs[s.ID].ID != "" && here.IsWorktree(here.Real(s.CWD), c.home), State: state(s.Status), Started: time.UnixMilli(s.StartedAt)}})
 	}
 	here.NameDirs(dirs, c.home)
 	for i := range rows {
@@ -228,7 +244,8 @@ func (c *claude) once(list []listing) (out []listing) {
 	at := map[string]int{}
 	for _, s := range list {
 		t := c.turns[s.ID]
-		mine := t.atWork() && s.PID == t.run.pid
+		here := s.PID != 0 && s.PID == c.console(s.ID) // in its console
+		mine := here || t.atWork() && s.PID == t.run.pid
 		away := c.taken(s.ID)
 		if away && !mine && !c.leftRunning(s.ID, s.PID) { // Claude's own process for it only waits until it is given back
 			s.Status, s.PID = session.Asleep, 0
@@ -246,7 +263,7 @@ func (c *claude) once(list []listing) (out []listing) {
 			if mine {
 				out[i] = s
 			}
-		} else if !mine && (t.atWork() && first.PID == t.run.pid || s.StartedAt > first.StartedAt) {
+		} else if here || (first.PID == 0 || first.PID != c.console(s.ID)) && !mine && (t.atWork() && first.PID == t.run.pid || s.StartedAt > first.StartedAt) {
 			out[i] = s
 		}
 	}

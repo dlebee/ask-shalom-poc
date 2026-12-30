@@ -28,7 +28,8 @@ function words(t: Terminal): string {
   return out.join('\n').trim()
 }
 
-export default function RunTerm({ id, fresh, onState, onGone }: { id: string; fresh: boolean; onState: (r: Ran) => void; onGone: () => void }) {
+// fill: it takes the room there is, instead of growing.
+export default function RunTerm({ id, fresh, fill, onState, onGone }: { id: string; fresh: boolean; fill?: boolean; onState: (r: Ran) => void; onGone: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = box.current!
@@ -38,7 +39,8 @@ export default function RunTerm({ id, fresh, onState, onGone }: { id: string; fr
     t.open(el)
     let alive = true, over = false, rows = few, at = 0, old = true, size = ''
     const resize = () => {
-      const cols = fit.proposeDimensions()?.cols
+      const room = fit.proposeDimensions(), cols = room?.cols
+      if (fill && room?.rows) rows = Math.max(few, room.rows)
       if (!alive || !cols || !el.clientWidth) return
       if (cols !== t.cols || rows !== t.rows) t.resize(cols, rows)
       const now = `${cols}x${rows}`
@@ -61,7 +63,7 @@ export default function RunTerm({ id, fresh, onState, onGone }: { id: string; fr
         at = c.at
         old = false
         const b = t.buffer.active
-        if (rows < many && (b.type === 'alternate' || b.baseY > 0)) { rows = many; resize() }
+        if (!fill && rows < many && (b.type === 'alternate' || b.baseY > 0)) { rows = many; resize() }
         if (c.over) {
           over = true
           t.options.cursorBlink = false
@@ -69,7 +71,7 @@ export default function RunTerm({ id, fresh, onState, onGone }: { id: string; fr
           const n = t.buffer.normal, empty = n.cursorX === 0 && n.cursorY > 0
           await new Promise<void>((done) => t.write(`\x1b[?25l${empty ? '\x1b[A' : ''}`, done))
           if (!alive) return
-          rows = Math.max(1, Math.min(many, n.baseY + n.cursorY + 1))
+          if (!fill) rows = Math.max(1, Math.min(many, n.baseY + n.cursorY + 1))
           resize()
           t.scrollToBottom()
         }
@@ -82,5 +84,5 @@ export default function RunTerm({ id, fresh, onState, onGone }: { id: string; fr
     return () => { alive = false; watch.disconnect(); looks.disconnect(); t.dispose() }
   }, [id])
   // The keys are the command's, also those that do something in the app.
-  return <div class="run-term" ref={box} aria-label="Terminal" onKeyDown={(e) => e.stopPropagation()} />
+  return <div class={`run-term${fill ? ' fill' : ''}`} ref={box} aria-label="Terminal" onKeyDown={(e) => e.stopPropagation()} />
 }

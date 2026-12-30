@@ -26,6 +26,7 @@ import (
 
 // World is every fake cluster, shared by all the Targets opened on it.
 type World struct {
+	console  int // its process
 	mu       sync.Mutex
 	clusters map[string]*cluster // platform/context
 }
@@ -523,7 +524,33 @@ func (s *sessions) List(context.Context) ([]session.Session, error) {
 // TakeOver implements target.Handover: here the user says yes after three seconds.
 func (s *sessions) TakeOver(_ context.Context, name string) error {
 	time.Sleep(3 * time.Second)
+	s.w.mu.Lock()
+	if fs, err := s.get(name); err == nil && fs.Owner == session.InTerminal { // nobody is asked there
+		fs.Handover, fs.Owner = "", session.InShalom
+		s.w.mu.Unlock()
+		return nil
+	}
+	s.w.mu.Unlock()
 	return s.hand(name, session.HandedOver)
+}
+
+// Console implements target.Consoler: something that looks a little like it.
+func (s *sessions) Console(_ context.Context, name string, start func(dir, command string) (int, error)) (int, error) {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err != nil {
+		return 0, err
+	}
+	if fs.State == "running" {
+		return 0, fmt.Errorf("%s is at work. Its console opens once it is done", name)
+	}
+	if fs.Console {
+		return s.w.console, nil
+	}
+	s.w.console, err = start("/tmp", `printf ' \033[38;5;209m✻\033[0m Claude Code (demo)\n\n   /help for help, /model to change the model, /compact to sum up\n\n > '; exec cat`)
+	fs.Console = err == nil
+	return s.w.console, err
 }
 
 // GiveBack implements target.Handover.
@@ -813,9 +840,6 @@ func (s *sessions) SetModel(_ context.Context, name string, pick session.ModelPi
 	fs, err := s.get(name)
 	if err != nil {
 		return err
-	}
-	if fs.State == "running" {
-		return fmt.Errorf("it is working; change the model when it has answered")
 	}
 	for _, m := range basefake.SampleModels {
 		if m.ID == pick.Model {

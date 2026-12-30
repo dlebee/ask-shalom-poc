@@ -35,6 +35,9 @@ func (c *client) Archive(ctx context.Context, name string) (string, error) {
 	if r.Handover == session.HandedOver {
 		return "", fmt.Errorf("Ask Shalom has %s. Give it back to Claude first", r.Name)
 	}
+	if err := c.c.free(&r); err != nil {
+		return "", err
+	}
 	if r.State == string(v1.SessionRunning) || r.State == string(v1.SessionNeedsYou) || r.ours {
 		return "", fmt.Errorf("%s is still at work. Archive it when it is done", r.Name)
 	}

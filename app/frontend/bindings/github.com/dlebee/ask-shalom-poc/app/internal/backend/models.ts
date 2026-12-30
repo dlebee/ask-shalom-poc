@@ -458,6 +458,11 @@ export interface SessionView {
     "owner"?: string;
 
     /**
+     * it is open in its console in the app (Backend.Console)
+     */
+    "console"?: boolean;
+
+    /**
      * put away here; the menu keeps it apart
      */
     "archived"?: boolean;

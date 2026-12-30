@@ -80,6 +80,11 @@ export function UsageGauge() {
                 <button type="button" class="btn btn-hi" onClick={() => void signIn(a.name)}>Sign in…</button>
                 {problem && <p class="form-error" role="alert">{problem}</p>}
               </>}
+              {a.add && <>
+                <p class="note">It is signed in. Its sessions aren’t shown here yet.</p>
+                <button type="button" class="btn btn-hi" onClick={() => { Backend.AddHere('grok').then(() => setOpen(''), (e) => setProblem(errText(e))) }}>Show my Grok sessions</button>
+                {problem && <p class="form-error" role="alert">{problem}</p>}
+              </>}
               {a.error && <p class="note">{a.known ? 'An earlier reading: ' : ''}{a.error}</p>}
             </section>
           ))}

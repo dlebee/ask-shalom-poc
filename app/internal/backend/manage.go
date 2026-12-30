@@ -55,6 +55,9 @@ func (b *Backend) manage(p PaneRef, act, title string) (string, error) {
 		case atWork(s.State):
 			return "", fmt.Errorf("%s is still at work, or asks something. It can be taken over once it has stopped", s.Name)
 		}
+		if s.Owner == session.InTerminal {
+			return s.Name + " is with me now. It has ended in the terminal.", b.TakeOver(p)
+		}
 		return b.takeOver(p, []string{s.Name}, "Claude asks you now if I may take over "+s.Name+". Say yes there.")
 	case "give_back":
 		if s.Handover != session.HandedOver {
@@ -108,8 +111,8 @@ func cantTake(s SessionView) string {
 	switch s.Owner {
 	case session.InDesktop:
 		return s.Name + " runs with an older version of the extension. Update it in Settings, then quit Claude and open it again"
-	case session.InTerminal:
-		return s.Name + " is open in a terminal, and only sessions of Claude Desktop can be taken over"
+	case session.InOther:
+		return s.Name + " is open in another program on this Mac, and only sessions of Claude Desktop or of a terminal can be taken over"
 	}
 	return s.Name + " isn't open anywhere, so there is nothing to take over: just write to it"
 }

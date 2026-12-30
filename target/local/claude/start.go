@@ -68,7 +68,10 @@ func (c *client) Stop(ctx context.Context, name string) error {
 	defer c.c.mu.Unlock()
 	t := c.c.turns[r.id]
 	if !t.atWork() || t.left {
-		if r.State == session.Asleep || r.ours {
+		if r.console {
+			return fmt.Errorf("%s is in its console: press Esc there", r.Name)
+		}
+		if r.State == session.Asleep || r.ours && r.State != string(v1.SessionRunning) {
 			return fmt.Errorf("%s isn't at work", r.Name)
 		}
 		return fmt.Errorf("%s is open in Claude: stop it there", r.Name)

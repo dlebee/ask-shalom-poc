@@ -37,13 +37,14 @@ func (c *claude) taken(id string) bool {
 
 // working tells the link that Ask Shalom is at work on a session it was given, so it isn't taken back just then.
 func (c *claude) working(id string, pid int) {
-	if !c.taken(id) {
+	if c.mods == "" {
 		return
 	}
 	if pid == 0 {
 		_ = os.Remove(c.runFile(id))
 		return
 	}
+	_ = os.MkdirAll(c.mods, 0o700)
 	_ = os.WriteFile(c.runFile(id), []byte(strconv.Itoa(pid)), 0o600)
 }
 
@@ -66,7 +67,10 @@ func (a aboutFile) can(what string) bool {
 
 // handover is what can be done with a session.
 func (c *claude) handover(r row) string {
-	if !hostID.MatchString(r.host) { // in a terminal it would end before the user's eyes, and not be in any list
+	if !hostID.MatchString(r.host) {
+		if r.Owner == session.InTerminal {
+			return session.CanHandOver // fromTerminal
+		}
 		return ""
 	}
 	if c.taken(r.id) {
@@ -78,21 +82,26 @@ func (c *claude) handover(r row) string {
 	return ""
 }
 
-// owner is who has a session now. Ask Shalom does too while it works on one that is closed in Claude.
+// owner is who has a session now. Ask Shalom does too while it works on one that is closed in Claude, and always has those it
+// started itself, unless they are open somewhere else.
 func (c *claude) owner(r row) string {
 	switch {
-	case c.taken(r.id) && hostID.MatchString(r.host), r.ours:
+	case c.taken(r.id) && hostID.MatchString(r.host), r.ours, r.console, r.own && r.State == session.Asleep:
 		return session.InShalom
 	case r.State == session.Asleep:
 		return ""
 	case hostID.MatchString(r.host):
 		return session.InDesktop
 	}
-	return session.InTerminal
+	if c.inTerminal(r.pid) {
+		return session.InTerminal
+	}
+	return session.InOther
 }
 
 // TakeOver implements target.Handover. It is there once the user has said yes in Claude, which is opened for that.
 func (c *client) TakeOver(ctx context.Context, name string) error {
+	c.c.fresh() // what it does this very moment counts
 	r, err := c.c.find(ctx, name)
 	if err != nil {
 		return err
@@ -101,11 +110,14 @@ func (c *client) TakeOver(ctx context.Context, name string) error {
 	case r.Handover == session.HandedOver:
 		return nil
 	case r.Handover != session.CanHandOver:
-		return fmt.Errorf("%s can't be taken over: that needs a session open in Claude Desktop, started since the extension was updated", r.Name)
+		return fmt.Errorf("%s can't be taken over: that needs a session that is open in a terminal, or in Claude Desktop, started since the extension was updated", r.Name)
 	case r.State == string(v1.SessionNeedsYou):
-		return fmt.Errorf("%s is asking you something. Answer that in Claude first", r.Name)
+		return fmt.Errorf("%s is asking you something. Answer that where it is open first", r.Name)
 	case r.State == string(v1.SessionRunning):
 		return fmt.Errorf("%s is still working. Take it over once it is done", r.Name)
+	}
+	if r.Owner == session.InTerminal {
+		return c.c.fromTerminal(r)
 	}
 	taken, err := c.c.request(ctx, c.c.box(r), handsOver, nil, decides, func() { _ = c.c.show("claude://code/continue?session=" + r.host) })
 	if err == nil && !taken {
@@ -122,6 +134,9 @@ func (c *client) GiveBack(ctx context.Context, name string) error {
 	}
 	if r.Handover != session.HandedOver {
 		return nil
+	}
+	if err := c.c.free(&r); err != nil {
+		return err
 	}
 	c.c.mu.Lock()
 	defer c.c.mu.Unlock()

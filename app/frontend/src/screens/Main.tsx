@@ -10,6 +10,7 @@ import { agentColor } from '../agentColor'
 import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen, StartSession, type StartAt } from './Agent'
 import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, clock, useArchive } from './Archive'
+import { Console } from './Console'
 import { SessionChat, squash, useConversation } from './Chat'
 import { CurrentSession } from './Current'
 import { UsageGauge } from './Usage'
@@ -606,7 +607,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
-  const [choice, setChoice] = useState<'chat' | 'term' | 'files' | null>(null)
+  const [choice, setChoice] = useState<'chat' | 'term' | 'files' | 'console' | null>(null)
   const [file, setFile] = useState('')
   const talk = useConversation(pane)
   // A session the program keeps no record of only has its terminal.
@@ -614,6 +615,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
   const page = talk?.page
   const view = noChat ? 'term' : choice ?? 'chat'
   const made = (talk?.files ?? []).filter((f) => f.listed)
+  const hasConsole = own && !!it && agent?.program === 'claude'
   const [late, setLate] = useState<string[]>([]) // of those, the ones for when it is done
   const [soon, setSoon] = useState<string[]>([]) // and of those, the ones that shall not wait after all
   const now = async (t: string) => {
@@ -658,12 +660,13 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
         <div class="head-tools">
         {talk && !talk.error && (!own || it) && <SessionModel pane={pane} model={talk.model} context={talk.context} s={own ? it : undefined} hand={hand} />}
         {own && it && <SessionAsks pane={pane} s={it} />}
-        {(!own || made.length > 0) && <div class="seg" role="group" aria-label="View">
+        {(!own || made.length > 0 || hasConsole) && <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
           {(!own || made.length > 0) && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
+          {hasConsole && <button aria-pressed={view === 'console'} title="Claude Code itself, with its / commands" onClick={() => { setFile(''); setChoice('console') }}>Console</button>}
           {!own && <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>}
         </div>}
-        {agent?.starts && own && it?.state === 'running' && (agent.program !== 'claude' || it.owner === 'shalom') && <button class="btn btn-outline btn-sm" title="End what it is doing. The session stays" onClick={() => { setError(''); Backend.StopSession(pane).catch((e) => setError(errText(e))) }}>Stop</button>}
+        {agent?.starts && own && it?.state === 'running' && (agent.program !== 'claude' || it.owner === 'shalom' && !it.console) && <button class="btn btn-outline btn-sm" title="End what it is doing. The session stays" onClick={() => { setError(''); Backend.StopSession(pane).catch((e) => setError(errText(e))) }}>Stop</button>}
         {it && <HandButton p={pane} s={it} hand={hand} />}
         {it && canBeDone(it) && <button class="btn btn-outline btn-sm" title="It comes back when something happens in it" onClick={() => finish(pane, it, true)}>✓ Done for now</button>}
         {it && !it.snoozed && <button class="btn btn-outline btn-sm" aria-haspopup="menu" title="Out of sight for a while. Shalom tells you when it's back" onClick={(e) => { e.stopPropagation(); onMenu(e, pane, it, true) }}>Snooze</button>}
@@ -685,10 +688,11 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
         <button class="btn btn-outline btn-sm" aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); onMenu(e, pane, it!, true) }}>Snooze</button>
       </div>}
           {view === 'term' ? <DirectTerm pane={pane} />
+            : view === 'console' && it ? <Console pane={pane} s={it} hand={hand} />
             : view === 'files' ? <FileList files={made} />
             : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[...sent, ...(talk?.sent ?? []).map((x) => x.text).filter((t) => !sent.some((s) => squash(s) === squash(t)))]} late={[...late, ...(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)].filter((t) => !soon.includes(t))} onNow={(t) => void now(t)} onSeen={setSent} onAnswer={answer} />}
           {error && <p class="form-error" role="alert">{error}</p>}
-          <Composer info={info} to={pane} typing={typing} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />
+          {view !== 'console' && <Composer info={info} to={pane} typing={typing} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />}
         </div>}
         {right && wide && <Divider label="File width" of={share} step={-3} at={(x, row) => ((row.right - x - 6.5) / row.width) * 100 /* less the gap */} />}
         {right && <div class="split-file" style={wide ? { flex: `0 0 ${share.size}%` } : undefined}>{right}</div>}

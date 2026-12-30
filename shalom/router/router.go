@@ -99,7 +99,7 @@ type Reply struct {
 const named = 8
 
 // holder is how the list says who has a session.
-var holder = map[string]string{session.InDesktop: "Claude Desktop has it", session.InTerminal: "a terminal has it", session.InShalom: "Ask Shalom has it", session.InCodex: "ChatGPT has it"}
+var holder = map[string]string{session.InDesktop: "Claude Desktop has it", session.InTerminal: "a terminal has it", session.InOther: "another program has it", session.InShalom: "Ask Shalom has it", session.InCodex: "ChatGPT has it"}
 
 // agentsNote is the live agent list. It goes after the conversation, right before the new user
 // turn, so the system prompt and past turns stay a stable prefix the model server can cache.

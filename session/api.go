@@ -56,6 +56,7 @@ const (
 	InTerminal = "terminal"
 	InShalom   = "shalom"
 	InCodex    = "codex"
+	InOther    = "other" // another program on it, like an editor
 )
 
 // OwnerWords says that in a sentence, for a session on the owner's computer.
@@ -65,6 +66,8 @@ func OwnerWords(owner string) string {
 		return "Claude Desktop has this session: it is open there."
 	case InTerminal:
 		return "Claude Code in a terminal has this session: it is open there."
+	case InOther:
+		return "Another program on this computer has this session: it is open there."
 	case InShalom:
 		return "Ask Shalom has this session, not Claude Desktop."
 	case InCodex:
@@ -106,6 +109,8 @@ type Session struct {
 	Handover string `json:"handover,omitempty"`
 	// Owner is who has it, on the owner's computer: InDesktop, InTerminal or InShalom. Empty when nobody has it open.
 	Owner string `json:"owner,omitempty"`
+	// Console: it is open in its console in the app now.
+	Console bool `json:"console,omitempty"`
 	// Worktree: it works in a git worktree of its workspace, on the owner's computer.
 	Worktree bool `json:"worktree,omitempty"`
 	// Waiting is what it needs from the user since it stopped, in few words. Unlike with State needs-you nothing

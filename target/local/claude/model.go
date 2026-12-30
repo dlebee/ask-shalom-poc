@@ -88,9 +88,12 @@ func (c *client) SetModel(ctx context.Context, name string, pick session.ModelPi
 	if err != nil {
 		return err
 	}
+	if err := c.c.free(&r); err != nil {
+		return err
+	}
 	if !r.ours && r.State != session.Asleep {
 		if r.Owner == session.InTerminal {
-			return fmt.Errorf("%s is open in a terminal: change its model there, with /model", r.Name)
+			return fmt.Errorf("%s is open in a terminal: take it over first, or change its model there, with /model", r.Name)
 		}
 		return fmt.Errorf("%s is open in Claude Desktop: change its model there, or take it over first", r.Name)
 	}

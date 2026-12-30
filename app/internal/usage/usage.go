@@ -28,6 +28,8 @@ type Account struct {
 	Error  string  `json:"error,omitempty"`
 	// SignIn: its program is here, and not signed in.
 	SignIn bool `json:"signIn,omitempty"`
+	// Add: it is signed in, and its sessions aren't shown here yet.
+	Add bool `json:"add,omitempty"`
 }
 
 // Limit is a part of the plan that fills up until it starts anew.

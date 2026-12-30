@@ -6,6 +6,7 @@ import type { Model, ModelPick, PaneRef, SessionView, Settings, VoiceSettings } 
 import type { Hand } from './Archive'
 import { ModelUse, errText, modelName, modelWords, useText } from './common'
 import type { Use } from './common'
+import { elsewhere } from './Console'
 
 const own = 'standard'
 
@@ -150,8 +151,6 @@ function ModelButton({ of, open, model, context, what, gpt, onClick }: { of: By;
   )
 }
 
-// On this computer Claude Desktop runs the sessions that are open there, with its own choice.
-const elsewhere = (s?: SessionView) => !!s && ['desktop', 'terminal', 'codex'].includes(s.owner ?? '')
 
 // SessionModelPicker changes the model and effort of one session. s is there for one of this computer. by is its button.
 export function SessionModelPicker({ by, pane, model, context, s, hand, onClose }: { by?: By; pane: PaneRef; model?: string; context?: Use | null; s?: SessionView; hand?: Hand; onClose: () => void }) {
@@ -173,7 +172,7 @@ export function SessionModelPicker({ by, pane, model, context, s, hand, onClose 
   if (elsewhere(s)) return (
     <Popover label={`Model for ${pane.session}`} by={by} onClose={onClose}>
       <b class="pop-title">{modelWords(model) || 'Its model'}</b>
-      <p class="note small">{s!.owner === 'codex' ? 'This session is open in ChatGPT. Change its model there.' : s!.owner === 'terminal' ? 'This session is open in a terminal. Change its model there, with /model.' : `This session is open in Claude Desktop, which runs it. Change its model there${s!.handover ? ', or take it over and change it here' : ''}.`}</p>
+      <p class="note small">{s!.owner === 'codex' ? 'This session is open in ChatGPT. Change its model there.' : s!.owner === 'terminal' ? 'This session is open in a terminal. Take it over to change its model here, or change it there with /model.' : s!.owner === 'other' ? 'This session is open in another program. Change its model there.' : `This session is open in Claude Desktop, which runs it. Change its model there${s!.handover ? ', or take it over and change it here' : ''}.`}</p>
       {s!.handover === 'can' && hand && <button class="btn btn-hi btn-sm" disabled={s!.state === 'running' || s!.state === 'needs-you'} onClick={() => { hand(pane, s!); onClose() }}>Take over</button>}
     </Popover>
   )

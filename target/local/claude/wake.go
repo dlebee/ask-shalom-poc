@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -75,6 +76,7 @@ type job struct {
 	folders                            []string           // it may work in these too
 	look                               []pictures.Picture // sent along
 	asks                               func([]ask)
+	line                               string // the folder for the line to it (line.go)
 }
 
 // ending is how long Claude Code may take to end once it is done.
@@ -146,7 +148,18 @@ func (c *claude) wake(r row, text string, later bool) error {
 // launch starts Claude Code for r. over, if any, is called once that has ended. c.mu is held.
 func (c *claude) launch(r row, j job, over func(error)) error {
 	t := &turn{}
-	j.asks = func(open []ask) {
+	j.asks, j.line = c.asking(t), filepath.Join(c.linesDir(), r.id)
+	run, err := c.start(j)
+	if err != nil {
+		return err
+	}
+	c.follow(r.id, t, run, over)
+	return nil
+}
+
+// asking keeps what a turn waits for the user to say.
+func (c *claude) asking(t *turn) func([]ask) {
+	return func(open []ask) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		t.asks, c.at = open, time.Time{}
@@ -154,13 +167,13 @@ func (c *claude) launch(r row, j job, over func(error)) error {
 			t.leave()
 		}
 	}
-	run, err := c.start(j)
-	if err != nil {
-		return err
-	}
+}
+
+// follow makes that the turn of a session until it has ended. c.mu is held.
+func (c *claude) follow(id string, t *turn, run run, over func(error)) {
 	t.run = run
-	c.turns[r.id], c.at = t, time.Time{}
-	c.working(r.id, run.pid)
+	c.turns[id], c.at = t, time.Time{}
+	c.working(id, run.pid)
 	go func() {
 		err := run.wait()
 		if over != nil {
@@ -168,13 +181,12 @@ func (c *claude) launch(r row, j job, over func(error)) error {
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.working(r.id, 0)
+		c.working(id, 0)
 		t.over, t.asks, c.at = c.now(), nil, time.Time{}
 		if err != nil && !t.left && !t.halt {
 			t.why = err.Error()
 		}
 	}()
-	return nil
 }
 
 // answer gives the user's yes, no or words to the oldest question of a session, if it has one.
@@ -236,7 +248,17 @@ func (j job) args() []string {
 		}
 		args = append(args, "--session-id", j.fork, "--name", j.name)
 	}
-	args = append(args, "--append-system-prompt", inApp, "--allowedTools", paneRule)
+	return append(args, j.howArgs()...)
+}
+
+// consoleArgs are for the same session in its console.
+func (j job) consoleArgs() []string {
+	return append([]string{"--resume", j.id, "--chrome"}, j.howArgs()...)
+}
+
+// howArgs are how it goes on, in both.
+func (j job) howArgs() []string {
+	args := []string{"--append-system-prompt", inApp, "--allowedTools", paneRule}
 	if mode := modeOf(j.mode); mode != "" {
 		args = append(args, "--permission-mode", mode)
 	}
@@ -262,9 +284,9 @@ func ownEnv() (env []string) {
 	return append(env, "ASK_SHALOM_INSIDE=1") // the link stays out of it
 }
 
-// startClaude runs it in a session of its own, writing to a file, so it finishes its work also when the app is
-// closed. It does what the session's mode and the owner's settings allow, and asks the user for anything else; with the app gone
-// nobody can answer, and Claude Code takes that for a no.
+// startClaude runs it in a session of its own, with a line that the app can take up again (line.go), so it goes on also when the
+// app is closed. It does what the session's mode and the owner's settings allow, and asks the user for anything else; with the
+// app gone it waits for that.
 func startClaude(j job) (r run, err error) {
 	bin, err := cli.Find("claude")
 	if err != nil {
@@ -273,62 +295,18 @@ func startClaude(j job) (r run, err error) {
 	cmd := exec.Command(bin, j.args()...)
 	cmd.Dir, cmd.SysProcAttr = j.dir, &syscall.SysProcAttr{Setsid: true}
 	cmd.Env = append(ownEnv(), "ASK_SHALOM_SESSION="+j.name)
-	out, err := os.CreateTemp("", "ask-shalom-*") // private to the owner
+	l, err := connect(j.line, cmd)
 	if err != nil {
 		return r, err
 	}
-	_ = os.Remove(out.Name()) // the two of us have it open; nothing stays behind
-	cmd.Stdout, cmd.Stderr = out, out
-	in, err := cmd.StdinPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
-	if err != nil {
-		_ = out.Close()
-		return r, err
-	}
-	h := &host{in: in, asks: j.asks}
+	h := &host{in: l, asks: j.asks}
 	if err := h.say(message(newID(), j.text, j.look, false)); err != nil {
 		h.other = err.Error()
 	}
 	gone := make(chan error, 1)
 	go func() { gone <- cmd.Wait() }()
-	r.pid, r.stop = cmd.Process.Pid, func() { _ = cmd.Process.Signal(syscall.SIGTERM) }
-	r.more, r.sooner, r.model, r.asks = h.more, h.sooner, h.model, h.mode
-	r.wait = func() error {
-		defer out.Close()
-		var at int64
-		var line []byte
-		buf := make([]byte, 64<<10)
-		read := func() {
-			for {
-				n, _ := out.ReadAt(buf, at)
-				if n == 0 {
-					return
-				}
-				at += int64(n)
-				line = append(line, buf[:n]...)
-				for {
-					l, rest, ok := bytes.Cut(line, []byte("\n"))
-					if !ok {
-						break
-					}
-					h.hear(l)
-					line = append([]byte(nil), rest...)
-				}
-			}
-		}
-		for {
-			select {
-			case err := <-gone:
-				read()
-				h.hear(line)
-				return h.outcome(err)
-			case <-time.After(100 * time.Millisecond):
-				read()
-			}
-		}
-	}
+	r = h.run(cmd.Process.Pid, func() { _ = cmd.Process.Signal(syscall.SIGTERM) })
+	r.wait = func() error { return h.follow(j.line, gone) }
 	return r, nil
 }
 
@@ -347,6 +325,9 @@ type host struct {
 	closed bool
 	idle   bool // it has answered, and does nothing now
 	behind int  // what it has running in the background
+
+	past    bool            // what it hears now was said before the app was restarted (line.go)
+	replied map[string]bool // what it had asked by then, and has its answer
 
 	done  bool
 	why   string // the result, when it is an error
@@ -419,6 +400,9 @@ func (h *host) back(req string, taken bool) {
 		return
 	}
 	delete(h.unread, id)
+	if h.past { // it was given again then
+		return
+	}
 	delete(m, "priority")
 	id = newID()
 	m["uuid"] = id
@@ -531,9 +515,11 @@ func (h *host) later() {
 func (h *host) put(f func([]ask) []ask) {
 	h.mu.Lock()
 	h.open = f(h.open)
-	open := slices.Clone(h.open)
+	open, past := slices.Clone(h.open), h.past
 	h.mu.Unlock()
-	h.asks(open)
+	if !past {
+		h.asks(open)
+	}
 }
 
 func (h *host) drop(id string) {
@@ -581,10 +567,11 @@ func (h *host) hear(line []byte) {
 	case e.Type == "assistant" || e.Type == "user" || e.Subtype == "init":
 		h.idle = false
 	case e.Subtype == "background_tasks_changed":
-		if h.behind = len(e.Tasks); h.behind == 0 && h.idle && !h.closed {
+		if h.behind = len(e.Tasks); h.behind == 0 && h.idle && !h.closed && !h.past {
 			h.later()
 		}
 	}
+	past := h.past
 	h.mu.Unlock()
 	switch e.Type {
 	case "result":
@@ -595,7 +582,9 @@ func (h *host) hear(line []byte) {
 				h.why = "Claude Code stopped with an error"
 			}
 		}
-		h.over()
+		if !past {
+			h.over()
+		}
 	case "control_response":
 		h.mu.Lock()
 		done := h.told[e.Response.ID]
@@ -609,6 +598,9 @@ func (h *host) hear(line []byte) {
 	case "control_cancel_request":
 		h.drop(e.ID)
 	case "control_request":
+		if past && h.replied[e.ID] {
+			return
+		}
 		respond := func(r map[string]any) error {
 			r["request_id"] = e.ID
 			return h.say(map[string]any{"type": "control_response", "response": r})

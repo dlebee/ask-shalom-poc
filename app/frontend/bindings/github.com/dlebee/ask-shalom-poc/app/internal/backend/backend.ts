@@ -36,6 +36,13 @@ export function AddComputer(): $CancellablePromise<$models.Settings> {
 }
 
 /**
+ * AddHere shows the sessions of a program the user has signed in to.
+ */
+export function AddHere(kind: string): $CancellablePromise<void> {
+    return $Call.ByID(724356217, kind);
+}
+
+/**
  * AddPicture, with no target, saves a picture for Shalom itself. Else it saves a picture the user pasted (base64) where the sessions of an agent can open it, and says where
  * that is. The message sent after it names it.
  */
@@ -121,6 +128,14 @@ export function ConfigFiles(): $CancellablePromise<$models.ConfigFile[] | null> 
  */
 export function ConfigsAt(path: string): $CancellablePromise<$models.ConfigFile[] | null> {
     return $Call.ByID(2117110678, path);
+}
+
+/**
+ * Console opens the console of a session, its own program with all its commands, in a terminal of that size inside the app. It
+ * is for RunRead and the others. One that is open already is given again.
+ */
+export function Console(p: $models.PaneRef, cols: number, rows: number): $CancellablePromise<string> {
+    return $Call.ByID(82783453, p, cols, rows);
 }
 
 export function Conversation(p: $models.PaneRef): $CancellablePromise<$models.Conversation> {

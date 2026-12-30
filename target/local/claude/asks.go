@@ -62,6 +62,9 @@ func (c *client) SetAsks(ctx context.Context, name, mode string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.c.free(&r); err != nil {
+		return err
+	}
 	if !r.ours && r.State != session.Asleep {
 		return fmt.Errorf("%s is open in Claude: change it there, or take it over first", r.Name)
 	}

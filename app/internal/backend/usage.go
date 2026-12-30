@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/signin"
 	"github.com/dlebee/ask-shalom-poc/app/internal/usage"
+	"github.com/dlebee/ask-shalom-poc/target"
+	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
 // How old what is shown may get: by itself, and when the user opens it.
@@ -32,6 +35,30 @@ type UsageView struct {
 
 // Usage: opened, the user looks at it, and it should be new. An account that doesn't answer keeps what it had.
 func (b *Backend) Usage(opened bool) UsageView {
+	v := b.usage(opened)
+	v.Accounts = slices.Clone(v.Accounts)
+	for i, a := range v.Accounts {
+		v.Accounts[i].Add = b.w.Mode == "real" && a.Name == usage.Grok && !a.SignIn && len(a.Limits) > 0 && !b.showsHere("grok")
+	}
+	return v
+}
+
+// showsHere: the sessions of that program on this computer are shown.
+func (b *Backend) showsHere(kind string) bool {
+	return slices.ContainsFunc(b.st.get().Targets, func(r target.Ref) bool { return isComputer(r) && slices.Contains(local.Shown(r), kind) })
+}
+
+// AddHere shows the sessions of a program the user has signed in to.
+func (b *Backend) AddHere(kind string) error {
+	s, err := b.ShowProgram(kind, true)
+	if err == nil {
+		b.emit(EventSettings, s)
+		b.emit(EventAgents, b.agents(context.Background()))
+	}
+	return err
+}
+
+func (b *Backend) usage(opened bool) UsageView {
 	b.plans.mu.Lock()
 	defer b.plans.mu.Unlock()
 	if b.w.Usage == nil {
@@ -94,6 +121,9 @@ func (b *Backend) SignInHere(name string) error {
 				b.plans.mu.Lock()
 				b.plans.at = time.Time{} // ask anew
 				b.plans.mu.Unlock()
+				if err == nil && c.Code == 0 { // signed in to use it
+					_ = b.AddHere("grok")
+				}
 				return
 			}
 			at = c.At

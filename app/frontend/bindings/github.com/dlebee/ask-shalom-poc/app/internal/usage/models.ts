@@ -14,6 +14,11 @@ export interface Account {
      * SignIn: its program is here, and not signed in.
      */
     "signIn"?: boolean;
+
+    /**
+     * Add: it is signed in, and its sessions aren't shown here yet.
+     */
+    "add"?: boolean;
 }
 
 /**

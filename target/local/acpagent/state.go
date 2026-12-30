@@ -24,6 +24,7 @@ const (
 	fresh    = 3 * time.Second  // a list this young is used again
 	again    = 30 * time.Second // and when it failed, or nobody is signed in, it is asked for again after this
 	slow     = 4 * time.Second
+	starts   = 45 * time.Second    // for its first list: Grok Build looks for updates and more then
 	keepFor  = 14 * 24 * time.Hour // older ones are left out
 	most     = 60                  // there can be thousands, of scripts
 	openWait = 30 * time.Second
@@ -42,6 +43,7 @@ type state struct {
 	rows      []row
 	at        time.Time
 	bad       error             // of the last list
+	reading   chan struct{}     // closed when the list under way is there
 	ids       map[string]string // every name seen -> its conversation
 
 	near func(context.Context) []session.Workspace
@@ -154,10 +156,41 @@ func (p *Program) list(ctx context.Context) ([]row, error) {
 		}
 		return p.states(rows), nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, slow)
+	// Nobody waits long for it, but it goes on: the next one to ask gets it.
+	p.mu.Lock()
+	done := p.reading
+	if done == nil {
+		done = make(chan struct{})
+		p.reading = done
+		go p.reads(done)
+	}
+	p.mu.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	case <-time.After(slow):
+	}
+	p.mu.Lock()
+	out, rows, bad, still := p.signedOut, p.rows, p.bad, p.reading != nil
+	p.mu.Unlock()
+	switch {
+	case out:
+		return nil, p.say(acp.ErrSignIn, "")
+	case rows != nil:
+		return p.states(rows), nil
+	case still:
+		return nil, fmt.Errorf("%s is still starting", p.name)
+	}
+	return nil, bad
+}
+
+func (p *Program) reads(done chan struct{}) {
+	ctx, cancel := context.WithTimeout(context.Background(), starts)
 	defer cancel()
 	got, err := p.read(ctx)
 	p.mu.Lock()
+	p.reading = nil
+	defer close(done)
 	p.at, p.bad = p.now(), err
 	if err == nil {
 		p.rows = got
@@ -165,21 +198,12 @@ func (p *Program) list(ctx context.Context) ([]row, error) {
 			p.ids[r.Name] = r.id
 		}
 	}
-	rows = p.rows
-	out = p.signedOut
-	c := p.conn
+	out, c := p.signedOut, p.conn
 	p.mu.Unlock()
 	p.release(c)
 	if out && c != nil { // the owner may sign in meanwhile; only a new process sees that
 		c.Stop()
 	}
-	if out {
-		return nil, p.say(acp.ErrSignIn, "")
-	}
-	if err != nil && rows == nil {
-		return nil, err
-	}
-	return p.states(rows), nil
 }
 
 // release closes what wasn't used for a while.

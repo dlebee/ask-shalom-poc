@@ -197,8 +197,17 @@ func (c *client) sendTo(ctx context.Context, name, text string, later bool) (str
 	if err != nil {
 		return "", err
 	}
+	if err := c.c.free(&r); err != nil {
+		return "", fmt.Errorf("not sent: %w", err)
+	}
 	if r.State == string(v1.SessionNeedsYou) && r.AskThere {
 		return "", fmt.Errorf("not sent: %s is asking you something. Answer it in Claude first", r.Name)
+	}
+	c.c.mu.Lock()
+	lost := !c.c.turns[r.id].atWork() && c.c.leftRunning(r.id, r.pid)
+	c.c.mu.Unlock()
+	if lost {
+		return "", fmt.Errorf("not sent: %s is still busy with what it got before Ask Shalom was restarted. Send it again once that is done", r.Name)
 	}
 	if r.ours || r.State == session.Asleep {
 		if text = strings.TrimSpace(text); text == "" {
@@ -210,10 +219,10 @@ func (c *client) sendTo(ctx context.Context, name, text string, later bool) (str
 		return r.id, c.c.wake(r, text, later)
 	}
 	box := c.c.box(r)
-	if box == "" && c.c.leftRunning(r.id, r.pid) {
-		return "", fmt.Errorf("not sent: %s is still busy with what it got before Ask Shalom was restarted. Send it again once that is done", r.Name)
-	}
 	if box == "" {
+		if r.Handover == session.CanHandOver {
+			return "", fmt.Errorf("not sent: %s is open in a terminal. Take it over to go on with it here", r.Name)
+		}
 		if LinkState(ClaudeDir()) == LinkMissing {
 			return "", fmt.Errorf("not sent: %s is open in Claude right now. To write to open sessions from here, install the extension in Settings, next to This Mac", r.Name)
 		}
@@ -265,7 +274,21 @@ func put(box, kind string, at time.Time, text string) (string, error) {
 // given to it wait for their turn, so its answer to something earlier isn't taken for the answer to them.
 func (c *claude) waiting(r *row) {
 	r.Handover = c.handover(*r)
-	defer func() { r.Owner = c.owner(*r) }()
+	defer func() {
+		r.Owner = c.owner(*r)
+		if r.Handover == "" {
+			r.Handover = c.handover(*r)
+		}
+	}()
+	if pid := c.console(r.id); pid != 0 {
+		if r.console, r.Console = true, true; r.State == session.Asleep { // just starting
+			r.State = string(v1.SessionIdle)
+		}
+		if r.State == string(v1.SessionNeedsYou) {
+			r.Ask, r.AskThere = c.askedThere(r.id), true
+		}
+		return
+	}
 	t := c.turns[r.id]
 	if t.atWork() && !t.left {
 		if r.ours, r.State = true, string(v1.SessionRunning); len(t.asks) > 0 {
@@ -288,15 +311,15 @@ func (c *claude) waiting(r *row) {
 	if !t.atWork() {
 		delete(c.turns, r.id) // opened in Claude since
 	}
+	if c.leftRunning(r.id, r.pid) { // and the line to it is lost
+		r.ours = true
+		return
+	}
 	if c.box(*r) == "" {
 		r.Note = CantReceive
 	}
 	if r.State == string(v1.SessionNeedsYou) {
-		var said []session.Message
-		if chat, err := c.talk.read(transcript(c.home, r.id)); err == nil {
-			said = chat.Messages
-		}
-		r.Ask, r.AskThere = question(said), true
+		r.Ask, r.AskThere = c.askedThere(r.id), true
 	}
 	s, ok := c.sent[r.id]
 	if !ok {
@@ -344,6 +367,15 @@ func (c *claude) waiting(r *row) {
 		return
 	}
 	r.State = string(v1.SessionRunning)
+}
+
+// askedThere is what a session asks in its own program.
+func (c *claude) askedThere(id string) string {
+	chat, err := c.talk.read(transcript(c.home, id))
+	if err != nil {
+		return question(nil)
+	}
+	return question(chat.Messages)
 }
 
 // asked is where the text is in the conversation, -1 when it hasn't arrived.

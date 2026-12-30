@@ -46,6 +46,9 @@ func (c *claude) keepForks(all []record) error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(c.forksFile()), 0o700); err != nil {
+		return err
+	}
 	tmp := c.forksFile() + ".new"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
@@ -146,6 +149,9 @@ func (c *claude) owed(rows []row) {
 
 // report gives the session a fork is from its last words, once that one is done with what it is doing itself.
 func (c *client) report(to, fork, name string, failed error) {
+	for c.c.inConsole(to) { // the user is typing there: that isn't taken from them for this
+		time.Sleep(3 * time.Second)
+	}
 	_, _ = c.c.changeFork(fork, func(r *record) { r.Told = true })
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -178,7 +184,7 @@ func (c *client) report(to, fork, name string, failed error) {
 
 // desktops is its id in Claude Desktop, empty for one of ours.
 func (r record) desktops() string {
-	if strings.HasPrefix(r.ID, forkIDs) {
+	if r.own() {
 		return ""
 	}
 	return r.ID

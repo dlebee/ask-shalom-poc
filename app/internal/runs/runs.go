@@ -211,6 +211,26 @@ func (a *All) Read(ctx context.Context, id string, from int64) (Chunk, error) {
 	}
 }
 
+// PID is its process, 0 when it is gone.
+func (a *All) PID(id string) int {
+	if r, err := a.get(id); err == nil && !r.ended() {
+		return r.cmd.Process.Pid
+	}
+	return 0
+}
+
+// Of is the run with that process, empty when there is none.
+func (a *All) Of(pid int) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for id, r := range a.byID {
+		if r.cmd.Process.Pid == pid && !r.ended() {
+			return id
+		}
+	}
+	return ""
+}
+
 // Write is what the user types, key by key.
 func (a *All) Write(id, keys string) error {
 	r, err := a.get(id)

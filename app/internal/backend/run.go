@@ -31,6 +31,35 @@ func (b *Backend) Run(p PaneRef, command string, cols, rows int) (string, error)
 	return b.runs.Start(dir, command, cols, rows)
 }
 
+// Console opens the console of a session, its own program with all its commands, in a terminal of that size inside the app. It
+// is for RunRead and the others. One that is open already is given again.
+func (b *Backend) Console(p PaneRef, cols, rows int) (string, error) {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return "", err
+	}
+	defer sc.Close()
+	c, ok := sc.(target.Consoler)
+	if !ok {
+		return "", errors.New("this session has no console")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	pid, err := c.Console(ctx, p.Session, func(dir, command string) (int, error) {
+		id, err := b.runs.Start(dir, command, cols, rows)
+		return b.runs.PID(id), err
+	})
+	if err != nil {
+		return "", err
+	}
+	id := b.runs.Of(pid)
+	if id == "" {
+		return "", errors.New("the console closed at once. Try again")
+	}
+	b.emit(EventAgents, b.agents(context.Background()))
+	return id, nil
+}
+
 // RunRead waits for what a command writes after that place, and gives it as it is, for a terminal to show.
 func (b *Backend) RunRead(ctx context.Context, id string, from int64) (runs.Chunk, error) {
 	return b.runs.Read(ctx, id, from)
