@@ -117,6 +117,12 @@ func NewWorld(seed bool) *World {
 				}
 			}
 			fs.said = []session.Message{{Role: "you", Text: "Where were we?"}, {Role: "agent", Text: "Working on " + s[0] + ". What I found is in `out/report.html`, the plan in `out/plan.md`."}}
+			if s[0] == "Compare two payment libraries" {
+				fs.Page, fs.Note, fs.Count = &session.Page{Path: "/Users/you/storefront/out/pane-dashboard.html"}, "Timing both libraries", &session.Count{Done: 3, Total: 8}
+			}
+			if s[0] == "Checkout fix, take two" {
+				fs.said = append(fs.said, session.Message{Role: "agent", Text: "17 of 540 orders moved so far."})
+			}
 			if step := map[string]string{"Storefront redesign": "Bash: git push origin redesign", "Checkout fix, take two": "Edit: /Users/you/storefront/src/payment.tsx"}[s[0]]; step != "" {
 				fs.said = append(fs.said, session.Message{Role: "tool", Text: step})
 			}

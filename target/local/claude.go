@@ -227,7 +227,7 @@ func (c *claude) once(list []listing) (out []listing) {
 		t := c.turns[s.ID]
 		mine := t.atWork() && s.PID == t.run.pid
 		away := c.taken(s.ID)
-		if away && !mine { // Claude's own process for it only waits until it is given back
+		if away && !mine && !c.leftRunning(s.ID, s.PID) { // Claude's own process for it only waits until it is given back
 			s.Status, s.PID = session.Asleep, 0
 		}
 		if t.atWork() && !mine && !away {

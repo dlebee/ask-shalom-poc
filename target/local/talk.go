@@ -92,12 +92,12 @@ func (t *talk) read(path string) (session.Chat, error) {
 	if from > 0 {
 		_, _ = in.ReadBytes('\n') // the rest of a line cut in two
 	}
-	msgs, steps, err := said(in)
+	msgs, calls, err := said(in)
 	if err != nil {
 		return none, err
 	}
 	t.path, t.size, t.mod = path, st.Size(), st.ModTime()
-	t.chat = session.Chat{Available: true, Messages: msgs, Steps: steps}
+	t.chat = session.Chat{Available: true, Messages: msgs, Steps: calls.last, Plan: calls.plan.now(), Printed: calls.printed}
 	return t.chat, nil
 }
 
@@ -113,8 +113,8 @@ var passedOn = regexp.MustCompile(`(?s)^(?:The [\w-]+ plugin sent a message:\s*|
 	`(.*?)(?:\s*This is how Claude Code surfaces a prompt a plugin submits.*|\s*(?:<artifact-content-authored-by-others/>.*)?</cross-session-message>.*)?$`)
 
 // said does what program/claude does with jq inside an agent: keeps what was said and the names of the
-// tools used, and leaves out results, thinking, subagents and Claude Code's own notes.
-func said(in *bufio.Reader) ([]session.Message, []string, error) {
+// tools used, and leaves out results, thinking, subagents and Claude Code's own notes. The last of the calls are the steps to show.
+func said(in *bufio.Reader) ([]session.Message, *calls, error) {
 	var kept []string
 	calls := &calls{open: map[string]call{}}
 	for {
@@ -135,7 +135,8 @@ func said(in *bufio.Reader) ([]session.Message, []string, error) {
 	if len(calls.open) == 0 && len(msgs) > 0 && msgs[len(msgs)-1].Role != session.RoleTool {
 		steps = nil
 	}
-	return append([]session.Message{}, msgs[max(0, len(msgs)-mostSaid):]...), steps, nil
+	calls.last = steps
+	return append([]session.Message{}, msgs[max(0, len(msgs)-mostSaid):]...), calls, nil
 }
 
 // call is a tool that was used, until its result comes.
@@ -150,6 +151,9 @@ type calls struct {
 	of   string // the answer
 	last []string
 	step map[string]string // of those in last
+
+	plan    plan
+	printed string // the end of the last result
 }
 
 func (c *calls) use(answer, id string, u call) {
@@ -271,9 +275,15 @@ func entry(line []byte, calls *calls) []session.Message {
 		case "tool_use":
 			m.Role, m.Text = session.RoleTool, p.Name+": "+used(p.Input)
 			calls.use(l.Message.ID, p.ID, call{p.Name, p.Input})
+			if plans(p.Name) {
+				calls.plan.update(p.Input)
+			}
 		case "tool_result":
 			of, ok := calls.open[p.Of]
 			delete(calls.open, p.Of)
+			if t := printed(p.Said); ok && t != "" && !plans(of.name) {
+				calls.printed = t
+			}
 			if s, isText := p.Said.(string); ok && isText && l.Denial == "automode-blocked" {
 				m.Role, m.Text, m.Blocked = session.RoleBlocked, "Stopped by auto mode: "+of.name+" "+used(of.in), blocked(of.name, of.in, s)
 			}

@@ -35,6 +35,14 @@ export interface Context {
 }
 
 /**
+ * Count is how many of how many.
+ */
+export interface Count {
+    "done": number;
+    "total": number;
+}
+
+/**
  * Helper is a sub-agent that a session gave a task to.
  */
 export interface Helper {

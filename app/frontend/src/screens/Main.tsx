@@ -20,7 +20,7 @@ import { said } from './Pictures'
 import { Divider, Tiles, useSize } from './Divider'
 import { LatelySlider, useLately } from './Lately'
 import { letters, Peek, RAIL } from './Rail'
-import { FileList, FileViewer, Files, LivePage } from './Files'
+import { FileList, FileViewer, Files, PanePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
 
 const SpaceView = lazy(() => import('./Space')) // three.js comes only when it is wanted
@@ -553,14 +553,7 @@ function Live({ agents, focus, file, onFile, onOpen }: {
 function LiveSession({ s, pane, workspace, own, file, small, onFile, onOpen }: { s: SessionView; pane: PaneRef; workspace: string; own: boolean; file: string; small?: boolean; onFile: (path: string) => void; onOpen: () => void }) {
   const talk = useConversation(pane)
   const [list, setList] = useState(false)
-  const [choice, setChoice] = useState<'chat' | 'page' | null>(null)
   const page = talk?.page
-  useEffect(() => setChoice(null), [page?.path]) // a new page comes forward
-  // The page is what the agent wants you to see, unless it asks you something.
-  const view = !page ? 'chat' : choice ?? (talk?.state === 'needs-you' ? 'chat' : 'page')
-  const onPage = !!page && (file === page.path || (!file && !list && view === 'page'))
-  const pick = (v: 'chat' | 'page') => { onFile(''); setList(false); setChoice(v) }
-  if (onPage) file = '' // the page Shalom opens is the live one
   const made = (talk?.files ?? []).filter((f) => f.listed)
   return (
     <div class={`pane${small ? ' small-pane' : ''}`}>
@@ -569,19 +562,13 @@ function LiveSession({ s, pane, workspace, own, file, small, onFile, onOpen }: {
         {talk?.state && <StateText state={talk.state} />}
         <span class="grow" />
         {talk && !talk.error && <SessionModel pane={pane} model={talk.model} context={talk.context} s={own ? s : undefined} />}
-        {page && (
-          <div class="seg" role="group" aria-label="View">
-            <button aria-pressed={!list && !onPage} onClick={() => pick('chat')}>Chat</button>
-            <button aria-pressed={onPage} onClick={() => pick('page')}>Page</button>
-          </div>
-        )}
         {made.length > 0 && !small && <button class="btn btn-outline btn-sm" aria-pressed={list} onClick={() => setList(!list)}>Files {made.length}</button>}
         <button class="btn btn-outline btn-sm" onClick={onOpen}>Open</button>
       </div>}
-      {!file && <PaneNote note={talk?.note} progress={talk?.progress} />}
+      {!file && <PaneNote note={talk?.note} progress={talk?.progress} count={talk?.count} />}
+      {!file && page && <PanePage pane={pane} page={page} onOpen={() => onFile(page.path)} />}
       <Files.Provider value={{ files: talk?.files ?? [], open: onFile }}>
       {file ? <FileViewer key={file} pane={pane} path={file} onClose={() => onFile('')} />
-        : onPage ? <LivePage key={page!.path} pane={pane} page={page!} />
         : !own && talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
         : list ? <FileList files={made} />
         : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={(talk?.sent ?? []).map((x) => x.text)} late={(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)} onSeen={() => {}} onNow={(t) => void Backend.SendNow(pane, t).catch(() => {})}
@@ -610,13 +597,13 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
-  const [choice, setChoice] = useState<'chat' | 'page' | 'term' | 'files' | null>(null)
+  const [choice, setChoice] = useState<'chat' | 'term' | 'files' | null>(null)
   const [file, setFile] = useState('')
   const talk = useConversation(pane)
   // A session the program keeps no record of only has its terminal.
   const noChat = !own && !!talk && !talk.error && !talk.available
   const page = talk?.page
-  const view = choice === 'page' && page ? 'page' : noChat ? 'term' : choice && choice !== 'page' ? choice : 'chat'
+  const view = noChat ? 'term' : choice ?? 'chat'
   const made = (talk?.files ?? []).filter((f) => f.listed)
   const [late, setLate] = useState<string[]>([]) // of those, the ones for when it is done
   const [soon, setSoon] = useState<string[]>([]) // and of those, the ones that shall not wait after all
@@ -641,9 +628,8 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
     setError('')
     try { await Backend.AnswerSession(pane, approve) } catch (err) { setError(errText(err)) }
   }
-  // A file, or the page the agent shows, stands to the right of the conversation. Without the room for both it is in its place.
-  const right = file ? <FileViewer key={file} beside pane={pane} path={file} onClose={() => setFile('')} />
-    : view === 'page' ? <LivePage key={page!.path} pane={pane} page={page!} onClose={() => setChoice('chat')} /> : null
+  // A file stands to the right of the conversation. Without the room for both it is in its place.
+  const right = file ? <FileViewer key={file} beside pane={pane} path={file} onClose={() => setFile('')} /> : null
   const share = useSize('viewer', 55, 100) // of the width, in %
   const body = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(true)
@@ -662,9 +648,8 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
         </div>
         <div class="head-tools">
         {talk && !talk.error && (!own || it) && <SessionModel pane={pane} model={talk.model} context={talk.context} s={own ? it : undefined} hand={hand} />}
-        {(!own || page || made.length > 0) && <div class="seg" role="group" aria-label="View">
+        {(!own || made.length > 0) && <div class="seg" role="group" aria-label="View">
           <button aria-pressed={view === 'chat'} disabled={noChat} title={noChat ? 'This session keeps no conversation to show' : undefined} onClick={() => { setFile(''); setChoice('chat') }}>Chat</button>
-          {page && <button aria-pressed={view === 'page'} onClick={() => { setFile(''); setChoice('page') }}>Page</button>}
           {(!own || made.length > 0) && !noChat && <button aria-pressed={view === 'files'} onClick={() => { setFile(''); setChoice('files') }}>Files{made.length > 0 ? ` ${made.length}` : ''}</button>}
           {!own && <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>}
         </div>}
@@ -681,6 +666,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
       <Files.Provider value={{ files: talk?.files ?? [], open: setFile }}>
       <div class="split" ref={body}>
         {(!right || wide) && <div class="split-talk">
+          {(talk?.note || page) && <div class="pane-line"><PaneNote note={talk?.note} progress={talk?.progress} count={talk?.count} />{page && !file && <PanePage pane={pane} page={page} onOpen={() => setFile(page.path)} />}</div>}
       {waits && waits !== done && sent.length === 0 && <div class="waits-line">
         <span class="dot dot-needs-you" />
         <span>It stopped here, waiting for you: <q>{waits}</q></span>

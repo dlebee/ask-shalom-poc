@@ -41,9 +41,10 @@ type Settings struct {
 // BackgroundModels: Model is for all jobs of shalom/background, Each has the jobs with one of their own. An empty Model is the
 // small one on this Mac, OffModel none.
 type BackgroundModels struct {
-	Model session.ModelPick            `json:"model"`
-	Each  map[string]session.ModelPick `json:"each,omitempty"`
-	Every int                          `json:"every"` // seconds between two rounds of reading new answers; 0: as soon as there is one
+	Model  session.ModelPick            `json:"model"`
+	Each   map[string]session.ModelPick `json:"each,omitempty"`
+	Every  int                          `json:"every"`  // seconds between two rounds of reading new answers; 0: as soon as there is one
+	Follow int                          `json:"follow"` // seconds between two looks at how far those at work are; 0 is 30
 }
 
 const OffModel = "off"

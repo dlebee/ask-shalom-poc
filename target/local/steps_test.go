@@ -33,7 +33,7 @@ func TestSteps(t *testing.T) {
 		if c.more != "" {
 			lines = append(lines, c.more)
 		}
-		if _, got, err := said(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n")))); err != nil || !slices.Equal(got, c.want) {
+		if _, got, err := said(bufio.NewReader(strings.NewReader(strings.Join(lines, "\n")))); err != nil || !slices.Equal(got.last, c.want) {
 			t.Fatalf("%q %v", got, err)
 		}
 	}

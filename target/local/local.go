@@ -145,8 +145,10 @@ func (c *client) List(ctx context.Context) ([]session.Session, error) {
 		return nil, err
 	}
 	out := make([]session.Session, len(rows))
+	panes := c.c.panes()
 	for i, r := range rows {
 		out[i] = r.Session
+		panes[r.id].on(&out[i])
 	}
 	return out, nil
 }

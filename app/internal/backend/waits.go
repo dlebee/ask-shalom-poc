@@ -117,6 +117,9 @@ func (b *Backend) SetBackground(m BackgroundModels) (Settings, error) {
 	if m.Every < 0 || m.Every > 3600 {
 		return b.st.get(), fmt.Errorf("every %d seconds: it can be up to an hour", m.Every)
 	}
+	if m.Follow != 0 && (m.Follow < 5 || m.Follow > 3600) {
+		return b.st.get(), fmt.Errorf("every %d seconds: it can be from 5 seconds to an hour", m.Follow)
+	}
 	return b.st.update(func(s *Settings) { s.Background = m })
 }
 

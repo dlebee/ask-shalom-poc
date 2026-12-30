@@ -47,6 +47,13 @@ func (c *claude) working(id string, pid int) {
 	_ = os.WriteFile(c.runFile(id), []byte(strconv.Itoa(pid)), 0o600)
 }
 
+// leftRunning: this is a Claude Code that Ask Shalom started for the session, but not since the app was opened. It finishes
+// what it is doing, and nobody else may go on with the session until then.
+func (c *claude) leftRunning(id string, pid int) bool {
+	b, err := os.ReadFile(c.runFile(id))
+	return err == nil && pid != 0 && strings.TrimSpace(string(b)) == strconv.Itoa(pid)
+}
+
 // can says whether the link in a session does more than take messages.
 func (a aboutFile) can(what string) bool {
 	for _, x := range strings.Fields(a.Can) {

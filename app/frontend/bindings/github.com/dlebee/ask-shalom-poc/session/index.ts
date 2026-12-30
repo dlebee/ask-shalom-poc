@@ -4,6 +4,7 @@
 export type {
     Blocked,
     Context,
+    Count,
     Helper,
     Message,
     Model,

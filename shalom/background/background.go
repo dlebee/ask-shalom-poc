@@ -1,5 +1,5 @@
 // Package background has a model do small jobs nobody waits for, about what sessions said last: whether one waits for the
-// user, and what the user could answer. Any model will do; the small one on this machine costs nothing.
+// user, what the user could answer, and how far one at work is. Any model will do; the small one on this machine costs nothing.
 package background
 
 import (
@@ -18,9 +18,10 @@ const (
 	Waiting = "waiting" // does a session wait for the user
 	Replies = "replies" // where it stands, and what to answer
 	News    = "news"    // what several agents had to say, in one
+	Doing   = "doing"   // what a session at work does, and how far it is
 )
 
-var Jobs = []string{Waiting, Replies, News}
+var Jobs = []string{Waiting, Replies, News, Doing}
 
 // structured is a model that can be held to a JSON schema.
 type structured interface {

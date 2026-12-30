@@ -18,13 +18,13 @@ export function StateText({ state }: { state: string }) {
 }
 
 // The status line an agent wrote on its pane.
-export function PaneNote({ note, progress }: { note?: string; progress?: number | null }) {
+export function PaneNote({ note, progress, count }: { note?: string; progress?: number | null; count?: { done: number; total: number } | null }) {
   if (!note && progress == null) return null
   return (
     <div class="pane-note">
       {note && <span>{note}</span>}
       {progress != null && <span class="pane-bar" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${progress}%` }} /></span>}
-      {progress != null && <span>{progress}%</span>}
+      {progress != null && <span>{count ? `${count.done}/${count.total}` : `${progress}%`}</span>}
     </div>
   )
 }

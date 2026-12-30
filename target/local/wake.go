@@ -187,7 +187,16 @@ const inApp = `You run inside Ask Shalom, an app on the user's Mac. When a comma
 
 ~/.shalom/terminal '<command>'
 
-It opens a terminal inside the app, in front of the user, waits until the command is over, prints its output and gives its exit code. Use it for a password, a sign-in, an interactive program, and for anything that needs the user's Touch ID or 1Password approval, such as the first SSH login or git push with a key kept there: 1Password only shows its prompt for the app in front, and a login from your own shell times out unseen. Say what they are about to approve before you run it. Something that stays open, like shared SSH logins, runs with it in the background. Never open Terminal, iTerm or another terminal app, or a .command file. Everything else runs in your own shell as usual, and all the permission rules hold for commands run this way too.`
+It opens a terminal inside the app, in front of the user, waits until the command is over, prints its output and gives its exit code. Use it for a password, a sign-in, an interactive program, and for anything that needs the user's Touch ID or 1Password approval, such as the first SSH login or git push with a key kept there: 1Password only shows its prompt for the app in front, and a login from your own shell times out unseen. Say what they are about to approve before you run it. Something that stays open, like shared SSH logins, runs with it in the background. Never open Terminal, iTerm or another terminal app, or a .command file. Everything else runs in your own shell as usual, and all the permission rules hold for commands run this way too.
+
+The user also sees all their sessions as robots in a 3D view, with a small card over each. In work of more than a few minutes, write on yours when you get to a new stage, and now and then while you go through many things:
+
+~/.shalom/pane 'Moving the orders' 17/540
+
+The second part is how far you are, a count or a percentage like 60; leave it out when you don't know. Under 60 characters, never a secret. When a picture says more, put one small .html file there: ~/.shalom/pane --page FILE.html. It is shown 320 by 180 pixels, always that small, so design it for that: one thing at a glance, big type, no scrolling, everything in the one file, nothing loaded from elsewhere. It follows the file. A report or anything longer is not for the pane: write it as a file and name it in your answer. If the command fails, go on without it, and don't mention the pane in your answers.`
+
+// paneRule lets it write there without asking: that command and nothing else. All it does is show the text in the app.
+const paneRule = "Bash(~/.shalom/pane:*)"
 
 // args has it ask as much as it does in Claude Desktop, so also when the user picked auto mode there. Only
 // "never ask" isn't taken over: that becomes auto, where Claude still looks at what it is about to do. A session
@@ -195,7 +204,7 @@ It opens a terminal inside the app, in front of the user, waits until the comman
 func (j job) args() []string {
 	args := []string{"-p", "--resume", j.id, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
 		"--permission-prompt-tool", "stdio", "--chrome"} // the user's own browser, as Claude Desktop gives it
-	args = append(args, "--append-system-prompt", inApp)
+	args = append(args, "--append-system-prompt", inApp, "--allowedTools", paneRule)
 	mode := j.mode
 	switch mode {
 	case "bypassPermissions":

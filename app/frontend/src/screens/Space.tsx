@@ -2,12 +2,13 @@
 import { layLabels, type Label } from '../labels'
 import { askLine } from '../ask'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import type { AgentView, AppInfo, PaneRef, SessionView } from '../api'
+import { Backend, type AgentView, type AppInfo, type PaneRef, type SessionView } from '../api'
 import { agentColor } from '../agentColor'
 import { type Doing, doing, doingAll } from '../doing'
 import { type Bot, FLY, Space, type Area } from '../space'
 import { HOME, byWorkspace, madeFrom, shownState } from '../workspaces'
 import { useConversation } from './Chat'
+import { MiniPage } from './Files'
 import type { Hand, OpenMenu, SetDone } from './Archive'
 import { Avatar, modelName, modelWords } from './common'
 import { OwnerMark, ownerWords } from './Owner'
@@ -15,6 +16,10 @@ import { LatelySlider, type useLately } from './Lately'
 import { Wheel, followRobot } from './Wheel'
 
 const WATCHED = 12
+
+// The small card over a robot: how far it is, or the page the session put there.
+const barOf = (s: SessionView) => { const d = s.doing; return shownState(s) === 'running' && d?.total ? { text: d.percent ? `${d.done ?? 0}%` : `${(d.done ?? 0).toLocaleString('en')} / ${d.total.toLocaleString('en')}`, part: ((d.done ?? 0) / d.total) * 100 } : null }
+const PAGE = 0.4 // of 320 by 180
 
 type One = { key: string; pane: PaneRef; s: SessionView; doing: Doing; forks: One[]; more: number }
 
@@ -35,6 +40,9 @@ function Watch({ pane, helped, onStep }: { pane: PaneRef; helped: boolean; onSte
   return null
 }
 
+// told puts what the session wrote, or the background model found, in place of its bare last step.
+const told = (d: Doing, s: SessionView): Doing => (shownState(s) === 'running' && s.doing?.text ? { ...d, text: s.doing.text } : d)
+
 const calm = (s: SessionView): Doing => {
   switch (shownState(s)) {
     case 'needs-you': return { kind: 'wait', text: s.waiting || askLine(s.ask ?? '') || 'Needs you' }
@@ -52,7 +60,13 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
 }) {
   const host = useRef<HTMLDivElement>(null)
   const space = useRef<Space | null>(null)
-  const labels = useRef(new Map<string, HTMLElement>())
+  const labels = useRef(new Map<string, HTMLElement>()), cards = useRef(new Map<string, HTMLElement>())
+  useEffect(() => { // it is only found out while somebody looks
+    const look = () => { if (!document.hidden) void Backend.Follow() }
+    look()
+    const t = setInterval(look, 20_000)
+    return () => clearInterval(t)
+  }, [])
   const [steps, setSteps] = useState<Record<string, Doing>>({})
   const [error, setError] = useState('')
   const down = useRef({ x: 0, y: 0 })
@@ -64,7 +78,7 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
     // The first layer of forks always shows, what is under those once it is clicked.
     const one = (s: SessionView, deep = 0, up: string[] = []): One => {
       const k = `${key}/${s.name}`, forks = up.includes(s.name) ? [] : madeFrom(a, s), shows = deep === 0 || open[k]
-      return { key: k, s, pane: { target: a.target, namespace: a.namespace, agent: a.name, session: s.name }, doing: (shownState(s) === 'running' && steps[k]) || calm(s), forks: shows ? forks.map((f) => one(f, deep + 1, [...up, s.name])) : [], more: deep === 0 ? 0 : forks.length }
+      return { key: k, s, pane: { target: a.target, namespace: a.namespace, agent: a.name, session: s.name }, doing: told((shownState(s) === 'running' && steps[k]) || calm(s), s), forks: shows ? forks.map((f) => one(f, deep + 1, [...up, s.name])) : [], more: deep === 0 ? 0 : forks.length }
     }
     // In the order of names, so that nobody jumps around while you look.
     const folders = byWorkspace(a).filter((g) => g.sessions.length > 0).sort((x, y) => x.name.localeCompare(y.name))
@@ -113,10 +127,20 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
           }
         } else nudged.current = ''
         const says = new Map(now.current.map((o) => [o.key, o]))
+        for (const p of spots) { // the cards stand over what the robots do, and take that room from the labels
+          const c = cards.current.get(p.key)
+          if (!c) continue
+          const tall = p.body.b - p.body.t, k = Math.max(0.45, Math.min(1, p.room / 170)), page = !!c.dataset.page
+          const wide = (page ? 320 * PAGE + 6 : 112) * k, high = (page ? 180 * PAGE + (c.dataset.bar ? 30 : 6) : 34) * k, top = p.body.t - tall * (page ? 0.06 : 0.42) - high
+          c.style.transform = `translate(${((p.body.l + p.body.r) / 2 - wide / 2).toFixed(1)}px, ${top.toFixed(1)}px) scale(${k.toFixed(3)})`
+          c.style.zIndex = p.far === Infinity ? '0' : String(Math.max(1, 1000 - Math.round(p.far * 8)))
+          c.style.visibility = p.far === Infinity || p.room < 46 ? 'hidden' : 'visible'
+          if (p.far !== Infinity && p.room >= 46) p.body = { l: Math.min(p.body.l, p.x - wide / 2), r: Math.max(p.body.r, p.x + wide / 2), t: top, b: p.body.b }
+        }
         const ls: Label[] = spots.map((p) => {
           const o = says.get(p.key), h = o ? undefined : nowHelps.current.find((h) => h.key === p.key)
           if (h) return { ...p, name: h.task, text: '', fork: true, more: false, sign: false, first: h.key === over.current ? 4 : 0 }
-          return { ...p, name: o?.s.name ?? '', text: o && !['idle', 'asleep'].includes(o.doing.kind) ? o.doing.text : '', fork: p.body.b - p.body.t < 40, more: !!o?.more, sign: !!o?.s.owner, first: !o ? 0 : o.key === over.current ? 4 : same(o.pane) ? 3 : o.doing.kind === 'wait' ? 2 : shownState(o.s) === 'running' ? 1 : 0 }
+          return { ...p, name: o?.s.name ?? '', text: o && !['idle', 'asleep'].includes(o.doing.kind) ? o.doing.text : '', fork: p.body.b - p.body.t < 40, more: !!o?.more, sign: !!o?.s.owner, card: !!cards.current.get(p.key), first: !o ? 0 : o.key === over.current ? 4 : same(o.pane) ? 3 : o.doing.kind === 'wait' ? 2 : shownState(o.s) === 'running' ? 1 : 0 }
         })
         const mark = JSON.stringify(ls)
         if (mark === drawn.current) return
@@ -191,6 +215,12 @@ export default function SpaceView({ info, agents, byFolder, time, picked, onOpen
         onPointerMove={(e) => { if (e.target instanceof HTMLCanvasElement) over.current = e.buttons ? '' : space.current?.at(e.clientX, e.clientY) ?? '' }}
         onContextMenu={(e) => { if (!(e.target instanceof HTMLCanvasElement)) return; e.preventDefault(); const s = under(e); if (s) onMenu(e, s.pane, s.s) }}>
         <div class="space-labels">
+          {all.map((x) => { const bar = barOf(x.s), page = x.s.page; return (bar || page) && (
+            <div key={`card ${x.key}`} class="bot-card" data-page={page ? 'yes' : undefined} data-bar={bar ? 'yes' : undefined} ref={(el) => { if (el) cards.current.set(x.key, el); else cards.current.delete(x.key) }}>
+              {page && <MiniPage pane={x.pane} page={page} scale={PAGE} />}
+              {bar && <div role="progressbar" aria-label={x.s.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(bar.part)}><b>{bar.text}</b><span><i style={{ width: `${bar.part}%` }} /></span></div>}
+            </div>
+          ) })}
           {all.map((x) => (
             <div key={x.key} ref={label(x.key)} onPointerEnter={() => { over.current = x.key }} onPointerLeave={() => { over.current = '' }}>
             <button aria-current={same(x.pane)} class={`bot-name${x.key === wheel ? ' hushed' : ''} kind-${x.doing.kind}${small.has(x.key) ? ' fork' : ''}`} title={[x.s.name, x.pane.agent, ownerWords(x.s.owner), modelWords(x.s.model), x.doing.text].filter(Boolean).join('\n')} onClick={(e) => press(e, x)} onContextMenu={(e) => { e.preventDefault(); onMenu(e, x.pane, x.s) }}>

@@ -3,7 +3,7 @@
 // in front of another robot, and then none until the mouse is on its robot.
 import type { Box, Spot } from './space'
 
-export type Label = Spot & { name: string; text: string; fork: boolean; more: boolean; sign: boolean; first: number } // the highest first
+export type Label = Spot & { name: string; text: string; fork: boolean; more: boolean; sign: boolean; first: number; card?: boolean } // the highest first
 export type Placed = { x: number; y: number; w: number; z: number; how: 'all' | 'name' | 'none'; size: number }
 
 let pen: CanvasRenderingContext2D | null = null
@@ -40,7 +40,7 @@ export function layLabels(all: Label[], wide: number, high: number): Map<string,
     let got: Placed | null = null
     const fit = (how: Placed['how'], w: number, bodies: boolean, above = false) => {
       const h = (how === 'all' ? 38 : 22) * size, full = w + extra
-      const y = above ? l.body.t - h - 4 - (l.text ? (l.body.b - l.body.t) * 0.45 : 0) : l.y // what it does floats over its head
+      const y = above ? l.body.t - h - 4 - (l.text && !l.card ? (l.body.b - l.body.t) * 0.45 : 0) : l.y // what it does floats over its head
       if (y < 2) return false
       for (const shift of [0, -0.25, 0.25]) {
         const x = Math.max(2, Math.min(wide - full - 2, l.x - full / 2 + shift * full))

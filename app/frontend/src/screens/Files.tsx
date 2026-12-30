@@ -155,43 +155,24 @@ function Frames({ html, name }: { html: string; name: string }) {
   )
 }
 
-// The page an agent has on its pane.
-export function LivePage({ pane, page, onClose }: { onClose?: () => void; pane: PaneRef; page: { path: string; version?: string } }) {
-  const [html, setHtml] = useState<string | null>(null)
-  const [web, setWeb] = useState(false)
-  const [error, setError] = useState('')
-  const [note, setNote] = useState('')
-  const link = useLinkAsk()
+const pages = new Map<string, string>() // the last text of each, so that it is there at once
+
+// The page a session has on its pane, always small: 320 by 180, drawn at that size and made smaller by scale.
+export function MiniPage({ pane, page, scale = 1 }: { pane: PaneRef; page: { path: string; version?: string }; scale?: number }) {
+  const key = `${pane.target}/${pane.agent}/${pane.session}/${page.path}`
+  const [html, setHtml] = useState(pages.get(key) ?? '')
   useEffect(() => {
     let alive = true
-    Backend.OpenFile(pane, page.path).then((v) => {
-      if (!alive) return
-      setError('')
-      setWeb(!!v.web)
-      setHtml(v.text ?? '')
-    }, (e) => alive && setError(errText(e)))
+    Backend.OpenFile(pane, page.path).then((v) => { if (alive) { pages.set(key, v.text ?? ''); setHtml(v.text ?? '') } }, () => {})
     return () => { alive = false }
-  }, [page.path, page.version])
-  const name = page.path.split('/').pop()
-  const run = (f: () => Promise<unknown>) => { setNote(''); setError(''); f().catch((e) => setError(errText(e))) }
-  return (
-    <div class="viewer" role="region" aria-label={name}>
-      <div class="viewer-head">
-        <span class="live-mark" title="It follows the file: what the agent changes shows up here">Live</span>
-        <b title={page.path}>{name}</b>
-        <span class="grow" />
-        <button class="btn btn-outline btn-sm" onClick={() => run(() => Backend.OpenFileOutside(pane, page.path))}>Open in browser</button>
-        <button class="btn btn-outline btn-sm" onClick={() => run(async () => { const to = await Backend.SaveFile(pane, page.path); if (to) setNote(`Saved to ${to}`) })}>Save</button>
-        {onClose && <button class="icon-btn" aria-label="Close the page" title="Close" onClick={onClose}>×</button>}
-      </div>
-      {error && <p class="form-error" role="alert">{error}</p>}
-      {note && <p class="note selectable">{note}</p>}
-      {link}
-      {web && <p class="note">Parts of this page come from the web or from other files, which aren't loaded here.</p>}
-      {html === null && !error && <p class="note">Getting it from {pane.agent}…</p>}
-      {html !== null && <Frames html={html} name={name ?? ''} />}
-    </div>
-  )
+  }, [key, page.version])
+  if (!html) return null
+  return <div class="mini-page" style={{ width: `${320 * scale}px`, height: `${180 * scale}px` }}><div style={{ transform: `scale(${scale})` }}><Frames html={html} name={page.path.split('/').pop() ?? ''} /></div></div>
+}
+
+// The same in a conversation: a click opens the file.
+export function PanePage({ pane, page, onOpen }: { pane: PaneRef; page: { path: string; version?: string }; onOpen: () => void }) {
+  return <div class="pane-page"><MiniPage pane={pane} page={page} /><button aria-label="Open the page" title="Open it large" onClick={onOpen} /></div>
 }
 
 function Body({ view }: { view: FileView }) {

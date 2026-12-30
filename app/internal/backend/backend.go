@@ -115,6 +115,7 @@ type Backend struct {
 	round    time.Time          // when it last began, while judging is held
 	verdicts map[string]verdict // the same -> what its last answer was found to wait for
 	reminded reminder
+	follows  follows // progress.go
 
 	runs      runs.All // what Run was pressed on, and what sessions had run
 	terminals []Terminal
@@ -947,6 +948,7 @@ func (b *Backend) refresh(ctx context.Context) {
 	agents := b.agents(ctx)
 	b.emit(EventAgents, agents)
 	b.judge(ctx, agents)
+	b.follow(ctx, agents)
 	b.comeBack(agents)
 	b.remind(agents)
 	for _, a := range agents {

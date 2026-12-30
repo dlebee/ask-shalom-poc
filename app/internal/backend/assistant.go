@@ -74,7 +74,7 @@ type turnResult struct {
 }
 
 // router returns Shalom (shalom/router) over the targets in the settings, rebuilt when they change.
-// Its tools are the MCP server's (shalom/tools), opened through the wiring's Opener.
+// Its tools are the MCP server's (shalom/tools), on the targets that the app has open.
 func (b *Backend) router() *router.Router {
 	refs := b.st.get().Targets
 	b.mu.Lock()
@@ -87,7 +87,7 @@ func (b *Backend) router() *router.Router {
 		_ = b.rt.Tools.Close()
 	}
 	set := tools.New(refs)
-	set.Open = b.w.Open
+	set.Open = b.fl.get // the same as the app's: a session that one of two is running would be asleep for the other, and be started twice
 	set.OnShow = func(tgt string, a target.AgentRef, p session.Pane) {
 		b.shown = &PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: p.Name}
 		b.SetCurrent(*b.shown)

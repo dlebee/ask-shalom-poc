@@ -15,6 +15,9 @@ import * as session$0 from "../../../session/models.js";
 import * as shalom$0 from "../../../shalom/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as background$0 from "../../../shalom/background/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as target$0 from "../../../target/models.js";
 
 export interface AgentOverview {
@@ -99,6 +102,11 @@ export interface BackgroundModels {
      * seconds between two rounds of reading new answers; 0: as soon as there is one
      */
     "every": number;
+
+    /**
+     * seconds between two looks at how far those at work are; 0 is 30
+     */
+    "follow": number;
 }
 
 /**
@@ -181,6 +189,11 @@ export interface Conversation {
      */
     "note"?: string;
     "progress"?: number | null;
+
+    /**
+     * the same, when it gave a count
+     */
+    "count"?: session$0.Count | null;
 
     /**
      * Page is the HTML file it shows there, live.
@@ -435,6 +448,16 @@ export interface SessionView {
      * the user put it off until then, ms
      */
     "snoozed"?: number;
+
+    /**
+     * Doing is what it is at, as the background model tells it from what it said and printed (progress.go).
+     */
+    "doing"?: background$0.Progress | null;
+
+    /**
+     * on its pane
+     */
+    "page"?: session$0.Page | null;
 
     /**
      * it works in a git worktree, which may go when it is archived

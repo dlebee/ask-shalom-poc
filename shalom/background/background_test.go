@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
@@ -116,6 +117,65 @@ func TestWaitsForReal(t *testing.T) {
 		t.Logf("%q: %q", text, got)
 		if err != nil || (got != "") != want {
 			t.Errorf("want %v, %v", want, err)
+		}
+	}
+}
+
+func TestFollow(t *testing.T) {
+	chat := func(printed string, plan *session.Plan) session.Chat {
+		return session.Chat{Plan: plan, Printed: printed, Messages: []session.Message{
+			{Role: session.RoleYou, Text: "an older thing, 3 of 9"}, {Role: session.RoleYou, Text: "migrate the users"},
+			{Role: session.RoleAgent, Text: "On it."}, {Role: session.RoleTool, Text: "Bash: ./migrate --all"}}}
+	}
+	plan := &session.Plan{Done: 2, Total: 5, Now: "Migrate"}
+	for _, c := range []struct {
+		says, printed string
+		plan          *session.Plan
+		want          Progress
+	}{
+		{`{"text":" Migrating  users ","done":17,"total":540}`, "ok 17/540", plan, Progress{Text: "Migrating users", Done: 17, Total: 540}},
+		{`{"text":"Migrating","done":1200,"total":54000}`, "1,200 of 54,000 rows", nil, Progress{Text: "Migrating", Done: 1200, Total: 54000}},
+		{`{"text":"Migrating","done":45,"total":100}`, "... 45% done", nil, Progress{Text: "Migrating", Done: 45, Total: 100, Percent: true}},
+		{`{"text":"Migrating","done":18,"total":540}`, "ok 17/540", nil, Progress{Text: "Migrating"}}, // nobody said 18
+		{`{"text":"Migrating","done":3,"total":9}`, "", nil, Progress{Text: "Migrating"}},             // that was something else
+		{`{"text":"Migrating","done":60,"total":17}`, "17 60", nil, Progress{Text: "Migrating"}},
+		{`{"text":"Migrating","done":0,"total":0}`, "", plan, Progress{Text: "Migrating", Done: 2, Total: 5}},
+	} {
+		if got, err := Follow(t.Context(), plain{says: c.says}, chat(c.printed, c.plan)); err != nil || got != c.want {
+			t.Errorf("%s: %+v %v", c.says, got, err)
+		}
+	}
+	if got, err := Follow(t.Context(), plain{says: "?"}, session.Chat{}); err != nil || got.Text != "" {
+		t.Error("nothing to read", got, err)
+	}
+}
+
+func TestFollowForReal(t *testing.T) {
+	if os.Getenv("LOCAL_SUGGEST") == "" {
+		t.Skip("LOCAL_SUGGEST=1")
+	}
+	tool := func(s string) session.Message { return session.Message{Role: session.RoleTool, Text: s} }
+	says := func(s string) session.Message { return session.Message{Role: session.RoleAgent, Text: s} }
+	for _, c := range []struct {
+		you         string
+		since       []session.Message
+		printed     string
+		plan        *session.Plan
+		done, total int
+	}{
+		{"migrate all users to the new table", []session.Message{says("Starting the migration."), tool("Bash: ./migrate --all | tail -3")}, "migrated 15/540\nmigrated 16/540\nmigrated 17/540", nil, 17, 540},
+		{"patch every server", []session.Message{tool("Bash: ssh web-7 apt upgrade"), says("7 of 23 servers are patched. Next is web-8."), tool("Bash: ssh web-8 apt upgrade")}, "0 upgraded, 0 newly installed, 0 to remove and 12 not upgraded.", nil, 7, 23},
+		{"why is the login slow?", []session.Message{tool("Read: src/auth/login.ts"), tool("Grep: createSession")}, "src/auth/session.ts:41: createSession(user)\nsrc/auth/session.ts:88: // v2.3.1, 2026-11-04", nil, 0, 0},
+		{"download the model", []session.Message{tool("Bash: curl -O https://example.com/m.bin")}, " 38 4096M   38 1556M    0     0  21.4M      0  0:03:11\n45% done", nil, 45, 100},
+		{"add dark mode and test it", []session.Message{says("The colours are in. Now the tests."), tool("Bash: npm test")}, "Tests: 212 passed, 212 total", &session.Plan{Done: 2, Total: 4, Now: "Run the tests"}, 0, 0},
+		{"corrige les traductions", []session.Message{says("J'ai corrigé 30 fichiers sur 120."), tool("Edit: locales/fr/cart.json")}, "", nil, 30, 120},
+		{"build the image", []session.Message{tool("Bash: docker build .")}, "#9 [4/11] RUN npm ci\n#10 [5/11] COPY . .", nil, 5, 11},
+	} {
+		began := time.Now()
+		got, err := Follow(t.Context(), ollama.New(""), session.Chat{Plan: c.plan, Printed: c.printed, Messages: append([]session.Message{{Role: session.RoleYou, Text: c.you}}, c.since...)})
+		t.Logf("%s: %+v in %s", c.you, got, time.Since(began).Round(10*time.Millisecond))
+		if err != nil || c.total > 0 && (got.Done != c.done || got.Total != c.total) || c.total == 0 && c.plan == nil && got.Total != 0 {
+			t.Errorf("want %d of %d, %v", c.done, c.total, err)
 		}
 	}
 }

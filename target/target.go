@@ -142,6 +142,11 @@ type Aside interface {
 	Aside(ctx context.Context, name, question string) (string, error)
 }
 
+// Paner is a SessionClient that can be told what a session wrote on its pane. id is what its program calls the session.
+type Paner interface {
+	SetPane(ctx context.Context, id string, news session.PaneNews) error
+}
+
 // Renamer is a SessionClient whose sessions can get another name. It returns the one they are called by from then on.
 type Renamer interface {
 	Rename(ctx context.Context, name, to string) (string, error)

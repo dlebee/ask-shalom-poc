@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/door"
+	"github.com/dlebee/ask-shalom-poc/target"
 )
 
 // Terminals that sessions of this computer opened inside the app (package door), in place of windows of their own.
@@ -37,7 +39,47 @@ func (b *Backend) openDoor(dir string) {
 	b.mu.Unlock()
 }
 
+// paneOf passes on what a session of this computer wrote on its pane.
+func (b *Backend) paneOf(a door.Ask) error {
+	for _, ref := range b.st.get().Targets {
+		if !isComputer(ref) {
+			continue
+		}
+		t, err := b.fl.get(context.Background(), ref)
+		if err != nil {
+			return err
+		}
+		agents, err := t.ListAgents(context.Background(), "")
+		if err != nil || len(agents) == 0 {
+			return errors.New("the app can't see the sessions of this Mac now")
+		}
+		sc, err := t.Sessions(context.Background(), target.AgentRef{Namespace: agents[0].Metadata.Namespace, Name: agents[0].Metadata.Name})
+		if err != nil {
+			return err
+		}
+		defer sc.Close()
+		p, ok := sc.(target.Paner)
+		if !ok {
+			return errors.New("there are no panes for this session")
+		}
+		if err := p.SetPane(context.Background(), a.ID, *a.Pane); err != nil {
+			return err
+		}
+		b.emit(EventAgents, b.agents(context.Background()))
+		return nil
+	}
+	return errors.New("the app doesn't show the sessions of this Mac. The user can add it in Settings, Targets")
+}
+
 func (b *Backend) runFor(a door.Ask, say func(door.Said) error) {
+	if a.Pane != nil {
+		s := door.Said{Over: true}
+		if err := b.paneOf(a); err != nil {
+			s.Error = err.Error()
+		}
+		_ = say(s)
+		return
+	}
 	if b.w.Front != nil {
 		b.w.Front() // before the command: 1Password asks at once only for the app in front
 		time.Sleep(400 * time.Millisecond)

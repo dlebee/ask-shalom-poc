@@ -112,6 +112,8 @@ type Session struct {
 	// Note is the status line the agent wrote on its pane (shalom-pane), and how far it says it is.
 	Note     string `json:"note,omitempty"`
 	Progress *int   `json:"progress,omitempty"` // percent
+	// Count is the same as a count, when it said that.
+	Count *Count `json:"count,omitempty"`
 	// Page is the HTML file the agent has put on its pane (shalom-pane --page).
 	Page *Page `json:"page,omitempty"`
 }
@@ -150,6 +152,20 @@ type WorkspaceRequest struct {
 	Name   string `json:"name,omitempty"` // empty: the repo's
 	Repo   string `json:"repo,omitempty"`
 	Branch string `json:"branch,omitempty"`
+}
+
+// Count is how many of how many.
+type Count struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
+}
+
+// PaneNews is what a session writes on its pane: a status line with how far it is, or its page. "" takes the page away.
+type PaneNews struct {
+	Note    string  `json:"note,omitempty"`
+	Percent *int    `json:"percent,omitempty"`
+	Count   *Count  `json:"count,omitempty"`
+	Page    *string `json:"page,omitempty"` // then the rest doesn't count
 }
 
 // Page is a file on the agent's disk. Version changes whenever the file does; "" while it isn't there.
@@ -213,11 +229,21 @@ type Chat struct {
 	// Steps are the tools at work right now ("Bash: go build ./..."), with more of a command than its message has. When
 	// none is, those used last, unless something was said since. Only for sessions of this computer.
 	Steps []string `json:"steps,omitempty"`
+	// Plan is the list of steps it made for itself; Printed the end of what its last command printed. Both are for telling
+	// how far it is, and only there for sessions of this computer.
+	Plan    *Plan  `json:"-"`
+	Printed string `json:"-"`
 	// Available is false when this session has no conversation to show, only its terminal.
 	Available bool      `json:"available"`
 	Messages  []Message `json:"messages"`
 	// Sent are messages on their way: the program has them, but not in its conversation yet.
 	Sent []Sent `json:"sent,omitempty"`
+}
+
+// Plan is how many steps of it are done, and the one at work.
+type Plan struct {
+	Done, Total int
+	Now         string
 }
 
 // Sent is one of those. Later: it was meant for when the session is done with what it is doing.

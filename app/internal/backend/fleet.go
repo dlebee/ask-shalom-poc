@@ -11,6 +11,7 @@ import (
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/shalom/background"
 	"github.com/dlebee/ask-shalom-poc/target"
 	"github.com/dlebee/ask-shalom-poc/target/local"
 )
@@ -106,8 +107,12 @@ type SessionView struct {
 	Snoozed  int64            `json:"snoozed,omitempty"`  // the user put it off until then, ms
 	answered int64            // when it finished, if nothing was said since; ms
 	seen     int64            // when the user had it open in its own program; ms
+	own      bool             // Doing is what the agent itself wrote on its pane
 	judged   bool             // that program has said whether it waits
-	Worktree bool             `json:"worktree,omitempty"` // it works in a git worktree, which may go when it is archived
+	// Doing is what it is at, as the background model tells it from what it said and printed (progress.go).
+	Doing    *background.Progress `json:"doing,omitempty"`
+	Page     *session.Page        `json:"page,omitempty"`     // on its pane
+	Worktree bool                 `json:"worktree,omitempty"` // it works in a git worktree, which may go when it is archived
 }
 
 func (f *fleet) agents(ctx context.Context, refs []target.Ref) []AgentView {
@@ -203,7 +208,8 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, Helpers: s.Helpers, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Worktree: s.Worktree, Context: s.Context, Model: s.Model, answered: ms(s.Answered), seen: ms(s.Seen), judged: s.Judged})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, Helpers: s.Helpers, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Worktree: s.Worktree, Context: s.Context, Model: s.Model, answered: ms(s.Answered), seen: ms(s.Seen), judged: s.Judged, Page: s.Page})
+					v.Sessions[len(v.Sessions)-1].itself(s)
 				}
 			} else {
 				v.Error = err.Error()

@@ -243,6 +243,7 @@ export function ShalomModelFields() {
 const jobs = [
   { id: 'waiting', title: 'Is a session waiting for you?', off: 'only its closing question counts' },
   { id: 'replies', title: 'Status and replies around a robot', off: 'none are suggested' },
+  { id: 'doing', title: 'What a session at work does, and how far it is', off: 'the 3D view shows its last step' },
   { id: 'news', title: 'Several news in one, on a call', off: 'told one after another' },
 ]
 const SAME = '='
@@ -250,7 +251,7 @@ const SAME = '='
 // One model for all small jobs, or one for each.
 export function BackgroundModelFields({ onSettings }: { onSettings: (s: Settings) => void }) {
   const [models, setModels] = useState<Model[] | null>(null)
-  const [now, setNow] = useState<Settings['background']>({ model: { model: '' }, every: 0 })
+  const [now, setNow] = useState<Settings['background']>({ model: { model: '' }, every: 0, follow: 0 })
   const [each, setEach] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -303,6 +304,13 @@ export function BackgroundModelFields({ onSettings }: { onSettings: (s: Settings
           {[...new Set([0, 10, 30, 60, 300, 900, now.every])].sort((a, b) => a - b).map((n) => <option key={n} value={String(n)}>{n === 0 ? 'As soon as a session stops (default)' : n < 60 ? `Every ${n} seconds` : n === 60 ? 'Every minute' : `Every ${n / 60} minutes`}</option>)}
         </select>
         <p class="note">To find out whether a session waits for you. Each answer is read once, and nothing runs when there is no new one. Until it is read, a session that stopped may show as finished.</p>
+      </div>
+      <div class="field">
+        <label for="bg-follow">Look how far a working session is</label>
+        <select class="select" id="bg-follow" value={String(now.follow || 30)} onChange={(e) => void save({ ...now, follow: Number(e.currentTarget.value) })}>
+          {[...new Set([10, 30, 60, 300, now.follow || 30])].sort((a, b) => a - b).map((n) => <option key={n} value={String(n)}>{n < 60 ? `Every ${n} seconds` : n === 60 ? 'Every minute' : `Every ${n / 60} minutes`}{n === 30 ? ' (default)' : ''}</option>)}
+        </select>
+        <p class="note">Only while the 3D view is open, and only when a session did something since. The session isn't asked: it is read from what it says and prints.</p>
       </div>
       {error && <p class="form-error" role="alert">{error}</p>}
     </>

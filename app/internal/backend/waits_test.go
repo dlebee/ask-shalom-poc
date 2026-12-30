@@ -1,6 +1,7 @@
 package backend_test
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -11,6 +12,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/target"
 )
 
 func of(b *backend.Backend, p backend.PaneRef) (s backend.SessionView) {
@@ -181,4 +183,67 @@ func TestBackgroundEvery(t *testing.T) {
 		t.Fatal(err)
 	}
 	until(t, "not read as soon as it could", func() bool { return read.Load() > first })
+}
+
+func TestFollow(t *testing.T) {
+	b, err := backend.New(fake.Wiring(true), filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][3]string{{"fake", "kevaso", "personal"}, {"", "local", ""}} {
+		if _, err := b.AddTarget(backend.ConfigFile{Path: c[0], Platform: c[1]}, c[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var fix, login backend.PaneRef
+	for _, a := range b.Agents() {
+		for _, s := range a.Sessions {
+			p := backend.PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: s.Name}
+			switch s.Name {
+			case "Checkout fix, take two":
+				fix = p
+			case "fix-login":
+				login = p
+			}
+		}
+	}
+	b.Watch(t.Context())
+	if d := of(b, login).Doing; d == nil || d.Done != 60 || !d.Percent {
+		t.Fatalf("its own words: %+v", d)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if d := of(b, fix).Doing; d != nil {
+		t.Fatalf("nobody looks: %+v", d)
+	}
+	b.Follow()
+	until(t, "never followed", func() bool { d := of(b, fix).Doing; return d != nil && d.Done == 17 && d.Total == 540 })
+	if _, err := b.SetBackground(backend.BackgroundModels{Follow: 2}); err == nil {
+		t.Fatal("too often")
+	}
+	if _, err := b.SetBackground(backend.BackgroundModels{Each: map[string]session.ModelPick{"doing": {Model: "off"}}, Follow: 5}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "still followed", func() bool { return of(b, fix).Doing == nil })
+}
+
+// Shalom's tools and the app have one target between them: two would each know of what they started alone.
+func TestOneTarget(t *testing.T) {
+	w := fake.Wiring(true)
+	var opened atomic.Int32
+	was := w.Open
+	w.Open = func(ctx context.Context, r target.Ref) (target.Target, error) { opened.Add(1); return was(ctx, r) }
+	b, err := backend.New(w, filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.AddTarget(backend.ConfigFile{Path: "fake", Platform: "kevaso"}, "personal"); err != nil {
+		t.Fatal(err)
+	}
+	b.Agents()
+	if _, err := b.Send("ask builder to tidy the docs"); err != nil {
+		t.Fatal(err)
+	}
+	if n := opened.Load(); n != 1 {
+		t.Fatalf("opened %d times", n)
+	}
 }

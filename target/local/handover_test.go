@@ -112,6 +112,14 @@ func TestHandover(t *testing.T) {
 		*list = l
 		is("running", session.HandedOver) // ours counts, and goes on
 	}
+	turns := c.c.turns // Ask Shalom is restarted while it works: nobody else may go on with it
+	*list, c.c.turns = []listed{{home, "x", "abcd-1", 6, "busy", 7}}, map[string]*turn{}
+	is("running", session.HandedOver)
+	fails(c.Send(t.Context(), "Docs", "and this"), "before Ask Shalom was restarted")
+	if len(jobs) != 1 {
+		t.Fatal("started twice")
+	}
+	*list, c.c.turns = nil, turns
 	fails(c.GiveBack(t.Context(), "Docs"), "still at work")
 	_, err := c.Archive(t.Context(), "Docs")
 	fails(err, "Give it back")

@@ -1,5 +1,5 @@
-// Package door lets a session that runs on this computer have a command run in a terminal inside the app, in front of
-// the user, instead of opening a terminal window: for a password, or a Touch ID prompt that only shows for the app in
+// Package door is a local socket for the sessions that run on this computer. One can write on its pane, like agents elsewhere do
+// with shalom-pane. And it can have a command run in a terminal inside the app, in front of the user, instead of opening a terminal window: for a password, or a Touch ID prompt that only shows for the app in
 // front. The session calls a small script, which is this app's own program again, and that talks to the app here.
 package door
 
@@ -15,13 +15,18 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/dlebee/ask-shalom-poc/session"
 )
 
 // Ask is what a session wants run.
 type Ask struct {
 	Session string `json:"session"` // its name, as far as it is known
 	Dir     string `json:"dir"`
-	Command string `json:"command"`
+	Command string `json:"command,omitempty"`
+	// ID is what Claude calls the session; Pane what it writes there, instead of a command.
+	ID   string            `json:"id,omitempty"`
+	Pane *session.PaneNews `json:"pane,omitempty"`
 }
 
 // Said is a part of what came of it. The last one has Over.
@@ -40,14 +45,16 @@ func Dir() (string, error) {
 
 func socket(dir string) string { return filepath.Join(dir, "terminal.sock") }
 
-// Open puts the script there and answers it: run does the command and says what comes of it, until it is over.
+// Open puts the scripts there and answers them: run does what is asked and says what comes of it, until it is over.
 func Open(dir, program string, run func(a Ask, say func(Said) error)) (io.Closer, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	script := "#!/bin/sh\n# Ask Shalom: runs a command in a terminal inside the app.\nexec " + quote(program) + " terminal \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "terminal"), []byte(script), 0o700); err != nil {
-		return nil, err
+	for name, does := range map[string]string{"terminal": "runs a command in a terminal inside the app", "pane": "writes on the pane of this session"} {
+		script := "#!/bin/sh\n# Ask Shalom: " + does + ".\nexec " + quote(program) + " " + name + " \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
+			return nil, err
+		}
 	}
 	at := socket(dir)
 	if c, err := net.DialTimeout("unix", at, time.Second); err == nil {
@@ -84,7 +91,7 @@ func Open(dir, program string, run func(a Ask, say func(Said) error)) (io.Closer
 	return l, nil
 }
 
-// Call is the script's side: it has the app run args, writes what it says to out, and gives its exit code.
+// Call is the side of the terminal script: it has the app run args, writes what it says to out, and gives its exit code.
 func Call(dir string, args []string, out, problems io.Writer) int {
 	fail := func(why string) int {
 		fmt.Fprintln(problems, "Ask Shalom:", why)

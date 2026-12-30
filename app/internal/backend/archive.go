@@ -27,6 +27,9 @@ func (b *Backend) agents(ctx context.Context) []AgentView {
 				s.Waiting = ""
 			}
 			b.standing(st, k, a.Computer, s)
+			if !s.own {
+				s.Doing = b.doingNow(k, s.State)
+			}
 			if until := st.Snoozed[k]; until > time.Now().UnixMilli() {
 				s.Snoozed, s.Waiting, s.Unseen = until, "", false
 			}

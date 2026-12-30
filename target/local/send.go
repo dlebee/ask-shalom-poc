@@ -210,6 +210,9 @@ func (c *client) sendTo(ctx context.Context, name, text string, later bool) (str
 		return r.id, c.c.wake(r, text, later)
 	}
 	box := c.c.box(r)
+	if box == "" && c.c.leftRunning(r.id, r.pid) {
+		return "", fmt.Errorf("not sent: %s is still busy with what it got before Ask Shalom was restarted. Send it again once that is done", r.Name)
+	}
 	if box == "" {
 		if LinkState(ClaudeDir()) == LinkMissing {
 			return "", fmt.Errorf("not sent: %s is open in Claude right now. To write to open sessions from here, install the extension in Settings, next to This Mac", r.Name)

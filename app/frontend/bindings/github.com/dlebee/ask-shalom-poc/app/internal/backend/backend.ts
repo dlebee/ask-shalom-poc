@@ -135,6 +135,13 @@ export function Focus(): $CancellablePromise<$models.PaneRef | null> {
     return $Call.ByID(4099357420);
 }
 
+/**
+ * Follow says that the user looks at what goes on. It lasts for a while.
+ */
+export function Follow(): $CancellablePromise<void> {
+    return $Call.ByID(3867858497);
+}
+
 export function ForgetVoice(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(2447452905);
 }

@@ -24,8 +24,9 @@ type Conversation struct {
 	// Files are the ones the session made or names (files.Find).
 	Files []files.File `json:"files"`
 	// Note is the status line the agent wrote on its pane; Progress its percent.
-	Note     string `json:"note,omitempty"`
-	Progress *int   `json:"progress,omitempty"`
+	Note     string         `json:"note,omitempty"`
+	Progress *int           `json:"progress,omitempty"`
+	Count    *session.Count `json:"count,omitempty"` // the same, when it gave a count
 	// Page is the HTML file it shows there, live.
 	Page *session.Page `json:"page,omitempty"`
 }
@@ -49,7 +50,7 @@ func (b *Backend) Conversation(p PaneRef) Conversation {
 	for _, s := range ss {
 		if s.Name == p.Session {
 			out.State, out.Ask, out.AskThere, out.Context, out.Model = s.State, s.Ask, s.AskThere, s.Context, s.Model
-			out.Note, out.Progress, out.Page = s.Note, s.Progress, s.Page
+			out.Note, out.Progress, out.Count, out.Page = s.Note, s.Progress, s.Count, s.Page
 		}
 	}
 	c, err := sc.Chat(ctx, p.Session)
