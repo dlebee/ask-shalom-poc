@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"errors"
 	"os"
 	"testing"
 )
@@ -34,5 +35,17 @@ func TestReadForReal(t *testing.T) {
 		if a.Error != "" {
 			t.Error(a.Error)
 		}
+	}
+}
+
+func TestGrokSays(t *testing.T) {
+	if a := grokSays("Error: Not signed in. To authenticate without a browser, run:", errors.New("exit status 1")); !a.SignIn || a.Error != "" {
+		t.Errorf("%+v", a)
+	}
+	if a := grokSays("Grok's background service can't report usage yet", errors.New("exit status 1")); a.SignIn || a.Error == "" {
+		t.Errorf("%+v", a)
+	}
+	if a := grokSays("", nil); a.SignIn || a.Error == "" {
+		t.Errorf("%+v", a)
 	}
 }

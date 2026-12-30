@@ -2,9 +2,13 @@ package backend
 
 import (
 	"context"
+	"errors"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/app/internal/signin"
 	"github.com/dlebee/ask-shalom-poc/app/internal/usage"
 )
 
@@ -51,4 +55,46 @@ func (b *Backend) Usage(opened bool) UsageView {
 	b.plans.at = time.Now()
 	b.plans.last = UsageView{At: b.plans.at.UnixMilli(), Accounts: now}
 	return b.plans.last
+}
+
+// SignInHere signs in to the program of an account on this computer, in a terminal of the app: the user does it, in
+// the browser it opens.
+func (b *Backend) SignInHere(name string) error {
+	if name != usage.Grok {
+		return errors.New("there is no sign-in for " + name + " here")
+	}
+	bin := signin.GrokHere()
+	if bin == "" {
+		return errors.New("Grok Build isn't on this Mac")
+	}
+	for _, t := range b.Terminals() {
+		if t.Session == name+" sign-in" {
+			return errors.New("the sign-in is open already, in the terminal below")
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	id, err := b.runs.Start(home, "GROK_REMOTE_CONTROL=0 '"+strings.ReplaceAll(bin, "'", `'\''`)+"' login", 88, 6)
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.terminals = append(b.terminals, Terminal{ID: id, Session: name + " sign-in", Command: "grok login"})
+	b.mu.Unlock()
+	b.emit(EventTerminals, b.Terminals())
+	go func() {
+		for at := int64(0); ; {
+			c, err := b.runs.Read(context.Background(), id, at)
+			if err != nil || c.Over {
+				b.plans.mu.Lock()
+				b.plans.at = time.Time{} // ask anew
+				b.plans.mu.Unlock()
+				return
+			}
+			at = c.At
+		}
+	}()
+	return nil
 }

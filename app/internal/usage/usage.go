@@ -4,6 +4,7 @@ package usage
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/app/internal/signin"
 	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 )
 
@@ -23,6 +25,8 @@ type Account struct {
 	Plan   string  `json:"plan,omitempty"`
 	Limits []Limit `json:"limits"`
 	Error  string  `json:"error,omitempty"`
+	// SignIn: its program is here, and not signed in.
+	SignIn bool `json:"signIn,omitempty"`
 }
 
 // Limit is a part of the plan that fills up until it starts anew.
@@ -48,8 +52,16 @@ func Read(ctx context.Context) []Account {
 			`{"id":1,"method":"initialize","params":{"clientInfo":{"name":"ask-shalom","title":"Ask Shalom","version":"0.1"}}}`,
 			`{"method":"initialized"}`, `{"id":2,"method":"account/rateLimits/read"}`}, codex},
 	}
-	all := make([]*Account, len(readers))
+	all := make([]*Account, len(readers)+1)
 	var wg sync.WaitGroup
+	if bin := signin.GrokHere(); bin != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a := grok(ctx, bin)
+			all[len(readers)] = &a
+		}()
+	}
 	for i, r := range readers {
 		bin, err := cli.Find(r.program)
 		if err != nil {
@@ -76,6 +88,33 @@ func Read(ctx context.Context) []Account {
 		}
 	}
 	return out
+}
+
+// Grok is what its account is called here.
+const Grok = "Grok Build"
+
+func grok(ctx context.Context, bin string) Account {
+	cmd := exec.CommandContext(ctx, bin, "usage", "--json")
+	cmd.Dir, cmd.WaitDelay = os.TempDir(), time.Second
+	cmd.Env = append(os.Environ(), "GROK_REMOTE_CONTROL=0", "NO_OPEN_BROWSER=1")
+	var said bytes.Buffer
+	cmd.Stderr = &said
+	_, err := cmd.Output()
+	return grokSays(said.String(), err)
+}
+
+// grokSays: what its answer looks like isn't documented, so until one was seen it is only told whether there is one.
+func grokSays(problem string, err error) Account {
+	a := Account{Name: Grok, Limits: []Limit{}}
+	switch {
+	case strings.Contains(strings.ToLower(problem), "not signed in"):
+		a.SignIn = true
+	case err != nil:
+		a.Error = "it can't tell its usage now"
+	default:
+		a.Error = "signed in. Ask Shalom can't read its usage yet"
+	}
+	return a
 }
 
 // ask writes the lines to a program and reads its lines until parse knows one.

@@ -40,7 +40,7 @@ func Wiring(seed bool) backend.Wiring {
 		Programs:  Programs,
 		Usage: func(context.Context) []usage.Account {
 			at := time.Now().Add(31 * time.Hour).UnixMilli()
-			return []usage.Account{{Name: "Claude", Plan: "Max", Limits: []usage.Limit{{Name: "5 hours", Percent: 22, Resets: time.Now().Add(2 * time.Hour).UnixMilli()}, {Name: "Week", Percent: 73, Resets: at}, {Name: "Week, Fable", Percent: 78, Resets: at}}}, {Name: "ChatGPT", Plan: "Pro", Limits: []usage.Limit{{Name: "Week", Percent: 1, Resets: at}}}}
+			return []usage.Account{{Name: "Claude", Plan: "Max", Limits: []usage.Limit{{Name: "5 hours", Percent: 22, Resets: time.Now().Add(2 * time.Hour).UnixMilli()}, {Name: "Week", Percent: 73, Resets: at}, {Name: "Week, Fable", Percent: 78, Resets: at}}}, {Name: "ChatGPT", Plan: "Pro", Limits: []usage.Limit{{Name: "Week", Percent: 1, Resets: at}}}, {Name: usage.Grok, SignIn: true, Limits: []usage.Limit{}}}
 		},
 		Background: func(p, _ session.ModelPick) (shalom.Model, error) { return &small{Model: Model{name: p.Model}}, nil },
 		Choices:    func(context.Context) []session.Model { return models },
@@ -78,6 +78,7 @@ type discover struct{}
 
 var files = []backend.ConfigFile{
 	{Path: "~/.kevaso/config.yaml", Platform: "kevaso", Contexts: []string{"personal", "gluwa", "staging", "demo"}},
+	{Path: "~/.kevaso/config.d/credential-vault-dev-kevaso.yaml", Platform: "kevaso", Contexts: []string{"dev/office"}},
 	{Path: "~/.kube/config", Platform: "kubernetes", Contexts: []string{"lab", "kind-dev"}},
 }
 

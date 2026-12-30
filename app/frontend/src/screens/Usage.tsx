@@ -1,6 +1,7 @@
 // How much of the user's plans is used, in the top bar: the fullest limit of each, and all of them on a click.
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Backend } from '../api'
+import { Backend, EV, on } from '../api'
+import { errText } from './common'
 
 type View = Awaited<ReturnType<typeof Backend.Usage>>
 const level = (p: number) => (p >= 90 ? 'full' : p >= 75 ? 'high' : 'ok')
@@ -31,12 +32,14 @@ export function UsageGauge() {
   const [v, setV] = useState<View | null>(null)
   const [open, setOpen] = useState('') // the name of a plan, or "all"
   const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const look = () => { if (!document.hidden) Backend.Usage(false).then(setV, () => {}) }
     look()
     const t = setInterval(look, 60_000) // the app asks anew every 5 minutes at most
-    return () => clearInterval(t)
+    const off = on(EV.Terminals, look) // a sign-in may be over
+    return () => { clearInterval(t); off() }
   }, [])
   useEffect(() => {
     if (!open) return
@@ -50,6 +53,8 @@ export function UsageGauge() {
   }, [open])
   const all = (v?.accounts ?? []).map((a) => { const limits = a.limits ?? []; return { ...a, limits, known: limits.length > 0, top: Math.max(0, ...limits.map((l) => l.percent)) } })
   if (!all.length) return null
+  const known = all.filter((a) => a.known)
+  const signIn = async (name: string) => { setProblem(''); try { await Backend.SignInHere(name); setOpen('') } catch (e) { setProblem(errText(e)) } }
   const turn = (what: string) => setOpen(open === what ? '' : what)
   const listed = open === 'all' ? all : all.filter((a) => a.name === open)
   return (
@@ -57,10 +62,10 @@ export function UsageGauge() {
       <div class="use-btns" role="group" aria-label="Usage of your plans">
         {all.map((a) => (
           <button key={a.name} type="button" class="use-one" aria-haspopup="dialog" aria-expanded={open === a.name} title={`How much of ${a.name} is used`} onClick={() => turn(a.name)}>
-            <span class="muted">{a.name}</span>{a.known ? <><Bar of={a.top} /><b>{Math.round(a.top)}%</b></> : <b>?</b>}
+            <span class="muted">{a.name}</span>{a.known ? <><Bar of={a.top} /><b>{Math.round(a.top)}%</b></> : <b>{a.signIn ? 'Sign in' : '?'}</b>}
           </button>
         ))}
-        {all.length > 1 && <button type="button" class="use-one" aria-haspopup="dialog" aria-expanded={open === 'all'} aria-label="Usage of all your plans" title={`All plans: ${all.map((a) => `${a.name} ${a.known ? `${Math.round(a.top)}%` : 'not known'}`).join(', ')}`} onClick={() => turn('all')}><Ring all={all} /></button>}
+        {known.length > 1 && <button type="button" class="use-one" aria-haspopup="dialog" aria-expanded={open === 'all'} aria-label="Usage of all your plans" title={`All plans: ${all.map((a) => `${a.name} ${a.known ? `${Math.round(a.top)}%` : 'not known'}`).join(', ')}`} onClick={() => turn('all')}><Ring all={known} /></button>}
       </div>
       {listed.length > 0 && (
         <div class="current-list use-list" role="dialog" aria-label={open === 'all' ? 'Usage of your plans' : `Usage of ${open}`}>
@@ -70,6 +75,11 @@ export function UsageGauge() {
               {a.limits.map((l) => (
                 <div key={l.name} class="use-row"><span>{l.name}</span><b>{Math.round(l.percent)}%</b><Bar of={l.percent} />{l.resets > 0 && <span class="muted small">Resets {when(l.resets)}</span>}</div>
               ))}
+              {a.signIn && <>
+                <p class="note">Its own program isn’t signed in on this Mac, even if you use Grok in Cursor. If the page offers a choice, Cursor is the account you have there.</p>
+                <button type="button" class="btn btn-hi" onClick={() => void signIn(a.name)}>Sign in…</button>
+                {problem && <p class="form-error" role="alert">{problem}</p>}
+              </>}
               {a.error && <p class="note">{a.known ? 'An earlier reading: ' : ''}{a.error}</p>}
             </section>
           ))}

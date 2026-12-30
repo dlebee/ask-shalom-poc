@@ -510,6 +510,14 @@ export function SignIn(p: $models.PaneRef): $CancellablePromise<void> {
 }
 
 /**
+ * SignInHere signs in to the program of an account on this computer, in a terminal of the app: the user does it, in
+ * the browser it opens.
+ */
+export function SignInHere(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2201520912, name);
+}
+
+/**
  * Snooze puts a session off until then (ms); 0: not any longer. The session isn't told.
  */
 export function Snooze(p: $models.PaneRef, until: number): $CancellablePromise<void> {

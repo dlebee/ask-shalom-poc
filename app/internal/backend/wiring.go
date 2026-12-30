@@ -106,11 +106,12 @@ type FileDiscoverer struct{}
 
 func (FileDiscoverer) Known() []ConfigFile {
 	home, _ := os.UserHomeDir()
-	paths := []string{filepath.Join(home, ".kevaso", "config.yaml"), filepath.Join(home, ".kube", "config")}
+	kvo := filepath.Join(home, ".kevaso", "config.yaml")
+	paths := append(append([]string{kvo}, dropIns(kvo)...), filepath.Join(home, ".kube", "config"))
 	// $KVO_CONFIG and $KUBECONFIG name the files kvo and kubectl use instead (KUBECONFIG may list
 	// several).
 	if p := os.Getenv("KVO_CONFIG"); p != "" {
-		paths = append([]string{p}, paths...)
+		paths = append(append([]string{p}, dropIns(p)...), paths...)
 	}
 	paths = append(paths, filepath.SplitList(os.Getenv("KUBECONFIG"))...)
 	var out []ConfigFile
@@ -130,6 +131,13 @@ func (FileDiscoverer) Known() []ConfigFile {
 		out = append(out, f)
 	}
 	return out
+}
+
+// dropIns are the files other programs, like credential-vault, put their contexts in, which kvo adds to those of its
+// config: config.d next to it.
+func dropIns(config string) []string {
+	files, _ := filepath.Glob(filepath.Join(filepath.Dir(config), "config.d", "*.yaml"))
+	return files
 }
 
 // Read tells the two formats apart by their contexts: a kubeconfig lists them
@@ -199,6 +207,17 @@ func (d FileDiscoverer) At(path string) ([]ConfigFile, error) {
 	at = filepath.Clean(at)
 	info, err := os.Stat(at)
 	if errors.Is(err, os.ErrNotExist) {
+		if filepath.Base(at) == "config.yaml" { // kvo works without one too
+			var out []ConfigFile
+			for _, p := range dropIns(at) {
+				if f, err := d.Read(p); err == nil && len(f.Contexts) > 0 {
+					out = append(out, f)
+				}
+			}
+			if len(out) > 0 {
+				return out, nil
+			}
+		}
 		return nil, fmt.Errorf("there is nothing at %s", tildePath(at))
 	} else if err != nil {
 		return nil, err

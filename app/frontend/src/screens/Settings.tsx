@@ -1,57 +1,15 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { AppInfo, ConfigFile, Settings, TargetView, VaultState, VoiceSettings, VoiceSetup } from '../api'
+import type { AppInfo, Settings, TargetView, VaultState, VoiceSettings, VoiceSetup } from '../api'
 import { VoiceSetupBody } from './VoiceButtons'
 import { VoiceTuning } from './VoiceTuning'
 import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
+import { AddTarget } from './AddTarget'
+import { LinkSetup } from './LinkSetup'
 import { CallStrip } from './Composer'
 import { BackgroundModelFields, ShalomModelFields } from './Models'
-
-// LinkSetup is the extension for Claude that takes messages for the sessions open there: for this Mac what the
-// controller is for a cluster, only optional.
-function LinkSetup({ link, setLink }: { link: string; setLink: (s: string) => void }) {
-  const [error, setError] = useState('')
-  const [fresh, setFresh] = useState(false) // installed just now
-  const [asking, setAsking] = useState(false) // Claude Code itself doesn't ask before it loads one
-  const set = async (how: () => Promise<string>, isNew: boolean) => {
-    setError('')
-    setAsking(false)
-    try { setLink(await how()); setFresh(isNew) } catch (e) { setError(errText(e)) }
-  }
-  if (asking && link === 'installed') return (
-    <div class="stack-2" role="group" aria-label="Remove the extension?">
-      <b>Remove “Ask Shalom Link” from Claude Code?</b>
-      <span class="small">You can't write from here to a session that is open in Claude then, or archive one of Claude Desktop. The others still work.</span>
-      <span class="ask-actions">
-        <button class="btn btn-hi" onClick={() => set(Backend.RemoveLink, false)}>Remove</button>
-        <button class="btn btn-outline" onClick={() => setAsking(false)}>Cancel</button>
-      </span>
-    </div>
-  )
-  if (asking) return (
-    <div class="stack-2" role="group" aria-label="Install the extension?">
-      <b>Add “Ask Shalom Link” to Claude Code?</b>
-      <span class="small">Claude loads it into every session it starts, in the terminal and in Claude Desktop's Code tab. It passes on the messages you write in Ask Shalom, and has Claude Desktop archive a session when you choose that here.</span>
-      <span class="small muted">No microphone, nothing sent anywhere, and your conversations aren't read. Any program you run on this Mac could leave a message or such a request for it too.</span>
-      <span class="ask-actions">
-        <button class="btn btn-hi" onClick={() => set(Backend.InstallLink, true)}>Install</button>
-        <button class="btn btn-outline" onClick={() => setAsking(false)}>Cancel</button>
-      </span>
-    </div>
-  )
-  return (
-    <div class="stack-2">
-      {link === 'installed'
-        ? <button class="btn btn-outline btn-sm" onClick={() => setAsking(true)}>Remove extension…</button>
-        : link && <button class="btn btn-hi" onClick={() => setAsking(true)}>{link === 'old' ? 'Update extension…' : 'Install extension…'}</button>}
-      {error ? <span class="err small">{error}</span>
-        : fresh ? <span class="small muted">Quit and reopen Claude for the sessions open now</span>
-        : link === 'missing' && <span class="small muted">Only needed to write to sessions while they are open in Claude, and to archive those of Claude Desktop</span>}
-    </div>
-  )
-}
 
 // RemoveRow stands in the target's place until the owner has said yes or no.
 function RemoveRow({ t, onRemove, onCancel }: { t: TargetView; onRemove: () => void; onCancel: () => void }) {
@@ -118,7 +76,6 @@ const platformLabel = (p: string) => (p === 'kubernetes' ? 'Kubernetes' : p === 
 
 function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
   const [targets, setTargets] = useState<TargetView[] | null>(null)
-  const [files, setFiles] = useState<ConfigFile[]>([])
   const [installing, setInstalling] = useState<string>('')
   const [error, setError] = useState('')
   const [now, setNow] = useState(Date.now())
@@ -127,29 +84,13 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
   const load = () => Backend.Targets().then((t) => setTargets(t ?? []))
   useEffect(() => {
     load()
-    Backend.ConfigFiles().then((f) => setFiles(f ?? []))
     Backend.Link().then(setLink)
     const t = setInterval(() => { setNow(Date.now()) }, 5000)
     const r = setInterval(load, 20000)
     return () => { clearInterval(t); clearInterval(r) }
   }, [])
 
-  const added = (f: ConfigFile, ctx: string) => targets?.some((t) => t.ref.config === f.path && t.ref.context === ctx)
-
-  const add = async (f: ConfigFile, ctx: string) => {
-    setError('')
-    try {
-      onSettings(await Backend.AddTarget(f, ctx))
-      await load()
-    } catch (e) { setError(errText(e)) }
-  }
-  const addMac = async () => {
-    setError('')
-    try {
-      onSettings(await Backend.AddComputer())
-      await load()
-    } catch (e) { setError(errText(e)) }
-  }
+  const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState('') // asked for, not confirmed yet
   const remove = async (name: string) => {
     setRemoving('')
@@ -172,22 +113,6 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
     setInstalling('')
     load()
   }
-  // What you ask for comes first.
-  const show = (l: ConfigFile[]) => setFiles((fs) => [...l, ...fs.filter((x) => !l.some((y) => y.path === x.path))])
-  const [path, setPath] = useState('')
-  const [badFile, setBadFile] = useState('')
-  const pick = async () => {
-    setBadFile('')
-    try {
-      const f = await Backend.PickConfigFile()
-      if (f?.path) show([f])
-    } catch (e) { setBadFile(errText(e)) }
-  }
-  const read = async (e: Event) => {
-    e.preventDefault()
-    setBadFile('')
-    try { show((await Backend.ConfigsAt(path)) ?? []); setPath('') } catch (err) { setBadFile(errText(err)) }
-  }
 
   return (
     <main class="page">
@@ -197,8 +122,12 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
       </div>
 
       <section class="section">
-        <h2>Your targets</h2>
-        {targets && targets.length === 0 && <p class="note">None yet. Add this Mac below, or a cluster: pick a config file, then a context.</p>}
+        <div class="row-between">
+          <h2>Your targets</h2>
+          <button class="btn btn-primary" onClick={() => setAdding(true)}>Add a target…</button>
+        </div>
+        {error && <p class="form-error" role="alert">{error}</p>}
+        {targets && targets.length === 0 && <p class="note">None yet. Add this Mac, or a cluster your agents run on.</p>}
         {targets && targets.length > 0 && (
           <table class="table">
             <thead><tr>
@@ -254,50 +183,7 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
         )}
       </section>
 
-      {targets && !targets.some((t) => t.ref.platform === 'local') && <section class="section">
-        <h2>This Mac</h2>
-        <div class="card" style={{ maxWidth: '680px' }}>
-          <div class="card-head">
-            <b>Your own Claude sessions</b>
-            <button class="btn btn-primary btn-sm" onClick={addMac}>Add</button>
-          </div>
-          <div class="card-row"><span class="note">See your recent Claude sessions on this Mac, by folder, and talk to them through Shalom. Ask Shalom reads what is said in one only when you open it or ask about it, and in the 3D view the last step of those at work. Shalom's model does see the names of the sessions and folders.</span></div>
-          <div class="card-row"><span class="note">It goes on with the same conversations, also when Claude is closed.</span></div>
-        </div>
-      </section>}
-
-      <section class="section">
-        <div class="row-between">
-          <h2>Add a cluster: pick a config file, then a context</h2>
-          <button class="btn btn-outline" onClick={pick}>Choose a file…</button>
-        </div>
-        <form class="path-row" onSubmit={read}>
-          <input class="input mono" aria-label="Path of a config file, or of a folder with some" placeholder="Or type a path: ~/.kevaso/clusters/my-cluster" value={path} spellcheck={false} autocomplete="off" autocapitalize="off" onInput={(e) => setPath(e.currentTarget.value)} />
-          <button class="btn btn-primary" disabled={!path.trim()}>Read</button>
-        </form>
-        <p class="note">A file, or a folder with config files in it.</p>
-        {badFile && <p class="form-error" role="alert">{badFile}</p>}
-        {error && <p class="form-error" role="alert">{error}</p>}
-        <div class="cards">
-          {files.map((f) => (
-            <div class="card" key={f.path}>
-              <div class="card-head">
-                <span class="mono">{f.path}</span>
-                <span class="muted small">{platformLabel(f.platform)} · {f.contexts?.length ?? 0} contexts</span>
-              </div>
-              {f.error && <div class="card-row err">{f.error}</div>}
-              {(f.contexts ?? []).map((c) => (
-                <div class="card-row" key={c}>
-                  <span class="mono" style={{ fontSize: '13px' }}>{c}</span>
-                  {added(f, c) ? <span class="ok">Added</span>
-                    : <button class="btn btn-primary btn-sm" onClick={() => add(f, c)}>Add</button>}
-                </div>
-              ))}
-            </div>
-          ))}
-          {files.length === 0 && <p class="note">No kvo config or kubeconfig found in the usual places. Choose a file, or type its path.</p>}
-        </div>
-      </section>
+      {adding && targets && <AddTarget targets={targets} link={link} setLink={setLink} onSettings={onSettings} onChange={load} onClose={() => { setAdding(false); void load() }} />}
 
       <p class="note">Ask Shalom keeps only which contexts you picked, on this Mac. Your credentials stay in your Kevaso config and kubeconfig. Agents, sessions and health are read live from each target.</p>
     </main>

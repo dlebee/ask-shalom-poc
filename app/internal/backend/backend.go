@@ -255,7 +255,7 @@ func (b *Backend) OpenVault(name, target string) (vault.State, error) {
 // name before the contexts it stands in for: "dev/my-cluster".
 func (b *Backend) closedVault(ref target.Ref) string {
 	name, _, ok := strings.Cut(ref.Context, "/")
-	if b.w.Vault == nil || !ok || ref.Platform != "kubernetes" {
+	if b.w.Vault == nil || !ok {
 		return ""
 	}
 	for _, v := range b.Vault().Vaults {
@@ -294,6 +294,8 @@ func (b *Backend) targetView(ref target.Ref) TargetView {
 	h, err := t.Health(ctx)
 	if err != nil {
 		v.Error, v.Vault = err.Error(), b.closedVault(ref)
+	} else if !h.Reachable {
+		v.Error, v.Vault = h.Message, b.closedVault(ref)
 	}
 	v.Health = h
 	if h.DefinitionInstalled {
@@ -323,15 +325,24 @@ func (b *Backend) PickConfigFile() (ConfigFile, error) {
 func (b *Backend) ConfigsAt(path string) ([]ConfigFile, error) { return b.w.Discover.At(path) }
 
 func (b *Backend) AddTarget(file ConfigFile, context string) (Settings, error) {
-	name := context
 	return b.st.update(func(s *Settings) {
+		taken := map[string]bool{}
 		for _, r := range s.Targets {
 			if r.Config == file.Path && r.Context == context {
 				return
 			}
-			if r.Name == name {
-				name = context + "-" + file.Platform
-			}
+			taken[r.Name] = true
+		}
+		// "dev/home" of credential-vault, or a cloud's long name with the cluster's at the end.
+		name := context[strings.LastIndex(context, "/")+1:]
+		if name == "" || taken[name] {
+			name = context
+		}
+		if taken[name] {
+			name = context + "-" + file.Platform
+		}
+		for base, i := name, 2; taken[name]; i++ {
+			name = fmt.Sprintf("%s-%d", base, i)
 		}
 		s.Targets = append(s.Targets, target.Ref{Name: name, Platform: file.Platform, Config: file.Path, Context: context})
 	})

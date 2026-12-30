@@ -1,0 +1,144 @@
+import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { Backend } from '../api'
+import type { ConfigFile, Settings, TargetView } from '../api'
+import { StarIcon } from '../icons'
+import { Scrim, errText } from './common'
+import { LinkSetup } from './LinkSetup'
+
+const line = { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const
+const Svg = ({ children }: { children: ComponentChildren }) => <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" {...line}>{children}</svg>
+
+type Kind = { id: string; name: string; what: string; icon: ComponentChildren; soon?: string }
+// Plain drawings, not the makers' logos.
+const here: Kind[] = [
+  { id: 'claude', name: 'Claude', what: 'Your own Claude Code sessions', icon: <StarIcon size={28} /> },
+  { id: 'grok', name: 'Grok Build', what: 'Sign in now, its sessions later', icon: <Svg><circle cx="12" cy="12" r="7.500" /><path d="M5 21 20 3" /></Svg> },
+  { id: 'codex', name: 'ChatGPT', what: 'Codex sessions', soon: 'Not yet', icon: <Svg><path d="m5 8 4 4-4 4M12 17h7" /></Svg> },
+  { id: 'cursor', name: 'Cursor', what: 'Cursor sessions', soon: 'Not yet', icon: <Svg><path d="M5 4l14 7-6 2-2 6z" /></Svg> },
+]
+const clusters: Kind[] = [
+  { id: 'kevaso', name: 'Kevaso', what: 'Agents in silos', icon: <Svg><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9" /></Svg> },
+  { id: 'kubernetes', name: 'Kubernetes', what: 'Agents in pods', icon: <Svg><circle cx="12" cy="12" r="6.500" /><circle cx="12" cy="12" r="1.500" /><path d="M12 2.500v8M12 13.500v8M2.500 12h8M13.500 12h8M5.300 5.300l5.600 5.600M13.100 13.100l5.600 5.600M18.700 5.300l-5.600 5.600M10.900 13.100l-5.600 5.600" /></Svg> },
+]
+const usual: Record<string, string> = { kevaso: '~/.kevaso/config.yaml and ~/.kevaso/config.d', kubernetes: '~/.kube/config' }
+
+type Props = {
+  targets: TargetView[]; link: string; setLink: (s: string) => void
+  onSettings: (s: Settings) => void; onChange: () => Promise<unknown>; onClose: () => void
+}
+
+// AddTarget: first what kind, then only what that kind needs.
+export function AddTarget({ targets, link, setLink, onSettings, onChange, onClose }: Props) {
+  const [kind, setKind] = useState<Kind | null>(null)
+  const [done, setDone] = useState('') // the target added
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { box.current?.focus() }, [kind, done])
+  const run = async (how: () => Promise<unknown>) => {
+    setError('')
+    setBusy(true)
+    try { await how() } catch (e) { setError(errText(e)) }
+    setBusy(false)
+  }
+  const hasMac = targets.some((t) => t.ref.platform === 'local')
+  const tile = (k: Kind) => (
+    <button type="button" key={k.id} class="kind" disabled={!!k.soon} onClick={() => { setError(''); setKind(k) }}>
+      {k.icon}<b>{k.name}</b><span>{k.what}</span>
+      {k.soon ? <em>{k.soon}</em> : k.id === 'claude' && hasMac && <em class="ok">Added</em>}
+    </button>
+  )
+  const added = targets.find((t) => t.ref.name === done)
+  return (
+    <Scrim onClose={onClose}>
+      <div class="dialog add-target" role="dialog" aria-modal="true" aria-label="Add a target" tabIndex={-1} ref={box} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
+        <h1>{done ? `${done} is added` : kind ? kind.name : 'Add a target'}</h1>
+        {!kind && <>
+          <h2>On this Mac</h2>
+          <div class="kinds">{here.map(tile)}</div>
+          <h2>On a cluster</h2>
+          <div class="kinds">{clusters.map(tile)}</div>
+        </>}
+        {kind?.id === 'claude' && <>
+          {!hasMac ? <>
+            <p>See your recent Claude sessions on this Mac, by folder, and talk to them through Shalom. They stay the same conversations, also when Claude is closed.</p>
+            <p class="note">Ask Shalom reads what is said in one only when you open it or ask about it, and in the 3D view the last step of those at work. Shalom's model does see the names of the sessions and folders.</p>
+            <button class="btn btn-primary" disabled={busy} onClick={() => run(async () => { onSettings(await Backend.AddComputer()); await onChange() })}>Add my Claude sessions</button>
+          </> : <>
+            <p>Your Claude sessions are added. The extension is optional:</p>
+            <LinkSetup link={link} setLink={setLink} />
+          </>}
+        </>}
+        {kind?.id === 'grok' && <>
+          <p>Ask Shalom can't show Grok Build's sessions yet. You can sign in already, so its usage can be asked for.</p>
+          <p class="note">Its own program has a sign-in apart from Cursor's. If the page offers a choice, Cursor is the account you have there. It opens in a terminal below and in your browser.</p>
+          <button class="btn btn-primary" disabled={busy} onClick={() => run(async () => { await Backend.SignInHere('Grok Build'); onClose() })}>Sign in…</button>
+        </>}
+        {kind && kind.id in usual && !done && <Clusters platform={kind.id} name={kind.name} targets={targets} busy={busy}
+          onAdd={(f, c) => run(async () => {
+            const s = await Backend.AddTarget(f, c)
+            onSettings(s)
+            await onChange()
+            setDone(s.targets?.find((t) => t.config === f.path && t.context === c)?.name ?? c)
+          })} />}
+        {done && <>
+          {!added ? <p class="note">Connecting…</p>
+            : added.vault ? <>
+              <p>Its access is in credential-vault, which is closed.</p>
+              <button class="btn btn-primary" disabled={busy} onClick={() => run(async () => { await Backend.OpenVault(added.vault!, done); await onChange() })}>{busy ? 'Waiting for your yes…' : `Open vault ${added.vault}`}</button>
+            </> : added.error && !added.health.reachable ? <>
+              <p class="err">It can't be reached: {added.error}</p>
+              <button class="btn btn-outline" disabled={busy} onClick={() => run(onChange)}>Try again</button>
+            </> : !added.health.definitionInstalled ? <>
+              <p>Connected. To run agents there, the cluster needs Ask Shalom's agent definition and controller.</p>
+              <button class="btn btn-primary" disabled={busy} onClick={() => run(async () => { await Backend.InstallDefinition(done); await onChange() })}>{busy ? 'Installing…' : 'Install them'}</button>
+            </> : <p class="ok">Connected and ready · {added.agents} {added.agents === 1 ? 'agent' : 'agents'}</p>}
+        </>}
+        {error && <p class="form-error" role="alert">{error}</p>}
+        <div class="add-foot">
+          {kind && !done && <button class="btn btn-outline" onClick={() => { setKind(null); setError('') }}>Back</button>}
+          <button class="btn btn-outline" onClick={onClose}>{done || (kind?.id === 'claude' && hasMac) ? 'Done' : 'Cancel'}</button>
+        </div>
+      </div>
+    </Scrim>
+  )
+}
+
+// Clusters are the ones found in the usual places; another file only when asked for.
+function Clusters({ platform, name, targets, busy, onAdd }: { platform: string; name: string; targets: TargetView[]; busy: boolean; onAdd: (f: ConfigFile, ctx: string) => void }) {
+  const [files, setFiles] = useState<ConfigFile[] | null>(null)
+  const [other, setOther] = useState(false)
+  const [path, setPath] = useState('')
+  const [bad, setBad] = useState('')
+  useEffect(() => { Backend.ConfigFiles().then((f) => setFiles(f ?? []), (e) => { setFiles([]); setBad(errText(e)) }) }, [])
+  const mine = (files ?? []).filter((f) => f.platform === platform || (f.error && f.path.includes(platform === 'kevaso' ? 'kevaso' : 'kube')))
+  const show = (l: ConfigFile[]) => {
+    const fit = l.filter((f) => f.platform === platform)
+    if (l.length && !fit.length) { setBad(`That is a config of ${platform === 'kevaso' ? 'Kubernetes' : 'Kevaso'}, not ${name}. Go back and choose that one.`); return }
+    setFiles((fs) => [...fit, ...(fs ?? []).filter((x) => !fit.some((y) => y.path === x.path))])
+    setPath('')
+  }
+  const look = async (how: () => Promise<ConfigFile[]>) => { setBad(''); try { show(await how()) } catch (e) { setBad(errText(e)) } }
+  return <>
+    {files && !mine.length && <p>No {name} cluster found in {usual[platform]}.</p>}
+    {mine.length > 0 && <p>Which cluster?</p>}
+    {mine.map((f) => (
+      <div class="found" key={f.path}>
+        {f.error && <p class="err small">{f.error}</p>}
+        {(f.contexts ?? []).map((c) => {
+          const has = targets.some((t) => t.ref.config === f.path && t.ref.context === c)
+          return <button type="button" class="found-row" key={c} disabled={busy || has} onClick={() => onAdd(f, c)}><b>{c}</b><span class={has ? 'ok' : ''}>{has ? 'Added' : 'Add'}</span></button>
+        })}
+        <span class="note mono">{f.path}</span>
+      </div>
+    ))}
+    {!other && files && mine.length > 0 && <button type="button" class="link-btn" onClick={() => setOther(true)}>It's in another file…</button>}
+    {(other || (files && !mine.length)) && <form class="path-row" onSubmit={(e) => { e.preventDefault(); void look(async () => (await Backend.ConfigsAt(path)) ?? []) }}>
+      <input class="input mono" aria-label="Path of a config file, or of a folder with some" placeholder="Path of a file or folder" value={path} spellcheck={false} autocomplete="off" autocapitalize="off" onInput={(e) => setPath(e.currentTarget.value)} />
+      <button class="btn btn-primary" disabled={!path.trim()}>Read</button>
+      <button type="button" class="btn btn-outline" onClick={() => look(async () => { const f = await Backend.PickConfigFile(); return f?.path ? [f] : [] })}>Browse…</button>
+    </form>}
+    {bad && <p class="form-error" role="alert">{bad}</p>}
+  </>
+}

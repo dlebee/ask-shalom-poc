@@ -9,6 +9,11 @@ export interface Account {
     "plan"?: string;
     "limits": Limit[] | null;
     "error"?: string;
+
+    /**
+     * SignIn: its program is here, and not signed in.
+     */
+    "signIn"?: boolean;
 }
 
 /**

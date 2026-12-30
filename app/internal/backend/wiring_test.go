@@ -23,6 +23,25 @@ func TestReadConfigFiles(t *testing.T) {
 	}
 }
 
+// credential-vault's contexts are in config.d, also with no config.yaml at all.
+func TestDropIns(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("KVO_CONFIG", "")
+	t.Setenv("KUBECONFIG", "")
+	dir := filepath.Join(home, ".kevaso", "config.d")
+	os.MkdirAll(dir, 0o700)
+	os.WriteFile(filepath.Join(dir, "vault.yaml"), []byte("contexts:\n  dev/home:\n    proxy: {socket: /x/kvo.sock, cluster: home}\n"), 0o600)
+	known := FileDiscoverer{}.Known()
+	typed, err := FileDiscoverer{}.At("~/.kevaso/config.yaml")
+	folder, err2 := FileDiscoverer{}.At("~/.kevaso")
+	for _, fs := range [][]ConfigFile{known, typed, folder} {
+		if err != nil || err2 != nil || len(fs) != 1 || fs[0].Path != "~/.kevaso/config.d/vault.yaml" || fs[0].Platform != "kevaso" || fs[0].Contexts[0] != "dev/home" {
+			t.Errorf("%+v %v %v", fs, err, err2)
+		}
+	}
+}
+
 func TestConfigsAt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

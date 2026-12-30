@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -22,6 +23,11 @@ type kvoContext struct {
 	Certificate string `yaml:"certificate"`
 	Key         string `yaml:"key"`
 	Login       bool   `yaml:"login"`
+	// Proxy is a program on this computer that signs in to the cluster itself (credential-vault).
+	Proxy *struct {
+		Socket  string `yaml:"socket"`
+		Cluster string `yaml:"cluster"`
+	} `yaml:"proxy"`
 }
 
 // ClientFromConfig builds a Kevaso API client from a kvo config file and a context in it ("" =
@@ -45,6 +51,12 @@ func ClientFromConfig(path, ctxName string) (*client.Client, error) {
 	kc, ok := cfg.Contexts[ctxName]
 	if !ok {
 		return nil, fmt.Errorf("%s: no context %q", path, ctxName)
+	}
+	if p := kc.Proxy; p != nil {
+		if p.Cluster == "" || !filepath.IsAbs(p.Socket) || kc.Server != "" || kc.CA != "" || kc.Certificate != "" || kc.Key != "" || kc.Login {
+			return nil, fmt.Errorf("%s: context %q needs its proxy's socket (a full path) and cluster, and nothing else", path, ctxName)
+		}
+		return client.NewProxied(p.Socket, p.Cluster), nil
 	}
 	ca, err := os.ReadFile(kc.CA)
 	if err != nil {
