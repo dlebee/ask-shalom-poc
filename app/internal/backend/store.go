@@ -29,6 +29,8 @@ type Settings struct {
 	Archived map[string]int64 `json:"archived,omitempty"`
 	// Done are those the user is done with for now, the same way.
 	Done map[string]int64 `json:"done,omitempty"`
+	// Snoozed are those the user put off, and until when (ms). One stays in here until the user was told that it is back.
+	Snoozed map[string]int64 `json:"snoozed,omitempty"`
 	// Seen are those whose last answer the user has seen here, the same way. What was finished before SeenFrom doesn't count.
 	Seen     map[string]int64 `json:"seen,omitempty"`
 	SeenFrom int64            `json:"seenFrom,omitempty"`

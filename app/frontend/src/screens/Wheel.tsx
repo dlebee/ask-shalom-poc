@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { AppInfo, PaneRef, SessionView } from '../api'
-import { ChatIcon, CheckIcon, DotsIcon, ForkIcon, MicIcon, PenIcon } from '../icons'
+import { ChatIcon, CheckIcon, DotsIcon, ForkIcon, MicIcon, PenIcon, SnoozeIcon } from '../icons'
 import type { Spot } from '../space'
 import { shownState } from '../workspaces'
 import { askLine } from '../ask'
@@ -45,9 +45,9 @@ export function followRobot(el: HTMLElement, { body: b }: Spot, wide: number, hi
   return { x: x - mx, y: y - my }
 }
 
-export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onOpen, onDone, onMore, onModel, onClose }: {
+export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onOpen, onDone, onMore, onSnooze, onModel, onClose }: {
   of: { current: HTMLDivElement | null }; info: AppInfo; pane: PaneRef; s: SessionView; doing: string; forks: number; forksOpen: boolean
-  onForks: () => void; onOpen: () => void; onDone: () => void; onMore: (e: MouseEvent) => void; onModel: () => void; onClose: () => void
+  onForks: () => void; onOpen: () => void; onDone: () => void; onMore: (e: MouseEvent) => void; onSnooze: (e: MouseEvent) => void; onModel: () => void; onClose: () => void
 }) {
   const [saying, setSaying] = useState<'' | 'talk' | 'write'>('')
   const [text, setText] = useState('')
@@ -91,6 +91,7 @@ export function Wheel({ of, info, pane, s, doing, forks, forksOpen, onForks, onO
     ...(forks > 0 ? [{ key: 'forks', label: forksOpen ? 'Hide forks' : `${forks} ${forks === 1 ? 'fork' : 'forks'}`, icon: <ForkIcon />, act: () => { onClose(); onForks() } }] : []),
     { key: 'more', label: 'More', icon: <DotsIcon />, act: (e) => { onClose(); onMore(e) } },
     ...(canBeDone(s) ? [{ key: 'done', label: 'Done', icon: <CheckIcon />, act: () => { onClose(); onDone() } }] : []),
+    { key: 'snooze', label: 'Snooze', icon: <SnoozeIcon />, act: (e) => { onClose(); onSnooze(e) } },
     { key: 'write', label: 'Write', icon: <PenIcon />, act: () => setSaying('write') },
   ]
   return (

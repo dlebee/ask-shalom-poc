@@ -472,6 +472,8 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .live-mark { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line); }
 
 /* ---- a session's menu, archiving ---- */
+.away .snoozed { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 2px 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; }
+.away .snoozed .muted { font-size: 11.5px; }
 .context-menu { position: fixed; z-index: 60; min-width: 170px; padding: 5px; display: flex; flex-direction: column; background: var(--panel); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 1px var(--border); }
 .context-menu button { border: 0; border-radius: 6px; background: transparent; color: var(--fg); font-size: 13px; text-align: left; padding: 6px 10px; }
 .context-menu button:hover:not(:disabled), .context-menu button:focus-visible { background: var(--active); }

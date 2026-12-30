@@ -811,6 +811,9 @@ func (b *Backend) watch(ctx context.Context) {
 // working notes when a session was given something to do.
 func (b *Backend) working(p PaneRef, at time.Time) {
 	key := paneKey(p)
+	if b.snoozes(p) { // it is taken up again
+		_, _ = b.st.update(func(s *Settings) { s.Snoozed = snoozed(s.Snoozed, p.key(), 0) })
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if done := b.quiet[key]; done.After(at) { // it has finished already
@@ -933,6 +936,7 @@ func (b *Backend) refresh(ctx context.Context) {
 	agents := b.agents(ctx)
 	b.emit(EventAgents, agents)
 	b.judge(ctx, agents)
+	b.comeBack(agents)
 	b.remind(agents)
 	for _, a := range agents {
 		if b.hasStarted(a) {
@@ -967,6 +971,9 @@ func (b *Backend) refresh(ctx context.Context) {
 			}
 			if a.Computer && !mine {
 				continue // the owner's own work in Claude, no news from Ask Shalom
+			}
+			if s.Snoozed > 0 {
+				continue // told when it is back
 			}
 			r := &Route{Dir: "from", Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: s.Name}
 			switch s.State {

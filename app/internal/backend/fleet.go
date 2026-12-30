@@ -103,6 +103,7 @@ type SessionView struct {
 	Owner    string           `json:"owner,omitempty"`    // who has it, on the owner's computer: session.InDesktop, InTerminal, InShalom, or nobody
 	Archived bool             `json:"archived,omitempty"` // put away here; the menu keeps it apart
 	Done     bool             `json:"done,omitempty"`     // the user is done with it for now; nothing happened in it since
+	Snoozed  int64            `json:"snoozed,omitempty"`  // the user put it off until then, ms
 	answered int64            // when it finished, if nothing was said since; ms
 	seen     int64            // when the user had it open in its own program; ms
 	judged   bool             // that program has said whether it waits

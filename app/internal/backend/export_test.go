@@ -51,6 +51,11 @@ func (b *Backend) Meant(text string) (string, string, bool) { return b.meant(tex
 
 func (b *Backend) SetReminder(minutes int) (string, error) { return b.setReminder(minutes) }
 
+// Over has the time of a snoozed session be over.
+func (b *Backend) Over(p PaneRef) {
+	_, _ = b.st.update(func(s *Settings) { s.Snoozed = snoozed(s.Snoozed, p.key(), time.Now().Add(-time.Second).UnixMilli()) })
+}
+
 // Later has the last reminder be d longer ago.
 func (b *Backend) Later(d time.Duration) {
 	b.mu.Lock()

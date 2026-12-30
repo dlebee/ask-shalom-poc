@@ -9,7 +9,7 @@ import { Brand, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon } from '../ico
 import { agentColor } from '../agentColor'
 import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen } from './Agent'
-import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, useArchive } from './Archive'
+import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, clock, useArchive } from './Archive'
 import { SessionChat, squash, useConversation } from './Chat'
 import { CurrentSession } from './Current'
 import { SignInCard } from './SignIn'
@@ -64,7 +64,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   const time = useLately(), lately = time.words, busyOnly = !!lately
   // What the slider leaves, in the menu and in 3D: at work or used in the last hours, the one you have open, and the
   // parents of those. What you are done with for now goes. What waits for you since longer is in its own list.
-  const stays = (a: AgentView, s: SessionView): boolean => !busyOnly || !s.done && (!!s.waitsOn?.length || !!s.unseen || Date.now() - s.active < time.hours * 3600_000 || same(space ? beside : selected, inAgent(a, s))) || forksOf(a, s).some((f) => stays(a, f))
+  const stays = (a: AgentView, s: SessionView): boolean => !s.snoozed && !busyOnly || !s.snoozed && !s.done && (!!s.waitsOn?.length || !!s.unseen || Date.now() - s.active < time.hours * 3600_000 || same(space ? beside : selected, inAgent(a, s))) || forksOf(a, s).some((f) => stays(a, f))
   const { openMenu, openModel, setDone, hand, bringBack, ui } = useArchive(agents, (p) => (space ? openBeside(p) : setSelected(p)), (p) => { if (same(p, selected)) select(null); if (same(p, beside)) setBeside(null) })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
@@ -139,7 +139,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
             {beside && !comes(beside) && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
               <aside class="beside" style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
-                <Direct setDone={setDone} hand={hand} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} typing={opened} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
+                <Direct setDone={setDone} hand={hand} onMenu={openMenu} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} typing={opened} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
                   onAgent={() => setSelected({ ...beside, session: '' })} onFull={() => setSelected(beside)} onClose={() => { setBeside(null); setRoomy(false) }} onRight={setRoomy} />
               </aside>
             </>}
@@ -151,7 +151,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
         ) : selected && !selected.session ? (
           <section class="middle"><p class="note">{selected.agent} isn't there any more.</p></section>
         ) : selected ? (
-          <Direct setDone={setDone} hand={hand} info={info} workspace={workspaceOf(agents, selected)} agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
+          <Direct setDone={setDone} hand={hand} onMenu={openMenu} info={info} workspace={workspaceOf(agents, selected)} agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
         ) : (
           <>
             <ShalomChat info={info} onChanged={onChanged} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
@@ -175,11 +175,13 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
 }) {
   const [peek, setPeek] = useState('') // whose panel is there, in the small menu
   const [showAway, setShowAway] = useState(false)
+  const [showSnoozed, setShowSnoozed] = useState(false)
+  const asnooze = agents.flatMap((a) => (a.sessions ?? []).filter((s) => s.snoozed).map((s) => ({ a, s }))).sort((x, y) => x.s.snoozed! - y.s.snoozed!)
   const [waiting, setWaiting] = useState(false) // only those that need you
   const folders = (a: AgentView) => byWorkspace(a).map((g) => ({ ...g, sessions: g.sessions.filter((s) => stays(a, s)) })).filter((g) => !busyOnly || g.sessions.length > 0 || g.state)
   const mixed = recent(agents).map((x) => ({ ...x, group: { ...x.group, sessions: x.group.sessions.filter((s) => stays(x.agent, s)) } })).filter((x) => x.group.sessions.length > 0)
   const targets = new Set(agents.map((a) => a.target))
-  const need = agents.flatMap((a) => (a.sessions ?? []).filter(needsYou).map((s) => ({ a, s }))).sort((x, y) => y.s.active - x.s.active)
+  const need = agents.flatMap((a) => (a.sessions ?? []).filter((s) => needsYou(s) && !s.snoozed).map((s) => ({ a, s }))).sort((x, y) => y.s.active - x.s.active)
   const only = waiting && need.length > 0
   const place = (a: AgentView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })
   const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} onMenu={onMenu} shows={(f) => stays(a, f)} />)
@@ -241,6 +243,13 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
               {rows(a, g)}
             </div>
           ))}
+        </div>
+      ))}
+      {!only && asnooze.length > 0 && <Fold open={showSnoozed} onTurn={() => setShowSnoozed(!showSnoozed)}>{asnooze.length} snoozed</Fold>}
+      {!only && showSnoozed && asnooze.map(({ a, s }) => (
+        <div key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} class="away" onContextMenu={(e) => onMenu(e, inAgent(a, s), s)}>
+          <button class="snoozed" title={`${s.name}, on ${a.name}`} onClick={() => onSelect(inAgent(a, s))}><span class="session-name">{s.name}</span><span class="muted">until {clock(s.snoozed!)}</span></button>
+          <button class="btn btn-outline btn-sm" onClick={() => void Backend.Snooze(inAgent(a, s), 0)}>Wake</button>
         </div>
       ))}
       {!only && away.length > 0 && <Fold open={showAway} onTurn={() => setShowAway(!showAway)}>{away.length} archived here</Fold>}
@@ -587,7 +596,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
 }
 
 // With onClose it stands beside something else, and onFull gives it the whole window.
-function Direct({ typing, setDone: finish, hand, info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { typing?: number; setDone: SetDone; hand: Hand; onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
+function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { typing?: number; setDone: SetDone; hand: Hand; onMenu: OpenMenu; onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
   const [done, setDone] = useState('') // marked here, not in the list yet
   const it = agent?.sessions?.find((s) => s.name === pane.session), waits = it?.waiting
   useEffect(() => { // you look at its answer
@@ -661,6 +670,8 @@ function Direct({ typing, setDone: finish, hand, info, pane, workspace, agent, o
         </div>}
         {it && <HandButton p={pane} s={it} hand={hand} />}
         {it && canBeDone(it) && <button class="btn btn-outline btn-sm" title="It comes back when something happens in it" onClick={() => finish(pane, it, true)}>✓ Done for now</button>}
+        {it && !it.snoozed && <button class="btn btn-outline btn-sm" aria-haspopup="menu" title="Out of sight for a while. Shalom tells you when it's back" onClick={(e) => { e.stopPropagation(); onMenu(e, pane, it, true) }}>Snooze</button>}
+        {it?.snoozed && <button class="btn btn-outline btn-sm" title="Wake it now" onClick={() => void Backend.Snooze(pane, 0)}>Snoozed until {clock(it.snoozed)} ×</button>}
         {it?.done && <button class="btn btn-outline btn-sm" title="You were done with it for now" onClick={() => finish(pane, it, false)}>Active again</button>}
         {onFull && <button class="btn btn-outline btn-sm" title="Leave the 3D view for this session" onClick={onFull}>Full view</button>}
         {onClose && <button class="icon-btn" aria-label="Close the conversation" title="Close" onClick={onClose}>×</button>}
@@ -674,6 +685,7 @@ function Direct({ typing, setDone: finish, hand, info, pane, workspace, agent, o
         <span class="dot dot-needs-you" />
         <span>It stopped here, waiting for you: <q>{waits}</q></span>
         <button class="btn btn-outline btn-sm" title="Done for now. It comes back when something happens in it" onClick={() => { setDone(waits); finish(pane, it!, true) }}>Done</button>
+        <button class="btn btn-outline btn-sm" aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); onMenu(e, pane, it!, true) }}>Snooze</button>
       </div>}
           {view === 'term' ? <DirectTerm pane={pane} />
             : view === 'files' ? <FileList files={made} />

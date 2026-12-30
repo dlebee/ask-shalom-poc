@@ -39,7 +39,7 @@ type Tool struct {
 }
 
 // ManageActions are what manage_session can do.
-var ManageActions = []string{"take_over", "give_back", "done", "not_done", "archive", "rename"}
+var ManageActions = []string{"take_over", "give_back", "done", "not_done", "snooze", "archive", "rename"}
 
 // ScreenActions are what set_screen can do, and what it says then.
 var ScreenActions = map[string]string{"open_panel": "Here it is.", "close_panel": "Closed.", "3d_on": "Here is the 3D view.", "3d_off": "The 3D view is closed."}
@@ -427,8 +427,8 @@ func (s *Set) Tools() []Tool {
 		for _, a := range ManageActions {
 			acts = append(acts, a)
 		}
-		all = append(all, Tool{Tool: shalom.Tool{Name: "manage_session", Description: "Take over (own) a session of the user's computer from Claude Desktop, give it back, mark it done for now or not_done, archive or rename it. Nothing is said to the session.",
-			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "The session; \"all\" to take over or give back every one."), "action": map[string]any{"type": "string", "enum": acts, "description": "done: the user has finished with it for now. give_back: only when they say to give it back."}, "title": prop("string", "rename: its new name."), "target": targetP}, "agent", "session", "action")},
+		all = append(all, Tool{Tool: shalom.Tool{Name: "manage_session", Description: "Take over (own) a session of the user's computer from Claude Desktop, give it back, mark it done for now or not_done, snooze it, archive or rename it. Nothing is said to the session.",
+			Parameters: obj(map[string]any{"agent": agentP, "session": prop("string", "The session; \"all\" to take over or give back every one."), "action": map[string]any{"type": "string", "enum": acts, "description": "done: the user has finished with it for now. snooze: they want it later, or to be reminded of it. give_back: only when they say to give it back."}, "title": prop("string", "rename: its new name."), "minutes": prop("integer", "snooze: for how long."), "target": targetP}, "agent", "session", "action")},
 			Terminal: true, Call: s.manageSession})
 	}
 	if s.SetModel != nil {
@@ -501,8 +501,14 @@ func (s *Set) manageSession(ctx context.Context, args map[string]any) (string, e
 			return "", errors.New("that is for one session at a time. Ask the user which")
 		}
 	}
+	title := str(args, "title")
+	if n, ok := args["minutes"].(float64); act == "snooze" { // else as long as it usually is
+		if title = ""; ok {
+			title = fmt.Sprint(int(n))
+		}
+	}
 	defer s.invalidate()
-	return s.Manage(ctx, e.Target, target.AgentRef{Namespace: e.Agent.Metadata.Namespace, Name: e.Agent.Metadata.Name}, name, act, str(args, "title"))
+	return s.Manage(ctx, e.Target, target.AgentRef{Namespace: e.Agent.Metadata.Namespace, Name: e.Agent.Metadata.Name}, name, act, title)
 }
 
 // Lookup returns a tool by name.

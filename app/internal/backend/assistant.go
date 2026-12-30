@@ -232,7 +232,7 @@ func (b *Backend) runTurn(ctx context.Context, text string, tm *Timing) (ChatEnt
 	// The user goes on about the one session this was about: where it went, else the one they named (Shalom may know the
 	// answer without looking), else the only one it looked at.
 	away := slices.ContainsFunc(rep.Steps, func(st router.Step) bool {
-		return st.Tool == "manage_session" && slices.Contains([]string{"archive", "done", "give_back"}, argOf(st.Args, "action"))
+		return st.Tool == "manage_session" && slices.Contains([]string{"archive", "done", "snooze", "give_back"}, argOf(st.Args, "action"))
 	})
 	if p := b.named(text); p != nil && !away && !slices.ContainsFunc(res.routes, to) {
 		b.turnedTo(*p)

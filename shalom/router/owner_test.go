@@ -117,6 +117,8 @@ func TestSwitch(t *testing.T) {
 		"Remind me every ten minutes what is waiting for me": {"set_reminder", "minutes", "10"},
 		"Use Sonnet for this session":                        {"set_model", "model", "sonnet"},
 		"Put the password vault session on high effort":      {"set_model", "effort", "high"},
+		"Snooze this session for ten minutes":                {"manage_session", "minutes", "10"},
+		"Remind me about the password vault in an hour":      {"manage_session", "minutes", "60"},
 		"Stop reminding me":                                  {"set_reminder", "minutes", "0"},
 		"Can you speak a bit faster?":                        {"set_voice", "pace", "faster"},
 	} {

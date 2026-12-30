@@ -63,6 +63,8 @@ func (b *Backend) manage(p PaneRef, act, title string) (string, error) {
 		return s.Name + " is Claude's again.", b.GiveBack(p)
 	case "done":
 		return "Done with " + s.Name + " for now. It comes back when something happens in it.", b.SetDone(p, true)
+	case "snooze":
+		return b.snoozeFor(p, title)
 	case "not_done":
 		return s.Name + " is active again.", b.SetDone(p, false)
 	case "rename":

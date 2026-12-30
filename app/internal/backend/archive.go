@@ -27,6 +27,9 @@ func (b *Backend) agents(ctx context.Context) []AgentView {
 				s.Waiting = ""
 			}
 			b.standing(st, k, a.Computer, s)
+			if until := st.Snoozed[k]; until > time.Now().UnixMilli() {
+				s.Snoozed, s.Waiting, s.Unseen = until, "", false
+			}
 		}
 	}
 	return agents
@@ -56,7 +59,7 @@ func (b *Backend) SetDone(p PaneRef, done bool) error {
 			}
 		}
 	}
-	_, err := b.st.update(func(s *Settings) { s.Done = marked(s.Done, p, done) })
+	_, err := b.st.update(func(s *Settings) { s.Done, s.Snoozed = marked(s.Done, p, done), snoozed(s.Snoozed, p.key(), 0) })
 	if err == nil {
 		b.emit(EventAgents, b.agents(context.Background()))
 	}
@@ -67,7 +70,7 @@ func (b *Backend) SetDone(p PaneRef, done bool) error {
 func marked(all map[string]int64, p PaneRef, on bool) map[string]int64 {
 	out, now := map[string]int64{}, time.Now()
 	for k, at := range all {
-		if k != p.key() && now.Sub(time.UnixMilli(at)) < 60*24*time.Hour {
+		if k != p.key() && (at == notSeen || now.Sub(time.UnixMilli(at)) < 60*24*time.Hour) {
 			out[k] = at
 		}
 	}

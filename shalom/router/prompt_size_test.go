@@ -19,7 +19,7 @@ func TestPromptSize(t *testing.T) {
 	set.SetModel = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
 	b, _ := json.Marshal(New(nil, set, nil).schema())
 	t.Logf("system prompt %d characters, tools %d", len(systemPrompt), len(b))
-	if n := len(systemPrompt) + len(b); n > 18900 {
+	if n := len(systemPrompt) + len(b); n > 19150 {
 		t.Errorf("%d characters", n)
 	}
 }

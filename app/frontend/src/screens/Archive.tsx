@@ -9,7 +9,7 @@ import { OwnerMark } from './Owner'
 import { SessionModelDialog } from './Models'
 import { errText } from './common'
 
-export type OpenMenu = (e: MouseEvent, p: PaneRef, s: SessionView) => void
+export type OpenMenu = (e: MouseEvent, p: PaneRef, s: SessionView, snooze?: boolean) => void
 export type SetDone = (p: PaneRef, s: SessionView, done: boolean) => void
 export type Hand = (p: PaneRef, s: SessionView) => void
 
@@ -27,10 +27,22 @@ export function MoreButton({ p, s, onMenu }: { p: PaneRef; s: SessionView; onMen
   return <button class="more-btn" aria-haspopup="menu" aria-label={`What to do with ${s.name}`} title="What you can do with it" onClick={(e) => { e.stopPropagation(); onMenu(e, p, s) }}><DotsIcon /></button>
 }
 
+// Until when a session can be put off, from now.
+export function snoozes(now = new Date()): { label: string; at: number }[] {
+  const later = (label: string, minutes: number) => ({ label, at: now.getTime() + minutes * 60_000 })
+  const morning = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9)
+  return [later('5 minutes', 5), later('15 minutes', 15), later('1 hour', 60), later('3 hours', 180), { label: 'Until tomorrow, 9:00', at: morning.getTime() }]
+}
+
+export function clock(ms: number): string {
+  const d = new Date(ms), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'long' })}, ${time}`
+}
+
 type Says = { text: string; bad?: boolean; passing?: boolean; undo?: () => void }
 
 export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; openModel: Hand; setDone: SetDone; hand: Hand; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
-  const [menu, setMenu] = useState<{ x: number; y: number; p: PaneRef; s: SessionView } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; p: PaneRef; s: SessionView; snooze?: boolean } | null>(null)
   const [asking, setAsking] = useState<{ p: PaneRef; s: SessionView; more: string[] } | null>(null)
   const [says, setSays] = useState<Says | null>(null)
   const [naming, setNaming] = useState<{ p: PaneRef; s: SessionView; to: string } | null>(null)
@@ -72,6 +84,12 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
       setSays(done ? { text: `Done with ${s.name} for now. It comes back when something happens in it.`, undo: () => setDone(p, s, false) } : null)
     } catch (e) { setSays({ text: errText(e), bad: true }) }
   }
+  const snooze = async (p: PaneRef, s: SessionView, until: number) => {
+    try {
+      await Backend.Snooze(p, until)
+      setSays(until ? { text: `${s.name} is snoozed until ${clock(until)}.`, undo: () => snooze(p, s, 0) } : null)
+    } catch (e) { setSays({ text: errText(e), bad: true }) }
+  }
   const hand: Hand = async (p, s) => {
     const back = s.handover === 'here'
     setSays({ text: back ? `Giving ${s.name} back…` : `Say yes in Claude, and ${s.name} goes on here.` })
@@ -101,23 +119,31 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   }
   const busy = menu && (menu.s.state === 'running' || menu.s.state === 'needs-you')
   return {
-    openMenu: (e, p, s) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 200), y: Math.min(e.clientY, innerHeight - (s.owner ? 285 : 220)), p, s }) },
+    openMenu: (e, p, s, snooze) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 200), y: Math.min(e.clientY, innerHeight - (s.owner ? 320 : 255)), p, s, snooze }) },
     openModel: (p, s) => setModel({ p, s }),
     bringBack, setDone, hand,
     ui: <>
       {menu && (
         <div class="context-menu" role="menu" aria-label={menu.s.name} style={{ left: `${menu.x}px`, top: `${menu.y}px` }} onPointerDown={(e) => e.stopPropagation()}>
+          {menu.snooze ? <>
+            <div class="menu-owner">Snooze {menu.s.name}</div>
+            {snoozes().map((x, i) => <button key={x.label} role="menuitem" ref={i === 0 ? first : undefined} onClick={() => { void snooze(menu.p, menu.s, x.at); setMenu(null) }}>{x.label}</button>)}
+          </> : <>
           {menu.s.owner && <div class="menu-owner"><OwnerMark of={menu.s.owner} words /></div>}
           <button role="menuitem" ref={first} onClick={() => { onOpen(menu.p); setMenu(null) }}>Open</button>
           {!menu.s.archived && <button role="menuitem" title="Shalom means this one when you don't name another" onClick={() => { void Backend.SetCurrent(menu.p); setMenu(null) }}>Talk to Shalom about it</button>}
           {!menu.s.archived && menu.p.target === 'this-mac' && <button role="menuitem" onClick={() => { setNaming({ p: menu.p, s: menu.s, to: menu.s.name }); setMenu(null) }}>Rename…</button>}
           {!menu.s.archived && menu.s.model && <button role="menuitem" onClick={() => { setModel({ p: menu.p, s: menu.s }); setMenu(null) }}>Model and effort…</button>}
           {!menu.s.archived && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : 'It comes back when something happens in it'} onClick={() => { setDone(menu.p, menu.s, !menu.s.done); setMenu(null) }}>{menu.s.done ? 'Active again' : 'Done for now'}</button>}
+          {!menu.s.archived && (menu.s.snoozed
+            ? <button role="menuitem" onClick={() => { void snooze(menu.p, menu.s, 0); setMenu(null) }}>Wake it now</button>
+            : <button role="menuitem" title="Out of sight until then, and Shalom tells you when it's back" onClick={() => setMenu({ ...menu, snooze: true })}>Snooze…</button>)}
           {!menu.s.archived && menu.s.handover && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => { hand(menu.p, menu.s); setMenu(null) }}>{menu.s.handover === 'here' ? 'Give back to Claude' : 'Take over from Claude'}</button>}
           {!menu.s.archived && menu.s.owner === 'desktop' && !menu.s.handover && <button role="menuitem" disabled title="It runs with an older version of the extension. Update it in Settings, then quit Claude and open it again">Take over from Claude</button>}
           {menu.s.archived
             ? <button role="menuitem" onClick={() => { bringBack(menu.p, '', menu.s.name); setMenu(null) }}>Bring back</button>
             : <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : undefined} onClick={() => choose(menu.p, menu.s)}>Archive</button>}
+          </>}
         </div>
       )}
       {model && <SessionModelDialog pane={model.p} model={model.s.model} context={model.s.context} s={model.p.target === 'this-mac' ? model.s : undefined} hand={hand} onClose={() => setModel(null)} />}

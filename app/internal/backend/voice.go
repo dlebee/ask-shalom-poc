@@ -755,7 +755,7 @@ func (b *Backend) deliver(ctx context.Context, run *voiceRun, text string, doubt
 	}
 	if ref, _ := b.ref(p.Target); isComputer(ref) && asksOwner(text) { // the session itself doesn't know
 		return delivery{unanswered: session.OwnerWords(s.Owner)}, nil
-	} else if act, all, title := asksManage(text); isComputer(ref) && act != "" { // nor can it do this
+	} else if act, all, title := asksManage(text); act != "" && (isComputer(ref) || act == "snooze") { // nor can it do this
 		at := p
 		if all {
 			at.Session = tools.AllSessions
@@ -927,6 +927,9 @@ var renameAsk = regexp.MustCompile(asksTo + `(?:rename ` + oneOf + ` (?:to|as)|(
 
 // asksManage: what to do with the session of the call, or with all, "" if it asks for nothing of the kind.
 func asksManage(text string) (act string, all bool, title string) {
+	if n := asksSnooze(text, time.Now()); n > 0 {
+		return "snooze", false, fmt.Sprint(n)
+	}
 	if m := renameAsk.FindStringSubmatch(text); m != nil && len(strings.Fields(m[len(m)-1])) <= 8 {
 		return "rename", false, m[len(m)-1]
 	}

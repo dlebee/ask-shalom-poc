@@ -60,8 +60,11 @@ func (b *Backend) standing(st Settings, key string, computer bool, s *SessionVie
 		}
 		b.mu.Unlock()
 	}
-	s.Unseen = s.Waiting == "" && s.answered > max(st.SeenFrom, st.Seen[key], s.seen)
+	s.Unseen = s.Waiting == "" && (st.Seen[key] == notSeen || s.answered > max(st.SeenFrom, st.Seen[key], s.seen))
 }
+
+// notSeen in Settings.Seen: however long ago it finished, the user is to look at it.
+const notSeen = -1
 
 // waitsFor is what was found out for one session.
 func (b *Backend) waitsFor(p PaneRef) string {
@@ -244,7 +247,7 @@ func (b *Backend) waitingWords(agents []AgentView, short bool) (text, about stri
 	var keys []string
 	for _, a := range agents {
 		for _, s := range a.Sessions {
-			if s.Archived || s.Done || time.Since(time.UnixMilli(s.Active)) > recently {
+			if s.Archived || s.Done || s.Snoozed > 0 || time.Since(time.UnixMilli(s.Active)) > recently {
 				continue
 			}
 			p := PaneRef{Target: a.Target, Namespace: a.Namespace, Agent: a.Name, Session: s.Name}

@@ -427,6 +427,11 @@ export interface SessionView {
     "done"?: boolean;
 
     /**
+     * the user put it off until then, ms
+     */
+    "snoozed"?: number;
+
+    /**
      * it works in a git worktree, which may go when it is archived
      */
     "worktree"?: boolean;
@@ -471,6 +476,11 @@ export interface Settings {
      * Done are those the user is done with for now, the same way.
      */
     "done"?: { [_ in string]?: number } | null;
+
+    /**
+     * Snoozed are those the user put off, and until when (ms). One stays in here until the user was told that it is back.
+     */
+    "snoozed"?: { [_ in string]?: number } | null;
 
     /**
      * Seen are those whose last answer the user has seen here, the same way. What was finished before SeenFrom doesn't count.

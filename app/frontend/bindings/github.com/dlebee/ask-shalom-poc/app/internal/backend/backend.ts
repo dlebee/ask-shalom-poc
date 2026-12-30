@@ -489,6 +489,13 @@ export function SignIn(p: $models.PaneRef): $CancellablePromise<void> {
 }
 
 /**
+ * Snooze puts a session off until then (ms); 0: not any longer. The session isn't told.
+ */
+export function Snooze(p: $models.PaneRef, until: number): $CancellablePromise<void> {
+    return $Call.ByID(2184969774, p, until);
+}
+
+/**
  * StartListening starts click to talk ("dictate": your words fill the message box, until StopListening) or
  * a live call ("call": every finished sentence is sent and its answer spoken, until StopVoice). to is
  * who you're talking to: nil is Shalom, a session gets your words straight, an agent without a session
