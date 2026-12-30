@@ -609,9 +609,8 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 /* Run, under a command */
 .runnable { display: flex; flex-direction: column; gap: 6px; }
 .run-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
-.md .run-out { max-height: 280px; overflow: auto; font: 400 12px/1.6 var(--font-mono); white-space: pre-wrap; }
-.run-type { display: flex; gap: 8px; align-items: center; }
-.run-type .input { min-height: 32px; padding: 5px 10px; font: 400 12px var(--font-mono); }
+.run-term { min-width: 0; padding: 10px 6px 10px 12px; border-radius: 10px; background: var(--term); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.run-term:focus-within { box-shadow: inset 0 0 0 1.5px var(--sky); }
 
 /* What's going on, under the ring around a robot */
 .wheel-now { width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; margin-top: 2px; padding: 7px 11px 8px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, .14); font-size: 12px; line-height: 1.4; }

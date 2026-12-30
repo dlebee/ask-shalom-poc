@@ -326,15 +326,23 @@ export function ResumeCall(): $CancellablePromise<void> {
 }
 
 /**
- * Run runs a command a session shows, in the folder of the session, on this computer. It is for the user's own
+ * Run runs a command a session shows, in the folder of the session, on this computer, in a terminal of
+ * that size inside the app. It is for the user's own
  * press: nothing Shalom can call leads here, and the session isn't told unless the user sends it the output.
  */
-export function Run(p: $models.PaneRef, command: string): $CancellablePromise<string> {
-    return $Call.ByID(235132545, p, command);
+export function Run(p: $models.PaneRef, command: string, cols: number, rows: number): $CancellablePromise<string> {
+    return $Call.ByID(235132545, p, command, cols, rows);
 }
 
-export function RunState(id: string): $CancellablePromise<runs$0.State> {
-    return $Call.ByID(3856763602, id);
+/**
+ * RunRead waits for what a command writes after that place, and gives it as it is, for a terminal to show.
+ */
+export function RunRead(id: string, $from: number): $CancellablePromise<runs$0.Chunk> {
+    return $Call.ByID(2554334369, id, $from);
+}
+
+export function RunSize(id: string, cols: number, rows: number): $CancellablePromise<void> {
+    return $Call.ByID(2399241968, id, cols, rows);
 }
 
 export function RunStop(id: string): $CancellablePromise<void> {
@@ -342,10 +350,10 @@ export function RunStop(id: string): $CancellablePromise<void> {
 }
 
 /**
- * RunType answers what a command asks. It isn't kept or logged.
+ * RunType is what the user types in there. It isn't kept or logged.
  */
-export function RunType(id: string, text: string): $CancellablePromise<void> {
-    return $Call.ByID(1984503529, id, text);
+export function RunType(id: string, keys: string): $CancellablePromise<void> {
+    return $Call.ByID(1984503529, id, keys);
 }
 
 /**

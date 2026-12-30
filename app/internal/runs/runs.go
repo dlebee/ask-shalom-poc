@@ -3,12 +3,13 @@
 package runs
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/user"
-	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -16,7 +17,6 @@ import (
 	"unicode"
 
 	"github.com/creack/pty"
-	"golang.org/x/sys/unix"
 )
 
 const (
@@ -24,12 +24,12 @@ const (
 	kept = 50        // runs remembered
 )
 
-// State is how a run stands.
-type State struct {
-	Output string `json:"output"`
-	Over   bool   `json:"over"`
-	Code   int    `json:"code"`             // once over; -1 when it was stopped
-	Secret bool   `json:"secret,omitempty"` // it reads something it doesn't show, like a password
+// Chunk is what a run wrote since the last one, as it is, and how it stands.
+type Chunk struct {
+	Data []byte `json:"data"`
+	At   int64  `json:"at"` // where the next one starts
+	Over bool   `json:"over"`
+	Code int    `json:"code"` // once over; -1 when it was stopped
 }
 
 type run struct {
@@ -37,7 +37,8 @@ type run struct {
 	cmd  *exec.Cmd
 	tty  *os.File
 	out  []byte
-	cut  bool
+	gone int64         // bytes before out that aren't kept anymore
+	news chan struct{} // closed when there is something new
 	over bool
 	code int
 	quit bool
@@ -67,7 +68,7 @@ func shell() string {
 }
 
 // Start runs a command in dir, as it would in a new terminal there.
-func (a *All) Start(dir, command string) (string, error) {
+func (a *All) Start(dir, command string, cols, rows int) (string, error) {
 	if strings.TrimSpace(command) == "" {
 		return "", errors.New("there is no command")
 	}
@@ -84,17 +85,17 @@ func (a *All) Start(dir, command string) (string, error) {
 			cmd.Env = append(cmd.Env, e)
 		}
 	}
-	cmd.Env = append(cmd.Env, "TERM=dumb", "PAGER=cat", "GIT_PAGER=cat", "PWD="+dir)
+	cmd.Env = append(cmd.Env, "TERM=xterm-256color", "COLORTERM=truecolor", "PWD="+dir)
 	if os.Getenv("USER") == "" {
 		if u, err := user.Current(); err == nil {
 			cmd.Env = append(cmd.Env, "USER="+u.Username)
 		}
 	}
-	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 40, Cols: 120})
+	tty, err := pty.StartWithSize(cmd, winsize(cols, rows))
 	if err != nil {
 		return "", err
 	}
-	r := &run{cmd: cmd, tty: tty}
+	r := &run{cmd: cmd, tty: tty, news: make(chan struct{})}
 	go r.read()
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -106,7 +107,7 @@ func (a *All) Start(dir, command string) (string, error) {
 	a.byID[id] = r
 	a.order = append(a.order, id)
 	for i := 0; len(a.order) > kept && i < len(a.order); {
-		if old := a.byID[a.order[i]]; old.state().Over {
+		if old := a.byID[a.order[i]]; old.ended() {
 			delete(a.byID, a.order[i])
 			a.order = append(a.order[:i], a.order[i+1:]...)
 		} else {
@@ -126,8 +127,10 @@ func (r *run) read() {
 			r.mu.Lock()
 			r.out = append(r.out, buf[:n]...)
 			if len(r.out) > most {
-				r.out, r.cut = append([]byte(nil), r.out[len(r.out)-most:]...), true
+				r.gone += int64(len(r.out) - most)
+				r.out = append([]byte(nil), r.out[len(r.out)-most:]...)
 			}
+			r.tell()
 			r.mu.Unlock()
 			if err != nil {
 				return
@@ -148,23 +151,26 @@ func (r *run) read() {
 			r.code = x.ExitCode()
 		}
 	}
-	r.mu.Unlock()
+	r.tell()
 	_ = r.tty.Close()
+	r.mu.Unlock()
 }
 
-func (r *run) state() State {
+// tell is for who waits in Read. r.mu is held.
+func (r *run) tell() {
+	close(r.news)
+	r.news = make(chan struct{})
+}
+
+func (r *run) ended() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := State{Output: Plain(string(r.out)), Over: r.over, Code: r.code}
-	if r.cut {
-		s.Output = "…\n" + s.Output
-	}
-	if !r.over {
-		if t, err := unix.IoctlGetTermios(int(r.tty.Fd()), unix.TIOCGETA); err == nil {
-			s.Secret = t.Lflag&unix.ECHO == 0 && t.Lflag&unix.ICANON != 0
-		}
-	}
-	return s
+	return r.over
+}
+
+// winsize is a terminal's size, within reason.
+func winsize(cols, rows int) *pty.Winsize {
+	return &pty.Winsize{Cols: uint16(min(max(cols, 20), 500)), Rows: uint16(min(max(rows, 4), 200))}
 }
 
 func (a *All) get(id string) (*run, error) {
@@ -176,31 +182,66 @@ func (a *All) get(id string) (*run, error) {
 	return nil, errors.New("that run is gone")
 }
 
-func (a *All) State(id string) (State, error) {
+// patience is how long Read waits for something new.
+const patience = 20 * time.Second
+
+// Read gives what came from there on, 0 being the start, once there is any or it is over.
+func (a *All) Read(ctx context.Context, id string, from int64) (Chunk, error) {
 	r, err := a.get(id)
 	if err != nil {
-		return State{}, err
+		return Chunk{}, err
 	}
-	return r.state(), nil
+	enough := time.After(patience)
+	for waited := false; ; {
+		r.mu.Lock()
+		at, news := r.gone+int64(len(r.out)), r.news
+		if from = max(from, r.gone); from < at || r.over || waited {
+			c := Chunk{Data: slices.Clone(r.out[min(from, at)-r.gone:]), At: at, Over: r.over, Code: r.code}
+			r.mu.Unlock()
+			return c, nil
+		}
+		r.mu.Unlock()
+		select {
+		case <-news:
+		case <-enough:
+			waited = true
+		case <-ctx.Done():
+			return Chunk{}, ctx.Err()
+		}
+	}
 }
 
-// Type answers what the command asks.
-func (a *All) Type(id, text string) error {
+// Write is what the user types, key by key.
+func (a *All) Write(id, keys string) error {
 	r, err := a.get(id)
 	if err != nil {
 		return err
 	}
-	if r.state().Over {
+	if r.ended() {
 		return errors.New("it's over")
 	}
-	_, err = r.tty.WriteString(text + "\n")
+	_, err = r.tty.WriteString(keys)
 	return err
+}
+
+// Resize tells it how large its terminal is on the screen.
+func (a *All) Resize(id string, cols, rows int) error {
+	r, err := a.get(id)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.over {
+		return nil
+	}
+	return pty.Setsize(r.tty, winsize(cols, rows))
 }
 
 // Stop closes its terminal: the shell first, so it doesn't go on with what comes after, and Ctrl+C for what runs.
 func (a *All) Stop(id string) error {
 	r, err := a.get(id)
-	if err != nil || r.state().Over {
+	if err != nil || r.ended() {
 		return err
 	}
 	r.mu.Lock()
@@ -211,13 +252,13 @@ func (a *All) Stop(id string) error {
 	go func() {
 		for range 20 {
 			time.Sleep(100 * time.Millisecond)
-			if r.state().Over {
+			if r.ended() {
 				return
 			}
 		}
 		_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGHUP)
 		time.Sleep(time.Second)
-		if !r.state().Over {
+		if !r.ended() {
 			_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL)
 		}
 	}()
@@ -229,21 +270,8 @@ func (a *All) Close() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, r := range a.byID {
-		if !r.state().Over {
+		if !r.ended() {
 			_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGHUP)
 		}
 	}
-}
-
-var escapes = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_=>])|[\x00-\x07\x0b\x0c\x0e-\x1a\x1c-\x1f]`)
-
-// Plain is what a terminal's output reads like, without colors and with lines written over as they were last.
-func Plain(s string) string {
-	s = strings.ToValidUTF8(escapes.ReplaceAllString(strings.ReplaceAll(s, "\r\n", "\n"), ""), "")
-	ls := strings.Split(s, "\n")
-	for i, l := range ls {
-		l = strings.TrimRight(l, "\r")
-		ls[i] = l[strings.LastIndex(l, "\r")+1:]
-	}
-	return strings.Trim(strings.ReplaceAll(strings.Join(ls, "\n"), "\b", ""), "\n")
 }
