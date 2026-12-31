@@ -19,6 +19,9 @@ import * as folder$0 from "../folder/models.js";
 import * as runs$0 from "../runs/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as simulator$0 from "../simulator/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as vault$0 from "../vault/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -168,6 +171,61 @@ export function CreateAgent(req: $models.CreateAgentRequest): $CancellablePromis
  */
 export function Current(): $CancellablePromise<$models.PaneRef | null> {
     return $Call.ByID(4025437857);
+}
+
+export function DeviceDark(id: string, dark: boolean): $CancellablePromise<void> {
+    return $Call.ByID(771970418, id, dark);
+}
+
+export function DeviceLink(id: string, to: string): $CancellablePromise<void> {
+    return $Call.ByID(3126117382, id, to);
+}
+
+/**
+ * DeviceLook is what is on its screen. have is the version you show already, or "".
+ */
+export function DeviceLook(id: string, have: string): $CancellablePromise<simulator$0.Picture> {
+    return $Call.ByID(878012517, id, have);
+}
+
+export function DeviceOff(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2192785643, id);
+}
+
+/**
+ * DeviceOn starts one; DeviceOff turns off one that was started here.
+ */
+export function DeviceOn(id: string): $CancellablePromise<void> {
+    return $Call.ByID(4261070535, id);
+}
+
+export function DevicePress(id: string, key: string): $CancellablePromise<void> {
+    return $Call.ByID(2600833213, id, key);
+}
+
+/**
+ * DeviceTouch taps, presses long or swipes on an Android, in parts of its screen from 0 to 1.
+ */
+export function DeviceTouch(id: string, x: number, y: number, toX: number, toY: number, ms: number): $CancellablePromise<void> {
+    return $Call.ByID(1126395857, id, x, y, toX, toY, ms);
+}
+
+export function DeviceType(id: string, text: string): $CancellablePromise<void> {
+    return $Call.ByID(3920728206, id, text);
+}
+
+/**
+ * DeviceWindow opens Apple's own window for an iPhone, where it can be touched.
+ */
+export function DeviceWindow(id: string): $CancellablePromise<void> {
+    return $Call.ByID(482621426, id);
+}
+
+/**
+ * Devices are the simulated iPhones and Androids of this Mac. They belong to no session.
+ */
+export function Devices(): $CancellablePromise<simulator$0.List> {
+    return $Call.ByID(4092040327);
 }
 
 export function Focus(): $CancellablePromise<$models.PaneRef | null> {

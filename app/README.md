@@ -49,6 +49,23 @@ Without a microphone: `ASKSHALOM_DATA=demo ASKSHALOM_VOICE=local ASKSHALOM_VOICE
 mono) hears those files and writes what it would say next to the first one. The hearing tests run with
 `SHALOM_VOICE_MODELS=<folder with the models> go test ./internal/localvoice`.
 
+## Tools beside a session
+
+A session on this Mac has a **Tools** button: tabs to the right of the conversation, kept per session while the app is
+open.
+
+- **Files** (`internal/folder`): the session's folder, following git. Nothing outside it opens from there, also not
+  through a link; files that may hold a sign-in or a key stay closed.
+- **Terminals** (`internal/runs`): your shell in that folder. They go on while you look at another session.
+- **Web pages** (`internal/browser`): a native web view laid over the panel, with a configuration of its own, so a page
+  has no way to the app's Go side, its addresses or files. Cookies are per session and gone when the app closes. No
+  downloads, uploads, camera or microphone; "Open outside" is for those. Only in the app itself, not in server mode.
+  `ASKSHALOM_NATIVE_TEST=1 go test ./internal/browser` has a page try to break out, in a real window off the screen.
+- **Simulator** (`internal/simulator`): iPhones through `xcrun simctl`, Androids through `adb` and `emulator`. The
+  picture is one screenshot after the other. Androids take taps, swipes and text. Apple has no supported way to tap or
+  type from another app, so iPhones are looked at here and tapped in Apple's own window.
+  `ASKSHALOM_AVD=<name> go test -run ForReal ./internal/simulator` starts a real Android.
+
 ## Layout
 
 ```
@@ -59,6 +76,7 @@ internal/backend/         the one service the UI calls; talks only to target and
   fleet.go                open targets, agents and sessions read live
   voice.go                click to talk, live calls and reading aloud, for Shalom, an agent or a session
   spoken.go               what is said aloud: a session's last answer, shortened
+  tools.go                the tools beside a session of this Mac
   wiring.go, store.go     the switch's types, real config discovery, settings file
 internal/fake/            fake target platform, keyword-routing model, memory, stub voice
 frontend/src/             Preact screens: Empty, Settings (Targets, Voice), CreateAgent, Main, Talk

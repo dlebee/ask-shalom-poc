@@ -10,6 +10,7 @@ export type {
 } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/backend'
 export type { Place as PagePlace, State as PageState } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/browser'
 export type { Dir as FolderDir, Entry as FolderEntry, View as FolderView } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/folder'
+export type { Device, List as DeviceList } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/simulator'
 export type { State as VaultState } from '../bindings/github.com/dlebee/ask-shalom-poc/app/internal/vault'
 export type { Size } from '../bindings/github.com/dlebee/ask-shalom-poc/api/v1'
 export type { File } from '../bindings/github.com/dlebee/ask-shalom-poc/files'

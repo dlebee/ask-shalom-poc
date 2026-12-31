@@ -7,6 +7,7 @@ import (
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/browser"
 	"github.com/dlebee/ask-shalom-poc/app/internal/folder"
+	"github.com/dlebee/ask-shalom-poc/app/internal/simulator"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
 
@@ -71,3 +72,42 @@ func (b *Backend) ShowPage(id string, at browser.Place) error { return b.browser
 func (b *Backend) HidePages() { b.browser.Hide() }
 
 func (b *Backend) ClosePage(id string) { b.browser.Close(id) }
+
+// Devices are the simulated iPhones and Androids of this Mac. They belong to no session.
+func (b *Backend) Devices(ctx context.Context) simulator.List { return b.devices.List(ctx) }
+
+// DeviceOn starts one; DeviceOff turns off one that was started here.
+func (b *Backend) DeviceOn(ctx context.Context, id string) error { return b.devices.Boot(ctx, id) }
+
+func (b *Backend) DeviceOff(ctx context.Context, id string) error { return b.devices.Off(ctx, id) }
+
+// DeviceLook is what is on its screen. have is the version you show already, or "".
+func (b *Backend) DeviceLook(ctx context.Context, id, have string) (simulator.Picture, error) {
+	return b.devices.Look(ctx, id, have)
+}
+
+// DeviceTouch taps, presses long or swipes on an Android, in parts of its screen from 0 to 1.
+func (b *Backend) DeviceTouch(ctx context.Context, id string, x, y, toX, toY float64, ms int) error {
+	return b.devices.Touch(ctx, id, x, y, toX, toY, ms)
+}
+
+func (b *Backend) DeviceType(ctx context.Context, id, text string) error {
+	return b.devices.Type(ctx, id, text)
+}
+
+func (b *Backend) DevicePress(ctx context.Context, id, key string) error {
+	return b.devices.Press(ctx, id, key)
+}
+
+func (b *Backend) DeviceLink(ctx context.Context, id, to string) error {
+	return b.devices.Link(ctx, id, to)
+}
+
+func (b *Backend) DeviceDark(ctx context.Context, id string, dark bool) error {
+	return b.devices.Dark(ctx, id, dark)
+}
+
+// DeviceWindow opens Apple's own window for an iPhone, where it can be touched.
+func (b *Backend) DeviceWindow(ctx context.Context, id string) error {
+	return b.devices.Window(ctx, id)
+}

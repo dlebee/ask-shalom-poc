@@ -19,6 +19,7 @@ import (
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/app/internal/browser"
 	"github.com/dlebee/ask-shalom-poc/app/internal/runs"
+	"github.com/dlebee/ask-shalom-poc/app/internal/simulator"
 	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	"github.com/dlebee/ask-shalom-poc/program"
 	"github.com/dlebee/ask-shalom-poc/session"
@@ -133,6 +134,7 @@ type Backend struct {
 	terminals []Terminal
 	door      io.Closer
 	browser   *browser.Browser
+	devices   *simulator.All
 }
 
 func New(w Wiring, settingsPath string) (*Backend, error) {
@@ -142,6 +144,7 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 	}
 	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, since: map[string]time.Time{}, given: map[string]bool{}, quiet: map[string]time.Time{}, waiters: map[string]int{}, said: map[string]time.Time{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
 	b.browser = browser.New(w.Window, application.InvokeSync, func(s browser.State) { b.emit(EventBrowser, s) })
+	b.devices = simulator.New(simulator.Found)
 	b.firstModel()
 	b.readVerdicts()
 	if st.get().SeenFrom == 0 {
@@ -181,6 +184,7 @@ func (b *Backend) ServiceShutdown() error {
 	}
 	b.mu.Unlock()
 	b.runs.Close()
+	b.devices.Close()
 	if b.cancel != nil {
 		b.cancel()
 	}

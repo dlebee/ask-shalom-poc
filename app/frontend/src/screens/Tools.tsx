@@ -1,19 +1,20 @@
-// The tools beside a session of this computer, as tabs: its files, terminals in its folder, and web pages.
+// The tools beside a session of this computer, as tabs: its files, terminals in its folder, web pages and simulators.
 import type { ComponentChildren } from 'preact'
 import { Suspense, lazy } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { PaneRef, Renamed } from '../api'
-import { FolderIcon, GlobeIcon, TerminalIcon } from '../icons'
+import { DeviceIcon, FolderIcon, GlobeIcon, TerminalIcon } from '../icons'
 import { errText } from './common'
 import { FilesTool } from './FileTree'
+import { DeviceTool } from './DeviceTool'
 import { PageTool } from './PageTool'
 
 const RunTerm = lazy(() => import('./RunTerm'))
 
-type Kind = 'files' | 'term' | 'page'
+type Kind = 'files' | 'term' | 'page' | 'device'
 type Tab = { id: string; kind: Kind; name: string }
-type State = { open: boolean; tabs: Tab[]; at: string; file: string; tree: boolean; dirs: string[] }
+type State = { device?: string; open: boolean; tabs: Tab[]; at: string; file: string; tree: boolean; dirs: string[] }
 
 // What is open beside each session. It stays while the app is open, also when its window loads anew.
 const store = 'tools'
@@ -34,7 +35,7 @@ on<Renamed>(EV.Renamed, ({ from, to }) => { // it is the same session
   put(keyOf(to), had)
 })
 
-const files: Tab = { id: 'files', kind: 'files', name: 'Files' }
+const files: Tab = { id: 'files', kind: 'files', name: 'Files' }, devices: Tab = { id: 'device', kind: 'device', name: 'Simulator' }
 
 export type ToolsOf = ReturnType<typeof useTools>
 
@@ -62,7 +63,7 @@ export function useTools(pane: PaneRef) {
   }
 }
 
-const icons: Record<Kind, () => ComponentChildren> = { files: FolderIcon, term: TerminalIcon, page: GlobeIcon }
+const icons: Record<Kind, () => ComponentChildren> = { files: FolderIcon, term: TerminalIcon, page: GlobeIcon, device: DeviceIcon }
 
 export function Tools({ pane, of }: { pane: PaneRef; of: ToolsOf }) {
   const box = useRef<HTMLDivElement>(null)
@@ -117,6 +118,7 @@ export function Tools({ pane, of }: { pane: PaneRef; of: ToolsOf }) {
           {!of.tabs.some((t) => t.kind === 'files') && <button class="icon-btn" aria-label="Files" title="Files of the session's folder" onClick={() => of.add(files)}><FolderIcon /></button>}
           <button class="icon-btn" aria-label="New terminal" title="New terminal in the session's folder" onClick={newTerm}><TerminalIcon /><sup aria-hidden="true">+</sup></button>
           <button class="icon-btn" aria-label="New page" title="New web page" onClick={newPage}><GlobeIcon /><sup aria-hidden="true">+</sup></button>
+          {!of.tabs.some((t) => t.kind === 'device') && <button class="icon-btn" aria-label="Simulator" title="Simulator: iPhones and Androids on this Mac" onClick={() => of.add(devices)}><DeviceIcon /></button>}
         </div>
         <button class="icon-btn" aria-label="Hide the tools" title="Hide. What runs in them goes on" onClick={() => of.set({ open: false })}>×</button>
       </div>
@@ -132,6 +134,7 @@ export function Tools({ pane, of }: { pane: PaneRef; of: ToolsOf }) {
       ) : t === at ? (
         <div key={t.id} class="tool-body" id={`tool-${t.id}`} role="tabpanel" aria-labelledby={`tab-${t.id}`}>
           {t.kind === 'page' ? <PageTool id={t.id} onName={(name) => of.name(t.id, name)} onGone={() => of.drop(t.id)} />
+            : t.kind === 'device' ? <DeviceTool id={of.device ?? ''} onPick={(device) => of.set({ device })} />
             : <FilesTool pane={pane} dirs={of.dirs} setDirs={(dirs) => of.set({ dirs })} file={of.file} tree={of.tree} onTree={() => of.set({ tree: true })} onFile={(file) => of.set(file ? { file } : { file, tree: true })} />}
         </div>
       ) : null)}
