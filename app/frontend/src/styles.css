@@ -104,6 +104,8 @@ button:disabled { cursor: default; }
 .table th[scope="row"] { text-align: left; padding: 12px 14px; font-weight: 600; }
 .program { display: flex; align-items: center; gap: 10px; }
 .program svg { width: 22px; height: 22px; flex: none; }
+.program-link .btn { justify-self: start; align-self: flex-start; }
+.table .nowrap { white-space: nowrap; }
 .program-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
 .table td { padding: 12px 14px; vertical-align: middle; }
 .table tbody tr:not(:last-child) > * { border-bottom: 1px solid var(--line); }

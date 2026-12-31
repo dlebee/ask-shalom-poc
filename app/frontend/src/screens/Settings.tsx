@@ -100,30 +100,29 @@ function Programs({ mac, link, setLink, onAdd, onSettings, onChange }: { mac?: T
     {shown.length === 0 ? <p class="note">None yet. Add the programs whose sessions you want to see here.</p> : (
       <table class="table">
         <thead><tr>
-          <th scope="col" style={{ width: '24%' }}>Program</th>
-          <th scope="col" style={{ width: '17%' }}>In the menu</th>
-          <th scope="col" style={{ width: '17%' }}>Sessions</th>
-          <th scope="col" style={{ width: '38%' }}>State</th>
+          <th scope="col" style={{ width: '22%' }}>Program</th>
+          <th scope="col" style={{ width: '15%' }}>In the menu</th>
+          <th scope="col" style={{ width: '18%' }}>Sessions</th>
+          <th scope="col" style={{ width: '11%' }}>State</th>
+          <th scope="col" style={{ width: '30%' }}>Extension</th>
           <th scope="col" style={{ width: '4%' }}><span class="sr-only">Remove</span></th>
         </tr></thead>
         <tbody>{shown.map((k) => {
           if (removing === k.id) return (
-            <tr key={k.id}><td colSpan={5}><div class="stack-2" role="group" aria-label={`Stop showing ${k.name}?`}>
+            <tr key={k.id}><td colSpan={6}><div class="stack-2" role="group" aria-label={`Stop showing ${k.name}?`}>
               <b>Stop showing {k.name} in Ask Shalom?</b>
               <span class="small">Its sessions leave the menu. In {k.name} itself they stay as they are{k.id === 'claude' && link !== 'missing' ? ', and the Claude Code extension stays too' : ''}. You can add it again any time.</span>
               <span class="ask-actions"><button class="btn btn-hi" onClick={() => remove(k.id)}>Stop showing it</button><button class="btn btn-outline" onClick={() => setRemoving('')}>Cancel</button></span>
             </div></td></tr>
           )
-          const a = agents?.find((x) => x.program === k.id), n = (a?.sessions ?? []).filter((x) => !x.archived).length
+          const a = agents?.find((x) => x.program === k.id), all = a?.sessions ?? [], away = all.filter((x) => x.archived).length
           return (
             <tr key={k.id}>
               <th scope="row"><span class="program">{k.icon}{k.name}</span></th>
               <td>{a?.name ?? '…'}</td>
-              <td>{!a ? '…' : a.error ? '—' : n}</td>
-              <td>{a?.error ? <span class="err small">{a.error}</span> : <div class="stack-2">
-                <span class="ok">Added</span>
-                {k.id === 'claude' && <LinkSetup link={link} setLink={setLink} />}
-              </div>}</td>
+              <td class="nowrap">{!a ? '…' : a.error ? '—' : <>{all.length - away}{away > 0 && <span class="muted"> · {away} archived</span>}</>}</td>
+              <td>{a?.error ? <span class="err small">{a.error}</span> : <span class="ok">Added</span>}</td>
+              <td class={k.id === 'claude' ? 'program-link' : 'muted'}>{k.id === 'claude' ? <LinkSetup link={link} setLink={setLink} /> : '—'}</td>
               <td><button class="icon-btn" aria-label={`Stop showing ${k.name}`} title="Stop showing it. Your sessions stay as they are" onClick={() => setRemoving(k.id)}>×</button></td>
             </tr>
           )
