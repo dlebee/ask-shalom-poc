@@ -52,7 +52,8 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   const mean = (p: PaneRef | null) => { if (p?.session) void Backend.SetCurrent(p) }
   const setSelected = (p: PaneRef | null) => { setSpace(false); select(p); mean(p) }
   const [opened, setOpened] = useState(0) // how often you opened one there: each time you can type at once
-  const openBeside = (p: PaneRef) => { setBeside(p); mean(p); setOpened((n) => n + 1) }
+  const [withFile, setWithFile] = useState('') // a file to open with it
+  const openBeside = (p: PaneRef, path = '') => { setWithFile(path); setBeside(p); mean(p); setOpened((n) => n + 1) }
   useEffect(() => localStorage.setItem('last.view', JSON.stringify({ space, stats, selected, beside })), [page, selected, beside])
   // After a start the agents come one by one. What was open waits for its own, and goes if that never comes.
   const [early, setEarly] = useState(true)
@@ -147,7 +148,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
             {beside && !comes(beside) && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
               <aside class="beside" style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
-                <Direct setDone={setDone} hand={hand} onMenu={openMenu} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} typing={opened} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
+                <Direct setDone={setDone} hand={hand} onMenu={openMenu} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} typing={opened} show={withFile} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
                   onAgent={() => setSelected({ ...beside, session: '' })} onFull={() => setSelected(beside)} onClose={() => { setBeside(null); setRoomy(false) }} onRight={setRoomy} />
               </aside>
             </>}
@@ -611,7 +612,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
 }
 
 // With onClose it stands beside something else, and onFull gives it the whole window.
-function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { typing?: number; setDone: SetDone; hand: Hand; onMenu: OpenMenu; onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
+function Direct({ typing, show, setDone: finish, hand, onMenu, info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { typing?: number; show?: string; setDone: SetDone; hand: Hand; onMenu: OpenMenu; onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
   const [done, setDone] = useState('') // marked here, not in the list yet
   const it = agent?.sessions?.find((s) => s.name === pane.session), waits = it?.waiting
   useEffect(() => { // you look at its answer
@@ -627,6 +628,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
   const [sent, setSent] = useState<string[]>([]) // sent, not in the transcript yet
   const [choice, setChoice] = useState<'chat' | 'term' | 'files' | 'console' | null>(null)
   const [file, setFile] = useState('')
+  useEffect(() => { if (show) setFile(show) }, [show, typing])
   const talk = useConversation(pane)
   // A session the program keeps no record of only has its terminal.
   const noChat = !own && !!talk && !talk.error && !talk.available

@@ -629,19 +629,31 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .wheel-btn.hi { background: var(--hi-soft); box-shadow: inset 0 0 0 1.5px var(--dawn); }
 .wheel-btn.hi:hover { background: var(--dawn); }
 .wheel-btn:disabled { opacity: .4; }
-.wheel-name { position: absolute; top: calc(var(--r) + 36px); left: -170px; width: 340px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; pointer-events: none; }
-.wheel-name > :not(div) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 9px; background: var(--panel); border-radius: 8px; }
-.wheel-name span { color: var(--muted); font-size: 11px; }
-.wheel-card { position: absolute; left: -170px; top: calc(var(--half) + 10px); width: 340px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-radius: 16px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), 0 10px 34px rgba(0, 0, 0, .22); pointer-events: auto; animation: wheel-in .14s ease-out; }
-.wheel-to { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
-.wheel-to > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wheel-card > .btn { align-self: flex-end; }
+.wheel-win { position: absolute; left: var(--wx); top: var(--wy); width: var(--w, 460px); height: var(--h, 340px); box-sizing: border-box; display: flex; flex-direction: column; gap: 7px; padding: 0 12px 11px; overflow: hidden; border-radius: 16px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), 0 10px 34px rgba(0, 0, 0, .25); pointer-events: auto; animation: wheel-in .16s ease-out; }
+.wheel-win > * { flex: none; }
+.wheel-win > .wheel-corner { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; padding: 0 4px 4px 0; display: flex; align-items: flex-end; justify-content: flex-end; border: 0; border-radius: 8px 0 16px 0; background: none; color: var(--muted); cursor: nwse-resize; touch-action: none; }
+.wheel-corner:hover, .wheel-corner:focus-visible { color: var(--fg); background: var(--chip); outline: none; }
+.wheel-win header { display: flex; align-items: center; gap: 6px; margin: 7px -4px -3px 0; font-size: 13px; }
+.wheel-win header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.wheel-win .wheel-model { flex: none; padding: 1px 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.wheel-win .wheel-model:hover { background: var(--chip); color: var(--fg); }
+.wheel-win .wheel-is { display: flex; align-items: center; gap: 7px; margin: 0 -12px; padding: 5px 12px; font-size: 12.5px; background: var(--chip); }
+.wheel-win .wheel-is > :first-child { flex: none; font-weight: 700; }
+.wheel-win .wheel-doing { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; opacity: .8; }
+.wheel-win .wheel-is::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--olive); }
+.wheel-win.is-you { box-shadow: 0 0 0 2px var(--dawn), 0 10px 34px rgba(0, 0, 0, .25); }
+.wheel-win.is-you .wheel-is { background: var(--dawn); color: #1B2A41; }
+.wheel-win.is-you .wheel-is::before { content: '!'; width: 15px; height: 15px; background: #1B2A41; color: #fff; font-size: 11px; font-weight: 700; line-height: 15px; text-align: center; }
+.wheel-win.is-busy .wheel-is { background: color-mix(in srgb, var(--sky) 20%, var(--panel)); }
+.wheel-win.is-busy .wheel-is::before { background: var(--sky); animation: pulse 1.2s ease-in-out infinite alternate; }
+.wheel-win.is-bad .wheel-is::before { background: var(--ember); }
+.wheel-win .talklog { flex: 1 1 0; font-size: 13px; }
+.wheel-win .form-error { margin: 0; }
+.wheel-wait { font-size: 11px; font-style: italic; color: var(--muted); }
 @keyframes wheel-in { from { opacity: 0; scale: .8; } }
 @media (prefers-reduced-motion: reduce) { .wheel * { animation: none; } }
-.wheel-name .wheel-wait { font-style: italic; }
-.wheel-name .err { color: var(--err); white-space: normal; }
-.wheel-replies { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 4px; }
-.wheel-replies button { border: 0; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; background: var(--panel); color: var(--sky); box-shadow: inset 0 0 0 1.5px var(--sky), 0 2px 8px rgba(0, 0, 0, .12); pointer-events: auto; }
+.wheel-replies { display: flex; flex-wrap: wrap; gap: 5px; }
+.wheel-replies button { border: 0; border-radius: 999px; padding: 4px 11px; font-size: 12px; font-weight: 600; background: none; color: var(--sky); box-shadow: inset 0 0 0 1.5px var(--sky); }
 .wheel-replies button:hover, .wheel-replies button:focus-visible { background: var(--sky); color: var(--panel); outline: none; }
 
 /* Run, under a command */
@@ -652,21 +664,6 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .run-term:focus-within { box-shadow: inset 0 0 0 1.5px var(--sky); }
 
 /* What's going on, under the ring around a robot */
-.wheel-now { width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; margin-top: 2px; padding: 7px 11px 8px; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px rgba(0, 0, 0, .14); font-size: 12px; line-height: 1.4; }
-.wheel-now .wheel-doing { color: var(--fg); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
-.wheel-now .wheel-is { display: flex; align-items: center; gap: 7px; margin: -7px -11px 2px; padding: 6px 11px; border-radius: 12px 12px 0 0; font-size: 13px; font-weight: 700; color: var(--fg); background: var(--chip); }
-.wheel-now .wheel-is::before { content: ''; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--olive); }
-.wheel-now.is-you { box-shadow: 0 0 0 2px var(--dawn), 0 6px 20px rgba(0, 0, 0, .18); }
-.wheel-now.is-you .wheel-is { background: var(--dawn); color: #1B2A41; }
-.wheel-now.is-you .wheel-is::before { content: '!'; width: 15px; height: 15px; background: #1B2A41; color: #fff; font-size: 11px; line-height: 15px; text-align: center; }
-.wheel-now.is-busy .wheel-is { background: color-mix(in srgb, var(--sky) 20%, var(--panel)); }
-.wheel-now.is-busy .wheel-is::before { background: var(--sky); animation: pulse 1.2s ease-in-out infinite alternate; }
-.wheel-now.is-bad .wheel-is::before { background: var(--ember); }
-.wheel-now .wheel-model { align-self: flex-start; padding: 1px 6px; margin-left: -6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
-.wheel-now .wheel-model:hover { background: var(--chip); color: var(--fg); }
-.wheel-now p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
-.wheel-now p.one { -webkit-line-clamp: 1; }
-.wheel-now p b { font-weight: 600; }
 
 /* Pictures in a message */
 .chosen { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -721,7 +718,7 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .owner.chip svg { color: #D97757; }
 .space-who > .owner.chip { padding: 0; background: none; }
 .session-btn > .owner { margin-left: auto; }
-.bot-name .owner, .wheel-name .owner { margin-right: 5px; }
+.bot-name .owner, .wheel-win header .owner { margin-right: 5px; }
 .bot-name .owner svg { width: 1.1em; height: 1.1em; }
 .rail-session .owner { position: absolute; right: -4px; top: -4px; padding: 1px; border-radius: 50%; background: var(--bg); }
 .bot-label .bot-name b .owner { display: inline-flex; } /* also where the label has only the name */
@@ -800,8 +797,6 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .use-row .use-bar, .use-row .small { grid-column: 1 / -1; }
 .use-list .note { margin: 0; }
 @media (max-width: 1100px) { .usage .use-one .use-bar { display: none; } .use-one { padding: 0 7px; } }
-.wheel-card .chosen img { height: 48px; }
-.wheel-card .compose > .btn { align-self: flex-end; }
 .path-row { display: flex; gap: 8px; }
 .path-row .input { flex: 1; min-width: 0; font-size: 13px; }
 

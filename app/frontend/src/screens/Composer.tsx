@@ -19,11 +19,10 @@ const quiet = 2300 // ms after a sentence without another word: you are done. It
 
 let owner: object | null = null // the message box the words go to: several can be on screen
 
-export function Composer({ info, to, placeholder, text, setText, onSend, listen, noCall, onLater, typing, busy }: {
-  busy?: boolean // it is being sent
+export function Composer({ info, to, placeholder, text, setText, onSend, listen, onLater, typing }: {
   typing?: number // the cursor goes to the box when this changes, and at the start unless it is 0
   onLater?: (t: string) => void // it is at work: send now, or for when it is done
-  listen?: boolean; noCall?: boolean // listen starts right away; noCall: a small card, with Send below
+  listen?: boolean // it starts right away
   info: AppInfo; to: PaneRef | null; placeholder: string; text: string; setText: (t: string) => void; onSend: (t: string) => void
 }) {
   const voice = useContext(Voice)
@@ -139,7 +138,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
 
   const submit = async (later = false) => {
     const go = later && onLater ? onLater : onSend
-    if (dictating || saving || busy || !text.trim() && !pics.length) return
+    if (dictating || saving || !text.trim() && !pics.length) return
     setError('')
     if (!pics.length) return go(text.trim())
     setSaving(true)
@@ -166,7 +165,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
           placeholder={dictating ? 'Listening… just stop talking when you are done' : placeholder} autoComplete="off"
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(e.altKey) } }} />
-        {to && !noCall && !onCall && liveCall && !dictating && (
+        {to && !onCall && liveCall && !dictating && (
           <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={engine === 'gpt-live' ? `Call ${who} with GPT Live` : `Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
         )}
         {!onCall && (
@@ -176,9 +175,8 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
           </button>
         )}
         {ready && onLater && <button type="button" class="btn btn-outline later-btn" disabled={saving} title="It reads this once it is done with what it is doing (⌥ Enter)" onClick={() => void submit(true)}>When it’s done</button>}
-        {ready && !noCall && <button type="submit" class="send-btn" disabled={saving} title={onLater ? 'It reads this at its next step, and goes on (Enter)' : 'Send (Enter)'}><SendIcon />{onLater ? 'Send now' : 'Send'}</button>}
+        {ready && <button type="submit" class="send-btn" disabled={saving} title={onLater ? 'It reads this at its next step, and goes on (Enter)' : 'Send (Enter)'}><SendIcon />{onLater ? 'Send now' : 'Send'}</button>}
       </form>
-      {ready && noCall && <button type="button" class="btn btn-hi" disabled={saving || busy} onClick={() => void submit()}>{saving || busy ? 'Sending…' : 'Send'}</button>}
       {setup && <VoiceSetupDialog setup={setup} onClose={() => setSetup(null)} />}
     </div>
   )
