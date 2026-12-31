@@ -99,6 +99,7 @@ func (c *client) Start(ctx context.Context, req session.StartRequest) (session.S
 		return none, c.p.say(err, dir)
 	}
 	k := &conv{id: id, cwd: dir, on: conn, tools: map[string]int{}, started: c.p.now(), active: c.p.now(), mine: true}
+	k.auto = c.p.settle(ctx, conn, id, dir)
 	c.p.mu.Lock()
 	c.p.convs[id] = k
 	c.p.chosen(k, s)

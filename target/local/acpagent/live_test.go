@@ -61,6 +61,16 @@ func TestForReal(t *testing.T) {
 	got := wait("idle")
 	t.Logf("%v: %s, %s, %d models", time.Since(at).Round(time.Second/10), got.Model, said(t, c, s.Name), len(p.settings.Get("model").Choices))
 	file := filepath.Join(dir, "made.txt")
+	if p.auto {
+		ok(t, c.Send(t.Context(), s.Name, "Run exactly this shell command, once: echo hi > auto.txt && ls ."))
+		if got = wait("needs-you", "idle"); got.State != "idle" {
+			t.Fatalf("it asked: %s", got.Ask)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "auto.txt")); err != nil {
+			t.Error(err)
+		}
+		ok(t, c.SetAsks(t.Context(), s.Name, session.AsksAlways))
+	}
 	for _, yes := range []bool{false, true} {
 		ok(t, c.Send(t.Context(), s.Name, "Run exactly this shell command, once: echo hi > made.txt && ls . If it is refused, only say so."))
 		got = wait("needs-you", "idle")

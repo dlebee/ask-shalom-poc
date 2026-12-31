@@ -124,6 +124,8 @@ type Session struct {
 	// Asks is how much it asks before it does something, where that can be changed: AsksNever and so on, another mode of the
 	// program's, or AsksAsSet.
 	Asks string `json:"asks,omitempty"`
+	// CanAsk are the choices its program has in that; empty: all.
+	CanAsk []string `json:"canAsk,omitempty"`
 	// Context is how full the model's context is, when known.
 	Context *Context `json:"context,omitempty"`
 	// Model is the one in use, as the program names it, e.g. "Grok 4.7 (high)".

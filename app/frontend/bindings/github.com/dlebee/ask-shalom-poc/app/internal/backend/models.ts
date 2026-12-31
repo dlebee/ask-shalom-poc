@@ -438,6 +438,11 @@ export interface SessionView {
      * how much it asks, where that can be changed: session.AsksNever and so on
      */
     "asks"?: string;
+
+    /**
+     * the choices in that; empty: all
+     */
+    "canAsk"?: string[] | null;
     "name": string;
 
     /**

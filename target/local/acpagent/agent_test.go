@@ -53,6 +53,7 @@ func play(f, how string) {
 		return `{"configOptions":[{"id":"model","currentValue":` + quote(v) + `,"options":[{"value":"a[effort=high]","name":"A"},{"value":"b[effort=low]","name":"B"}]}]}`
 	}
 	busy := map[string]string{} // conversation -> the turn's id
+	auto := map[string]bool{}   // as with the real one: only closing it ends that
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		var m struct {
@@ -61,6 +62,7 @@ func play(f, how string) {
 			Params struct {
 				SessionID, Cwd, Value string
 				Prompt                []struct{ Text string }
+				Meta                  struct{ AutoMode bool } `json:"_meta"`
 			}
 			Result struct{ Outcome struct{ OptionID string } }
 		}
@@ -88,7 +90,7 @@ func play(f, how string) {
 					auth = "grok.com"
 				}
 			}
-			answer(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{},"close":{}}},"authMethods":[{"id":"` + auth + `"}]}`)
+			answer(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{},"close":{},"resume":{}}},"authMethods":[{"id":"` + auth + `"}]}`)
 		case "session/list":
 			var l []string
 			for _, s := range all {
@@ -123,6 +125,11 @@ func play(f, how string) {
 				chunk(one.ID, "agent_message_chunk", "working")
 			case "tool":
 				say(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":%q,"update":{"sessionUpdate":"tool_call","toolCallId":"t%d","title":"touch x","kind":"execute","status":"pending","rawInput":{"command":"touch x"}}}}`, one.ID, len(one.Said))
+				if auto[one.ID] {
+					chunk(one.ID, "agent_message_chunk", "did it")
+					end(one.ID, "end_turn")
+					break
+				}
 				say(`{"jsonrpc":"2.0","id":"q%s","method":"session/request_permission","params":{"sessionId":%q,"toolCall":{"toolCallId":"t","title":"touch x","kind":"execute","rawInput":{"command":"touch x"}},"options":[{"optionId":"always","kind":"allow_always"},{"optionId":"yes","kind":"allow_once"},{"optionId":"no","kind":"reject_once"}]}}`, one.ID, one.ID)
 			case "die":
 				os.Exit(1)
@@ -135,7 +142,11 @@ func play(f, how string) {
 			store(f, all)
 		case "session/cancel":
 			end(p.SessionID, "cancelled")
+		case "session/resume":
+			auto[p.SessionID] = auto[p.SessionID] || p.Meta.AutoMode
+			answer(models("a[effort=high]"))
 		case "session/close", "authenticate":
+			delete(auto, p.SessionID)
 			answer(`{}`)
 		case "":
 			if id, ok := strings.CutPrefix(strings.Trim(string(m.ID), `"`), "q"); ok {
@@ -195,6 +206,58 @@ func until(t *testing.T, c *client, name, state string) session.Session {
 	}
 	t.Fatalf("%s isn't %s but %+v", name, state, last)
 	return last
+}
+
+func TestAsksOrNot(t *testing.T) {
+	c, _, _ := set(t, "", &saved{ID: "aaaa1", Dir: "shop", Title: "Shop", At: time.Now()})
+	c.p.auto = true
+	s := until(t, c, "Shop", "asleep")
+	if s.Asks != session.AsksNever || len(s.CanAsk) != 2 {
+		t.Errorf("%+v", s)
+	}
+	last := func(want string) {
+		t.Helper()
+		until(t, c, "Shop", "idle")
+		if s := said(t, c, "Shop"); !strings.HasSuffix(s, want) {
+			t.Error(s)
+		}
+	}
+	ok(t, c.Send(t.Context(), "Shop", "tool"))
+	last("agent: did it")
+	asks := func() {
+		t.Helper()
+		ok(t, c.Send(t.Context(), "Shop", "tool"))
+		until(t, c, "Shop", "needs-you")
+		ok(t, c.Answer(t.Context(), "Shop", true))
+		last("agent: you said yes")
+	}
+	ok(t, c.SetAsks(t.Context(), "Shop", session.AsksAlways)) // while nothing is under way
+	if s := until(t, c, "Shop", "idle"); s.Asks != session.AsksAlways {
+		t.Error(s.Asks)
+	}
+	asks()
+	ok(t, c.SetAsks(t.Context(), "Shop", session.AsksNever))
+	ok(t, c.Send(t.Context(), "Shop", "tool"))
+	last("agent: did it")
+	ok(t, c.Send(t.Context(), "Shop", "long"))
+	until(t, c, "Shop", "running")
+	ok(t, c.SetAsks(t.Context(), "Shop", session.AsksAlways)) // while it works: after that turn
+	ok(t, c.Stop(t.Context(), "Shop"))
+	until(t, c, "Shop", "idle")
+	asks()
+	c.p.conn.Stop() // it is remembered
+	<-c.p.conn.Gone()
+	asks()
+	n, err := c.Start(t.Context(), session.StartRequest{Name: "New", Workspace: "shop", Prompt: "tool"})
+	ok(t, err)
+	until(t, c, n.Name, "idle") // a new one doesn't ask
+	if err := c.SetAsks(t.Context(), "Shop", session.AsksCommands); err == nil {
+		t.Error("it has no such choice")
+	}
+	c.p.auto = false // Cursor
+	if s := until(t, c, "Shop", "idle"); s.Asks != "" || c.SetAsks(t.Context(), "Shop", session.AsksNever) == nil {
+		t.Errorf("%+v", s)
+	}
 }
 
 func said(t *testing.T, c *client, name string) string {

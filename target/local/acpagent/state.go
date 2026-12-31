@@ -81,6 +81,9 @@ type conv struct {
 
 	saved time.Time // when the program last wrote it, as listed; another date means another program wrote
 	mine  bool      // written here since
+
+	auto   bool // it checks its steps itself, in the process that has it open
+	strict bool // it is to ask again once this turn is over
 }
 
 type ask struct {
@@ -294,9 +297,13 @@ func (p *Program) states(rows []row) []row {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := slices.Clone(rows)
+	asks := p.asked()
 	for i := range out {
 		r := &out[i]
 		r.State = session.Asleep
+		if p.auto {
+			r.Asks, r.CanAsk = mode(asks, r.id), canAsk
+		}
 		k := p.convs[r.id]
 		if k == nil || k.on == nil {
 			continue
@@ -420,7 +427,9 @@ func (p *Program) opened(ctx context.Context, r row) (*acp.Conn, *conv, error) {
 	if err != nil {
 		return nil, nil, p.say(err, r.cwd)
 	}
+	auto := p.settle(ctx, c, r.id, r.cwd)
 	p.mu.Lock()
+	k.auto, k.strict = auto, false
 	k.on, k.atWork, k.open = c, nil, false
 	p.chosen(k, s)
 	p.mu.Unlock()
@@ -547,6 +556,7 @@ func (p *Program) run(ctx context.Context, c *acp.Conn, k *conv, text string) {
 		text = said
 	}
 	why, err := c.Prompt(ctx, k.id, text, pics...)
+	p.reopen(c, k)
 	if ctx.Err() != nil && why == acp.Cancelled {
 		err = nil
 	}

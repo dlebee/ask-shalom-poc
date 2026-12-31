@@ -243,7 +243,7 @@ export function SessionModel({ pane, model, context, s, hand }: { pane: PaneRef;
 
 // How much a session asks before it does something. Where it is open in its own program, that decides.
 const asksWords: Record<string, [string, string]> = {
-  auto: ['Doesn’t ask', 'Claude checks each step itself and stops what looks dangerous'],
+  auto: ['Doesn’t ask', 'It checks each step itself, and stops or asks about what looks dangerous'],
   acceptEdits: ['Asks for commands', 'It changes files without asking'],
   manual: ['Asks for everything', 'Commands and changes to files'],
 }
@@ -259,7 +259,7 @@ export function SessionAsks({ pane, s }: { pane: PaneRef; s: SessionView }) {
       <select class="asks-pick" aria-label="How much it asks before it does something" title={asksWords[now]?.[1] ?? 'How much it asks before it does something'} value={now}
         onChange={(e) => { const to = e.currentTarget.value; setPicked(to); setError(''); Backend.SetSessionAsks(pane, to).catch((x) => { setPicked(''); setError(errText(x)) }) }}>
         {otherAsks[now] && <option value={now}>{otherAsks[now]}</option>}
-        {Object.entries(asksWords).map(([k, [name, more]]) => <option key={k} value={k} title={more}>{name}</option>)}
+        {Object.entries(asksWords).filter(([k]) => !s.canAsk?.length || s.canAsk.includes(k)).map(([k, [name, more]]) => <option key={k} value={k} title={more}>{name}</option>)}
       </select>
       {error && <span class="form-error" role="alert">{error}</span>}
     </>

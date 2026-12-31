@@ -99,7 +99,7 @@ export function AddTarget({ targets, link, setLink, onSettings, onChange, onClos
         </>}
         {kind?.id === 'grok' && (!has('grok') ? <>
           <p>Go on with your Grok Build sessions on this Mac, or start new ones. They use the account you sign in with there.</p>
-          <p class="note">Your older Cursor sessions aren't among them. If it isn't signed in yet, that comes first: in a terminal below and in your browser. What a session may do is up to your own Grok settings, and what it asks comes to you. Shalom's model does see the names of the sessions and folders.</p>
+          <p class="note">Your older Cursor sessions aren't among them. If it isn't signed in yet, that comes first: in a terminal below and in your browser. A session checks its steps itself and rarely asks; you can have one ask for everything, at its top. Shalom's model does see the names of the sessions and folders.</p>
           <button class="btn btn-primary" disabled={busy} onClick={() => run(addGrok)}>Add my Grok Build sessions</button>
         </> : <>
           <p>Your Grok Build sessions are added, as “grok-build” on this Mac.</p>

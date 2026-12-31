@@ -550,6 +550,15 @@ func (c *Conn) open(ctx context.Context, how, id, dir string) (Settings, error) 
 	return v.Settings, err
 }
 
+// Auto has an open conversation check each step by itself instead of asking for it, from its next step on. Only Grok's
+// has that, and it can't be told to stop it: a conversation is asked about again once it was closed and opened anew.
+func (c *Conn) Auto(ctx context.Context, id, dir string) error {
+	if !c.Can.Resume {
+		return ErrCannot
+	}
+	return c.call(ctx, "session/resume", obj{"sessionId": id, "cwd": dir, "mcpServers": []any{}, "_meta": obj{"autoMode": true}}, nil)
+}
+
 // Close lets go of a conversation, for another program to open. One that can't is ended with Stop instead.
 func (c *Conn) Close(ctx context.Context, id string) error {
 	if !c.Can.Close {

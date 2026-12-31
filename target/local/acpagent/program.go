@@ -1,6 +1,6 @@
 // Package acpagent is Cursor's and Grok Build's agent programs on this computer, both through the Agent Client Protocol.
 // The conversations are the owner's own in that program; the ones gone on with here run in one process of it, under the
-// permissions the owner gave the program, and what those don't cover is asked.
+// permissions the owner gave the program. What those don't cover is asked, or checked by the program itself (asks.go).
 package acpagent
 
 import (
@@ -26,6 +26,7 @@ const (
 type Program struct {
 	kind, name string
 	command    func() ([]string, error)
+	auto       bool   // it can check its steps by itself instead of asking (asks.go)
 	trust      string // what to do about a folder it doesn't trust yet
 
 	home string
@@ -62,6 +63,7 @@ func Cursor() *Program {
 
 func Grok() *Program {
 	p := newProgram(KindGrok, "Grok Build")
+	p.auto = true
 	p.command = func() ([]string, error) {
 		bin := cli.Grok()
 		if bin == "" {
