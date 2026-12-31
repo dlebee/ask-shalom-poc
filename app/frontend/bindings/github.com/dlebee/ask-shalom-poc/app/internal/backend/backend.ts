@@ -177,6 +177,13 @@ export function DeviceDark(id: string, dark: boolean): $CancellablePromise<void>
     return $Call.ByID(771970418, id, dark);
 }
 
+/**
+ * DeviceFinger puts a finger on an iPhone (down), moves it, or takes it off (up).
+ */
+export function DeviceFinger(id: string, how: string, x: number, y: number): $CancellablePromise<void> {
+    return $Call.ByID(1387295239, id, how, x, y);
+}
+
 export function DeviceLink(id: string, to: string): $CancellablePromise<void> {
     return $Call.ByID(3126117382, id, to);
 }
@@ -215,7 +222,7 @@ export function DeviceType(id: string, text: string): $CancellablePromise<void> 
 }
 
 /**
- * DeviceWindow opens Apple's own window for an iPhone, where it can be touched.
+ * DeviceWindow opens Apple's own window for an iPhone.
  */
 export function DeviceWindow(id: string): $CancellablePromise<void> {
     return $Call.ByID(482621426, id);

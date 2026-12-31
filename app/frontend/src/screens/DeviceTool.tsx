@@ -52,12 +52,33 @@ export function DeviceTool({ id, onPick }: { id: string; onPick: (id: string) =>
   )
 }
 
+// What you do goes to the device one after the other. While one is on its way, letters gather, and of a moving finger only the
+// last place counts.
+type Deed = { move?: boolean; text?: string; run: (text: string) => Promise<unknown> }
+function useDeeds(attempt: (f: () => Promise<unknown>) => Promise<void>) {
+  const state = useRef({ line: [] as Deed[], busy: false })
+  return (d: Deed) => {
+    const { line } = state.current, last = line[line.length - 1]
+    if (last && d.move && last.move) line[line.length - 1] = d
+    else if (last && d.text && last.text) last.text += d.text
+    else line.push(d)
+    if (state.current.busy) return
+    state.current.busy = true
+    void (async () => {
+      for (let n; (n = line.shift());) { const now = n; await attempt(() => now.run(now.text ?? '')) }
+      state.current.busy = false
+    })()
+  }
+}
+
 function Screen({ d, attempt, onBack, onOff }: { d: Device; attempt: (f: () => Promise<unknown>) => Promise<void>; onBack: () => void; onOff: () => void }) {
   const [picture, setPicture] = useState('')
   const [text, setText] = useState('')
   const [dark, setDark] = useState(false)
+  const [can, setCan] = useState(d.kind === 'android') // be touched: with some versions of Xcode an iPhone can't
   const down = useRef<{ x: number; y: number; at: number } | null>(null)
   const android = d.kind === 'android'
+  const deed = useDeeds(attempt)
   // One picture after the other, as fast as the tools give them.
   useEffect(() => {
     let alive = true
@@ -69,17 +90,22 @@ function Screen({ d, attempt, onBack, onOff }: { d: Device; attempt: (f: () => P
           if (!alive) return
           if (!p.same) setPicture(p.data ?? '')
           have = p.version
-          await rest(p.same ? 200 : 30)
+          setCan(!!p.touch)
+          await rest(!android && p.touch ? 12 : p.same ? 200 : 30) // that one waits for a change by itself
         } catch { await rest(1000) } // it still starts, or is gone: the list tells
       }
     })()
     return () => { alive = false }
   }, [d.id])
   const place = (e: PointerEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } }
-  const press = (key: string) => attempt(() => Backend.DevicePress(d.id, key))
+  const press = (key: string) => deed({ run: () => Backend.DevicePress(d.id, key) })
+  const type = (t: string) => deed({ text: t, run: (all) => Backend.DeviceType(d.id, all) })
+  const finger = (how: string, e: PointerEvent) => { const p = place(e); deed({ move: how === 'move', run: () => Backend.DeviceFinger(d.id, how, p.x, p.y) }) }
+  const link = () => void attempt(async () => { await Backend.DeviceLink(d.id, text); setText('') })
   const send = (e: Event) => {
     e.preventDefault()
-    if (text) void attempt(async () => { await (android ? Backend.DeviceType(d.id, text) : Backend.DeviceLink(d.id, text)); setText('') })
+    if (!text) return
+    if (can) { type(text); setText('') } else link()
   }
   const special: Record<string, string> = { Enter: 'enter', Backspace: 'delete', Tab: 'tab', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Escape: 'back' }
   return (
@@ -88,31 +114,44 @@ function Screen({ d, attempt, onBack, onOff }: { d: Device; attempt: (f: () => P
         <button class="btn btn-outline btn-sm" onClick={onBack}>← Devices</button>
         <b>{d.name}</b>
         <span class="grow" />
-        {android && <><button class="btn btn-outline btn-sm" onClick={() => press('back')}>Back</button><button class="btn btn-outline btn-sm" onClick={() => press('home')}>Home</button><button class="btn btn-outline btn-sm" onClick={() => press('apps')}>Apps</button></>}
+        {android && <button class="btn btn-outline btn-sm" onClick={() => press('back')}>Back</button>}
+        {can && <button class="btn btn-outline btn-sm" onClick={() => press('home')}>Home</button>}
+        {can && (android ? <button class="btn btn-outline btn-sm" onClick={() => press('apps')}>Apps</button> : <button class="btn btn-outline btn-sm" onClick={() => press('lock')}>Lock</button>)}
         <button class="btn btn-outline btn-sm" onClick={() => attempt(async () => { await Backend.DeviceDark(d.id, !dark); setDark(!dark) })}>{dark ? 'Make it light' : 'Make it dark'}</button>
-        {!android && <button class="btn btn-outline btn-sm" title="Apple lets only its own window tap and type on an iPhone" onClick={() => attempt(() => Backend.DeviceWindow(d.id))}>Open its window to tap</button>}
+        {!android && <button class="btn btn-outline btn-sm" title={can ? "Show it in Apple's own window too" : 'This version of Xcode lets only its own window tap and type'} onClick={() => attempt(() => Backend.DeviceWindow(d.id))}>{can ? 'Its window' : 'Open its window to tap'}</button>}
         {d.ours && <button class="btn btn-outline btn-sm" onClick={onOff}>Turn off</button>}
       </div>
-      <div class={`device-screen${android ? ' can' : ''}`}>
-        {picture ? <img src={picture} alt={`The screen of ${d.name}`} draggable={false} tabIndex={android ? 0 : undefined}
-          onPointerDown={android ? (e) => { e.currentTarget.setPointerCapture(e.pointerId); down.current = { ...place(e), at: performance.now() } } : undefined}
-          onPointerCancel={() => { down.current = null }}
-          onPointerUp={android ? (e) => {
+      <div class={`device-screen${can ? ' can' : ''}`}>
+        {picture ? <img src={picture} alt={`The screen of ${d.name}`} draggable={false} tabIndex={can ? 0 : undefined}
+          onPointerDown={can ? (e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); down.current = { ...place(e), at: performance.now() }; if (!android) finger('down', e) } : undefined}
+          onPointerMove={can && !android ? (e) => { if (down.current) finger('move', e) } : undefined}
+          onPointerCancel={(e) => { if (down.current && !android) finger('up', e); down.current = null }}
+          onPointerUp={can ? (e) => {
             const from = down.current, to = place(e)
             down.current = null
             if (!from) return
+            if (!android) return finger('up', e)
             const still = Math.abs(to.x - from.x) < 0.015 && Math.abs(to.y - from.y) < 0.015
-            void attempt(() => Backend.DeviceTouch(d.id, from.x, from.y, still ? from.x : to.x, still ? from.y : to.y, Math.round(performance.now() - from.at)))
+            const ms = Math.round(performance.now() - from.at)
+            deed({ run: () => Backend.DeviceTouch(d.id, from.x, from.y, still ? from.x : to.x, still ? from.y : to.y, ms) })
           } : undefined}
-          onKeyDown={android ? (e) => { const k = special[e.key]; if (k && !e.metaKey) { e.preventDefault(); void press(k) } } : undefined} />
+          onKeyDown={can ? (e) => {
+            if (e.metaKey || e.ctrlKey) return
+            const k = special[e.key]
+            if (!k && [...e.key].length !== 1) return
+            e.preventDefault()
+            if (k) press(k)
+            else type(e.key)
+          } : undefined}
+          onPaste={can ? (e) => { const t = e.clipboardData?.getData('text/plain'); if (t) { e.preventDefault(); type(t) } } : undefined} />
           : <p class="note">{d.state === 'on' ? 'Getting its picture…' : 'It is starting. That can take a minute or two.'}</p>}
       </div>
       <div class="device-bar">
         <form onSubmit={send}>
-          <input aria-label={android ? 'Text to type on it' : 'Address to open on it'} placeholder={android ? 'Type here, into the field you tapped' : 'Open an address, or a link of your app'} value={text} onInput={(e) => setText(e.currentTarget.value)} />
-          <button class="btn btn-outline btn-sm" disabled={!text}>{android ? 'Type' : 'Open'}</button>
-          {android && <button type="button" class="btn btn-outline btn-sm" onClick={() => press('enter')}>Enter</button>}
-          {android && <button type="button" class="btn btn-outline btn-sm" disabled={!text} title="Open this as an address, or a link of your app" onClick={() => void attempt(async () => { await Backend.DeviceLink(d.id, text); setText('') })}>Open link</button>}
+          <input aria-label={can ? 'Text to type on it' : 'Address to open on it'} placeholder={can ? 'Type here, or click its screen and just type' : 'Open an address, or a link of your app'} value={text} onInput={(e) => setText(e.currentTarget.value)} />
+          <button class="btn btn-outline btn-sm" disabled={!text}>{can ? 'Type' : 'Open'}</button>
+          {can && <button type="button" class="btn btn-outline btn-sm" onClick={() => press('enter')}>Enter</button>}
+          {can && <button type="button" class="btn btn-outline btn-sm" disabled={!text} title="Open this as an address, or a link of your app" onClick={link}>Open link</button>}
         </form>
       </div>
     </>

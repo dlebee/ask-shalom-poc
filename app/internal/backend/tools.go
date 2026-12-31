@@ -91,6 +91,11 @@ func (b *Backend) DeviceTouch(ctx context.Context, id string, x, y, toX, toY flo
 	return b.devices.Touch(ctx, id, x, y, toX, toY, ms)
 }
 
+// DeviceFinger puts a finger on an iPhone (down), moves it, or takes it off (up).
+func (b *Backend) DeviceFinger(ctx context.Context, id, how string, x, y float64) error {
+	return b.devices.Finger(ctx, id, how, x, y)
+}
+
 func (b *Backend) DeviceType(ctx context.Context, id, text string) error {
 	return b.devices.Type(ctx, id, text)
 }
@@ -107,7 +112,7 @@ func (b *Backend) DeviceDark(ctx context.Context, id string, dark bool) error {
 	return b.devices.Dark(ctx, id, dark)
 }
 
-// DeviceWindow opens Apple's own window for an iPhone, where it can be touched.
+// DeviceWindow opens Apple's own window for an iPhone.
 func (b *Backend) DeviceWindow(ctx context.Context, id string) error {
 	return b.devices.Window(ctx, id)
 }

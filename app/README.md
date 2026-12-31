@@ -61,10 +61,14 @@ open.
   has no way to the app's Go side, its addresses or files. Cookies are per session and gone when the app closes. No
   downloads, uploads, camera or microphone; "Open outside" is for those. Only in the app itself, not in server mode.
   `ASKSHALOM_NATIVE_TEST=1 go test ./internal/browser` has a page try to break out, in a real window off the screen.
-- **Simulator** (`internal/simulator`): iPhones through `xcrun simctl`, Androids through `adb` and `emulator`. The
-  picture is one screenshot after the other. Androids take taps, swipes and text. Apple has no supported way to tap or
-  type from another app, so iPhones are looked at here and tapped in Apple's own window.
-  `ASKSHALOM_AVD=<name> go test -run ForReal ./internal/simulator` starts a real Android.
+- **Simulator** (`internal/simulator`): iPhones through `xcrun simctl`, Androids through `adb` and `emulator`, tapped,
+  swiped and typed on in the panel. An Android's picture is one screenshot after the other. Apple's tools can't touch, so
+  for iPhones the app starts itself once more as a small helper (`internal/simulator/hand`), which uses the private parts
+  Apple's own Simulator is made of: the picture comes as it changes, and a drag follows your finger. Those parts can change
+  with an Xcode. Then the helper fails alone, and iPhones are only looked at here and tapped in Apple's own window.
+  How these parts work was learned from [idb](https://github.com/facebook/idb) and
+  [serve-sim](https://github.com/EvanBacon/serve-sim); no code is taken from them.
+  `ASKSHALOM_IPHONE=<UDID>` (of one made for it: `xcrun simctl create`) or `ASKSHALOM_AVD=<name>` with `go test -run ForReal -v ./internal/simulator` uses a real one.
 
 ## Layout
 

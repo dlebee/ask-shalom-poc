@@ -52,4 +52,9 @@ export interface Picture {
      * it is still the one you have
      */
     "same"?: boolean;
+
+    /**
+     * it can be tapped and typed on here
+     */
+    "touch"?: boolean;
 }

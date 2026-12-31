@@ -45,7 +45,8 @@ func TestShell(t *testing.T) {
 	}
 	say("pwd; stty size; echo s=$CLAUDE_SECRET.\r")
 	until(t, &a, id, func(s state) bool {
-		return strings.Contains(s.Output, "\n"+dir+"\n") && strings.Contains(s.Output, "30 90") && strings.Contains(s.Output, "s=.")
+		return strings.Contains(s.Output, "\n"+dir+"\n") && strings.Contains(s.Output, "30 90") && strings.Contains(s.Output, "s=.") &&
+			strings.HasSuffix(s.Output, "$ ") // the Mac's old bash sets the size it knew once more until it asks again
 	})
 	if err := a.Resize(id, 100, 40); err != nil {
 		t.Fatal(err)

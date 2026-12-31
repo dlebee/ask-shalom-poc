@@ -256,3 +256,90 @@ func TestForReal(t *testing.T) {
 		}
 	}
 }
+
+func TestStrokes(t *testing.T) {
+	if s, ok := strokes("aZ1! ~\n"); !ok || s != "key 0 4\nkey 1 29\nkey 0 30\nkey 1 30\nkey 0 44\nkey 1 53\nkey 0 40\n" {
+		t.Error(s, ok)
+	}
+	for r := ' '; r <= '~'; r++ {
+		if _, ok := strokes(string(r)); !ok {
+			t.Errorf("no key for %q", r)
+		}
+	}
+	for _, s := range []string{"é", "a\x00", "\x1b", "\b", "\r"} {
+		if _, ok := strokes(s); ok {
+			t.Errorf("a key for %q", s)
+		}
+	}
+}
+
+// TestHand plays an Xcode whose simulators can be touched, and one where that breaks.
+func TestHand(t *testing.T) {
+	a, log := fakes(t)
+	tools := a.tools()
+	at := filepath.Join(t.TempDir(), "hand")
+	_ = os.WriteFile(at, []byte(`#!/bin/sh
+echo "$*" >> "$0.log"
+[ -e "$0.no" ] && { echo "error no parts"; exit 1; }
+echo ready
+while read -r l; do
+  echo "$l" >> "$0.log"
+  case "$l" in
+  "look 7-1") echo same;;
+  look*) printf 'picture 7-1 4\nJPEG';;
+  lock) exit 1;;
+  esac
+done
+echo end >> "$0.log"
+`), 0o755)
+	tools.Hand = []string{at}
+	a.tools = func() Tools { return tools }
+	ctx := t.Context()
+	log()
+	p, err := a.Look(ctx, phone, "")
+	if err != nil || !p.Touch || p.Version != "7-1" || p.Data != "data:image/jpeg;base64,SlBFRw==" {
+		t.Fatal(p, err)
+	}
+	if p, err = a.Look(ctx, phone, "7-1"); err != nil || !p.Same || !p.Touch {
+		t.Fatal(p, err)
+	}
+	for _, err := range []error{
+		a.Finger(ctx, phone, "down", .5, 2), a.Finger(ctx, phone, "move", .25, .5), a.Finger(ctx, phone, "up", .25, .5),
+		a.Press(ctx, phone, "home"), a.Press(ctx, phone, "enter"), a.Type(ctx, phone, "Hi"), a.Type(ctx, phone, "é"),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, err := range []error{a.Finger(ctx, phone, "up\nlock", 0, 0), a.Finger(ctx, "android:x", "up", 0, 0), a.Press(ctx, phone, "apps")} {
+		if err == nil {
+			t.Error("that worked")
+		}
+	}
+	if _, err := a.Look(ctx, phone, "1\nlock"); err != nil {
+		t.Fatal(err)
+	}
+	said, _ := os.ReadFile(at + ".log")
+	want := "hold-simulator 7A9DAC53-2E32-4EEA-ADBD-8959C337AB4C /X\nlook \nlook 7-1\ndown 0.50000 1.00000\nmove 0.25000 0.50000\nup 0.25000 0.50000\nhome\nkey 0 40\nkey 1 11\nkey 0 12\nkey 2 25\nlook \n"
+	if strings.ReplaceAll(string(said), "look\n", "look \n") != want {
+		t.Errorf("%q", said)
+	}
+	if l := log(); !strings.Contains(l, "pbcopy") || strings.Contains(l, "screenshot") {
+		t.Error(l)
+	}
+	// It breaks, and can't be started again: then it is only looked at.
+	_ = os.WriteFile(at+".no", nil, 0o600)
+	_ = a.Press(ctx, phone, "lock")
+	for range 2 {
+		if p, err := a.Look(ctx, phone, ""); err != nil || p.Touch || !strings.HasPrefix(p.Data, "data:image/png") {
+			t.Fatal(p, err)
+		}
+	}
+	if err := a.Finger(ctx, phone, "down", 0, 0); err == nil {
+		t.Error("touched without a hand")
+	}
+	said, _ = os.ReadFile(at + ".log")
+	if n := strings.Count(string(said), "hold-simulator"); n != 2 {
+		t.Error("started", n, "times")
+	}
+}

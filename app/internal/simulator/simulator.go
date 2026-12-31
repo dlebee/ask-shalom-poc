@@ -1,6 +1,6 @@
-// Package simulator shows the iPhones, iPads and Androids that Xcode and the Android SDK simulate on this Mac, with the tools
-// those two come with, and nothing else. Android can be tapped and typed on that way. Apple has no such tool: its Simulator
-// is looked at here, and touched in its own window.
+// Package simulator shows the iPhones, iPads and Androids that Xcode and the Android SDK simulate on this Mac, to be tapped and
+// typed on right here. It does so with the tools those two come with. Apple's can't touch: for that see apple.go, and when that
+// doesn't work with an Xcode, its simulators are only looked at here, and touched in Apple's own window.
 package simulator
 
 import (
@@ -50,15 +50,22 @@ type List struct {
 type Picture struct {
 	Data    string `json:"data,omitempty"` // a data: address
 	Version string `json:"version"`
-	Same    bool   `json:"same,omitempty"` // it is still the one you have
+	Same    bool   `json:"same,omitempty"`  // it is still the one you have
+	Touch   bool   `json:"touch,omitempty"` // it can be tapped and typed on here
 }
 
 // Tools are the programs it uses. Empty ones aren't there.
-type Tools struct{ XcodeSelect, Xcrun, Open, ADB, Emulator string }
+type Tools struct {
+	XcodeSelect, Xcrun, Open, ADB, Emulator string
+	Hand                                    []string // starts package hand: this very app
+}
 
 // Found are the tools of this Mac.
 func Found() Tools {
 	t := Tools{XcodeSelect: "/usr/bin/xcode-select", Xcrun: "/usr/bin/xcrun", Open: "/usr/bin/open"}
+	if me, err := os.Executable(); err == nil {
+		t.Hand = []string{me}
+	}
 	home, _ := os.UserHomeDir()
 	for _, sdk := range []string{os.Getenv("ANDROID_HOME"), os.Getenv("ANDROID_SDK_ROOT"), filepath.Join(home, "Library", "Android", "sdk")} {
 		adb, emu := filepath.Join(sdk, "platform-tools", "adb"), filepath.Join(sdk, "emulator", "emulator")
@@ -83,10 +90,15 @@ type All struct {
 	fails  map[string]string    // why one ended by itself
 	sizes  map[string]image.Point
 	robots map[string]string // what adb calls those it found, so that not each picture asks for it
+
+	holding sync.Mutex
+	held    map[string]*held     // the Apple ones someone looks at
+	without map[string]time.Time // when that didn't work
 }
 
 func New(tools func() Tools) *All {
-	return &All{tools: tools, ours: map[string]bool{}, procs: map[string]*exec.Cmd{}, fails: map[string]string{}, sizes: map[string]image.Point{}, robots: map[string]string{}}
+	return &All{tools: tools, ours: map[string]bool{}, procs: map[string]*exec.Cmd{}, fails: map[string]string{}, sizes: map[string]image.Point{}, robots: map[string]string{},
+		held: map[string]*held{}, without: map[string]time.Time{}}
 }
 
 // run gives what a tool says, or why it didn't work, in its own words.
@@ -94,7 +106,11 @@ func run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	if name == "" {
 		return nil, errors.New("the Android tools aren't on this Mac")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	return runFor(ctx, 20*time.Second, name, args...)
+}
+
+func runFor(ctx context.Context, most time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, most)
 	defer cancel()
 	c := exec.CommandContext(ctx, name, args...)
 	c.WaitDelay = time.Second
@@ -338,6 +354,7 @@ func (a *All) Off(ctx context.Context, id string) error {
 	}
 	var err error
 	if u := apple(id); u != "" {
+		a.letGo(id, nil)
 		_, err = run(ctx, a.tools().Xcrun, "simctl", "shutdown", u)
 	} else if _, no := a.robot(ctx, id); no == nil {
 		_, err = a.adb(ctx, id, "emu", "kill")
@@ -358,6 +375,12 @@ func (a *All) Off(ctx context.Context, id string) error {
 
 // Close turns off all that were started here, without waiting for it.
 func (a *All) Close() {
+	a.holding.Lock()
+	for id, h := range a.held {
+		h.end()
+		delete(a.held, id)
+	}
+	a.holding.Unlock()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for id := range a.ours {
@@ -374,6 +397,9 @@ func (a *All) Look(ctx context.Context, id, have string) (Picture, error) {
 	var b []byte
 	var err error
 	if u := apple(id); u != "" {
+		if p, ok := a.lookHeld(ctx, id, have); ok {
+			return p, nil
+		}
 		b, err = run(ctx, a.tools().Xcrun, "simctl", "io", u, "screenshot", "--type=jpeg", "-")
 	} else {
 		b, err = a.adb(ctx, id, "exec-out", "screencap") // as it is: a PNG takes the device over a second to make
@@ -382,7 +408,7 @@ func (a *All) Look(ctx context.Context, id, have string) (Picture, error) {
 		return Picture{}, err
 	}
 	sum := sha256.Sum256(b)
-	p := Picture{Version: hex.EncodeToString(sum[:8])}
+	p := Picture{Version: hex.EncodeToString(sum[:8]), Touch: apple(id) == ""}
 	if p.Same = p.Version == have; p.Same {
 		return p, nil
 	}
@@ -442,10 +468,8 @@ func half(of *image.RGBA) *image.RGBA {
 	return to
 }
 
-var errApple = errors.New("Apple has no way to tap or type on its Simulator from another app. Open its window for that")
-
 // Touch goes from one place to another, in parts of the screen from 0 to 1, in so many ms. The same place is a tap, or a long
-// press when it takes long.
+// press when it takes long. iPhones have Finger.
 func (a *All) Touch(ctx context.Context, id string, x, y, toX, toY float64, ms int) error {
 	a.mu.Lock()
 	size, ok := a.sizes[id]
@@ -461,6 +485,9 @@ func (a *All) Touch(ctx context.Context, id string, x, y, toX, toY float64, ms i
 var keys = map[string]string{"home": "3", "back": "4", "apps": "187", "enter": "66", "delete": "67", "tab": "61", "up": "19", "down": "20", "left": "21", "right": "22"}
 
 func (a *All) Press(ctx context.Context, id, key string) error {
+	if apple(id) != "" {
+		return a.pressApple(ctx, id, key)
+	}
 	k, ok := keys[key]
 	if !ok {
 		return fmt.Errorf("there is no key %q", key)
@@ -472,6 +499,9 @@ func (a *All) Press(ctx context.Context, id, key string) error {
 func (a *All) Type(ctx context.Context, id, text string) error {
 	if text == "" || len(text) > 2000 {
 		return errors.New("that is nothing to type, or too much")
+	}
+	if apple(id) != "" {
+		return a.typeApple(ctx, id, text)
 	}
 	if strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r > '~' }) {
 		return errors.New("Android takes only plain letters, digits and signs this way")
@@ -498,9 +528,6 @@ func (a *All) adb(ctx context.Context, id string, args ...string) ([]byte, error
 }
 
 func (a *All) input(ctx context.Context, id string, args ...string) error {
-	if apple(id) != "" {
-		return errApple
-	}
 	_, err := a.adb(ctx, id, "shell", "input "+strings.Join(args, " "))
 	return err
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/app/internal/gptlive"
 	"github.com/dlebee/ask-shalom-poc/app/internal/localvoice"
 	"github.com/dlebee/ask-shalom-poc/app/internal/presence"
+	"github.com/dlebee/ask-shalom-poc/app/internal/simulator/hand"
 	"github.com/dlebee/ask-shalom-poc/app/internal/usage"
 	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	_ "github.com/dlebee/ask-shalom-poc/program/claude"
@@ -117,6 +118,9 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "fork" {
 		os.Exit(door.StartFork(home, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) == 4 && os.Args[1] == hand.Command { // the app's own helper for one of Apple's simulators
+		os.Exit(hand.Run(os.Args[2], os.Args[3]))
 	}
 	w := wiring()
 	var window *application.WebviewWindow
