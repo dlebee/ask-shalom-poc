@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dlebee/ask-shalom-poc/app/internal/browser"
 	"github.com/dlebee/ask-shalom-poc/app/internal/folder"
 	"github.com/dlebee/ask-shalom-poc/target"
 )
@@ -50,3 +51,23 @@ func (b *Backend) OpenShell(p PaneRef, cols, rows int) (string, error) {
 
 // ShellBusy says whether something is still at work in it, that closing it would end.
 func (b *Backend) ShellBusy(id string) bool { return b.runs.Busy(id) }
+
+// OpenPage makes an empty page of the browser. The pages of one session share their cookies, and no others have them.
+func (b *Backend) OpenPage(p PaneRef) (string, error) { return b.browser.Open(paneKey(p)) }
+
+// PageState is how a page stands; EventBrowser tells what changes.
+func (b *Backend) PageState(id string) (browser.State, error) { return b.browser.State(id) }
+
+// PageGo goes to an address as the user typed it.
+func (b *Backend) PageGo(id, typed string) error { return b.browser.Go(id, typed) }
+
+// PageDo is back, forward, reload or stop.
+func (b *Backend) PageDo(id, what string) error { return b.browser.Do(id, what) }
+
+// ShowPage puts a page over that part of the window, and the others away.
+func (b *Backend) ShowPage(id string, at browser.Place) error { return b.browser.Show(id, at) }
+
+// HidePages puts all of them out of sight.
+func (b *Backend) HidePages() { b.browser.Hide() }
+
+func (b *Backend) ClosePage(id string) { b.browser.Close(id) }

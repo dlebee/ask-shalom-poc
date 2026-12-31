@@ -29,6 +29,8 @@
             <string>© 2026 Ask Shalom</string>
         <key>NSAppTransportSecurity</key>
         <dict>
+            <key>NSAllowsArbitraryLoadsInWebContent</key>
+            <true/>
             <key>NSAllowsLocalNetworking</key>
             <true/>
         </dict>

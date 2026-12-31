@@ -10,12 +10,16 @@ import type { Events } from "@wailsio/runtime";
 import type * as backend$0 from "../../../../dlebee/ask-shalom-poc/app/internal/backend/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as browser$0 from "../../../../dlebee/ask-shalom-poc/app/internal/browser/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as session$0 from "../../../../dlebee/ask-shalom-poc/session/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "agents": backend$0.AgentView[] | null;
+            "browser": browser$0.State;
             "chat": backend$0.ChatEntry;
             "context": session$0.Context;
             "current": backend$0.PaneRef;

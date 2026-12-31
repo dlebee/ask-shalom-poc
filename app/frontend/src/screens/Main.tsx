@@ -694,7 +694,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
         {it && !it.snoozed && <button class="btn btn-outline btn-sm" aria-haspopup="menu" title="Out of sight for a while. Shalom tells you when it's back" onClick={(e) => { e.stopPropagation(); onMenu(e, pane, it, true) }}>Snooze</button>}
         {it?.snoozed && <button class="btn btn-outline btn-sm" title="Wake it now" onClick={() => void Backend.Snooze(pane, 0)}>Snoozed until {clock(it.snoozed)} ×</button>}
         {it?.done && <button class="btn btn-outline btn-sm" title="You were done with it for now" onClick={() => finish(pane, it, false)}>Active again</button>}
-        {own && it && <button class="btn btn-outline btn-sm" aria-pressed={tools.open} title="Files and terminals of its folder, beside the conversation" onClick={tools.turn}>Tools</button>}
+        {own && it && <button class="btn btn-outline btn-sm" aria-pressed={tools.open} title="Its files, terminals and web pages, beside the conversation" onClick={tools.turn}>Tools</button>}
         {onFull && <button class="btn btn-outline btn-sm" title="Leave the 3D view for this session" onClick={onFull}>Full view</button>}
         {onClose && <button class="icon-btn" aria-label="Close the conversation" title="Close" onClick={onClose}>×</button>}
         </div>

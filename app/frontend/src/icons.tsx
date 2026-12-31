@@ -136,3 +136,8 @@ export function GlobeIcon() {
 export function DeviceIcon() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.500" /><path d="M11 18h2" /></svg>
 }
+
+const stroke = (d: string) => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>
+export const BackIcon = () => stroke('M15 5l-7 7 7 7')
+export const ForwardIcon = () => stroke('M9 5l7 7-7 7')
+export const ReloadIcon = () => stroke('M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5')

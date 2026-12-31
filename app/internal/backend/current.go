@@ -97,6 +97,7 @@ func (b *Backend) renamed(from, to PaneRef) {
 	}
 	b.mu.Unlock()
 	b.emit(EventAgents, b.agents(context.Background()))
+	b.browser.Renamed(paneKey(from), paneKey(to))
 	b.emit(EventRenamed, Renamed{from, to})
 	if err == nil && s.Current != nil {
 		b.emit(EventCurrent, *s.Current)

@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -127,6 +128,12 @@ func main() {
 			window.UnMinimise()
 			window.Focus()
 		}
+	}
+	w.Window = func() unsafe.Pointer {
+		if window == nil {
+			return nil
+		}
+		return window.NativeWindow()
 	}
 	be, err := backend.New(w, settingsPath(w.Mode))
 	if err != nil {

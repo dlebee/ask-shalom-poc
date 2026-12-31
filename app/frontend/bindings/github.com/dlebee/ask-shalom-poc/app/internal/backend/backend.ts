@@ -10,6 +10,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as v1$0 from "../../../api/v1/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as browser$0 from "../browser/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as folder$0 from "../folder/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -122,6 +125,10 @@ export function ChooseFolder($from: string): $CancellablePromise<string> {
     return $Call.ByID(1151098589, $from);
 }
 
+export function ClosePage(id: string): $CancellablePromise<void> {
+    return $Call.ByID(867578243, id);
+}
+
 /**
  * CloseTerminal puts one away, and stops what still runs in it.
  */
@@ -198,6 +205,13 @@ export function GiveBack(p: $models.PaneRef): $CancellablePromise<void> {
  */
 export function Handled(p: $models.PaneRef): $CancellablePromise<void> {
     return $Call.ByID(2179016394, p);
+}
+
+/**
+ * HidePages puts all of them out of sight.
+ */
+export function HidePages(): $CancellablePromise<void> {
+    return $Call.ByID(716585860);
 }
 
 export function Hosts(name: string): $CancellablePromise<target$0.Host[] | null> {
@@ -296,6 +310,13 @@ export function OpenFileOutside(p: $models.PaneRef, path: string): $CancellableP
 }
 
 /**
+ * OpenPage makes an empty page of the browser. The pages of one session share their cookies, and no others have them.
+ */
+export function OpenPage(p: $models.PaneRef): $CancellablePromise<string> {
+    return $Call.ByID(2835395423, p);
+}
+
+/**
  * OpenShell opens a terminal of that size in the session's folder, with the user's own shell. It is for RunRead and the others,
  * and stays until RunStop or the end of the app.
  */
@@ -327,6 +348,27 @@ export function Output(p: $models.PaneRef, lines: number): $CancellablePromise<$
  */
 export function Overview(p: $models.PaneRef): $CancellablePromise<$models.AgentOverview> {
     return $Call.ByID(1584595367, p);
+}
+
+/**
+ * PageDo is back, forward, reload or stop.
+ */
+export function PageDo(id: string, what: string): $CancellablePromise<void> {
+    return $Call.ByID(1707147594, id, what);
+}
+
+/**
+ * PageGo goes to an address as the user typed it.
+ */
+export function PageGo(id: string, typed: string): $CancellablePromise<void> {
+    return $Call.ByID(1706603141, id, typed);
+}
+
+/**
+ * PageState is how a page stands; EventBrowser tells what changes.
+ */
+export function PageState(id: string): $CancellablePromise<browser$0.State> {
+    return $Call.ByID(613742512, id);
 }
 
 /**
@@ -564,6 +606,13 @@ export function ShalomPicture(path: string): $CancellablePromise<string> {
  */
 export function ShellBusy(id: string): $CancellablePromise<boolean> {
     return $Call.ByID(2250046819, id);
+}
+
+/**
+ * ShowPage puts a page over that part of the window, and the others away.
+ */
+export function ShowPage(id: string, at: browser$0.Place): $CancellablePromise<void> {
+    return $Call.ByID(3899196846, id, at);
 }
 
 /**

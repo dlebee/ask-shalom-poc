@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
+	"github.com/dlebee/ask-shalom-poc/app/internal/browser"
 	"github.com/dlebee/ask-shalom-poc/app/internal/runs"
 	"github.com/dlebee/ask-shalom-poc/app/internal/vault"
 	"github.com/dlebee/ask-shalom-poc/program"
@@ -48,6 +49,7 @@ const (
 	EventVoiceSetup = "voiceSetup" // VoiceSetup, while its model downloads
 	EventDropped    = "dropped"    // Drop, a picture another program gave
 	EventTerminals  = "terminals"  // []Terminal, that sessions opened in the app
+	EventBrowser    = "browser"    // browser.State, when a page of the browser changes
 	EventStats      = "stats"      // StatsProgress, while the statistics are read and when that is done
 	EventSpeaking   = "speaking"   // string: the key given to ReadAloud, "" when it is quiet
 )
@@ -74,6 +76,7 @@ func init() {
 	application.RegisterEvent[string](EventSpeaking)
 	application.RegisterEvent[Drop](EventDropped)
 	application.RegisterEvent[[]Terminal](EventTerminals)
+	application.RegisterEvent[browser.State](EventBrowser)
 }
 
 type Backend struct {
@@ -129,6 +132,7 @@ type Backend struct {
 	runs      runs.All // what Run was pressed on, and what sessions had run
 	terminals []Terminal
 	door      io.Closer
+	browser   *browser.Browser
 }
 
 func New(w Wiring, settingsPath string) (*Backend, error) {
@@ -137,6 +141,7 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 		return nil, err
 	}
 	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, since: map[string]time.Time{}, given: map[string]bool{}, quiet: map[string]time.Time{}, waiters: map[string]int{}, said: map[string]time.Time{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
+	b.browser = browser.New(w.Window, application.InvokeSync, func(s browser.State) { b.emit(EventBrowser, s) })
 	b.firstModel()
 	b.readVerdicts()
 	if st.get().SeenFrom == 0 {

@@ -14,6 +14,11 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const Agents = "agents";
 
 /**
+ * Name of the custom event "browser".
+ */
+export const Browser = "browser";
+
+/**
  * Name of the custom event "chat".
  */
 export const Chat = "chat";

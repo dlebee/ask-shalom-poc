@@ -1,16 +1,17 @@
-// The tools beside a session of this computer, as tabs: its files and terminals in its folder.
+// The tools beside a session of this computer, as tabs: its files, terminals in its folder, and web pages.
 import type { ComponentChildren } from 'preact'
 import { Suspense, lazy } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend, EV, on } from '../api'
 import type { PaneRef, Renamed } from '../api'
-import { FolderIcon, TerminalIcon } from '../icons'
+import { FolderIcon, GlobeIcon, TerminalIcon } from '../icons'
 import { errText } from './common'
 import { FilesTool } from './FileTree'
+import { PageTool } from './PageTool'
 
 const RunTerm = lazy(() => import('./RunTerm'))
 
-type Kind = 'files' | 'term'
+type Kind = 'files' | 'term' | 'page'
 type Tab = { id: string; kind: Kind; name: string }
 type State = { open: boolean; tabs: Tab[]; at: string; file: string; tree: boolean; dirs: string[] }
 
@@ -53,6 +54,7 @@ export function useTools(pane: PaneRef) {
     turn: () => { const s = now(); s.open || s.tabs.length ? set({ open: !s.open }) : add(files) },
     // From the conversation it is the file you want, not the list.
     show: (path: string) => { if (!now().tabs.some((t) => t.kind === 'files')) set({ tree: false }); set({ file: path }); if (path) add(files) },
+    name: (id: string, name: string) => set({ tabs: now().tabs.map((t) => (t.id === id ? { ...t, name } : t)) }),
     drop: (id: string) => {
       const s = now(), i = s.tabs.findIndex((t) => t.id === id), tabs = s.tabs.filter((t) => t.id !== id)
       if (i >= 0) set({ tabs, open: s.open && tabs.length > 0, at: s.at === id ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? '') : s.at, ...(id === 'files' ? { file: '', tree: true } : {}) })
@@ -60,7 +62,7 @@ export function useTools(pane: PaneRef) {
   }
 }
 
-const icons: Record<Kind, () => ComponentChildren> = { files: FolderIcon, term: TerminalIcon }
+const icons: Record<Kind, () => ComponentChildren> = { files: FolderIcon, term: TerminalIcon, page: GlobeIcon }
 
 export function Tools({ pane, of }: { pane: PaneRef; of: ToolsOf }) {
   const box = useRef<HTMLDivElement>(null)
@@ -80,11 +82,13 @@ export function Tools({ pane, of }: { pane: PaneRef; of: ToolsOf }) {
     setFresh(id)
     of.add({ id, kind: 'term', name: name('term', 'Terminal') })
   })
+  const newPage = () => attempt(async () => of.add({ id: await Backend.OpenPage(pane), kind: 'page', name: 'New page' }))
   const close = (t: Tab, sure = false) => attempt(async () => {
     if (t.kind === 'term') {
       if (!sure && await Backend.ShellBusy(t.id)) { of.set({ at: t.id }); setAsks(t.id); return }
       await Backend.RunStop(t.id).catch(() => {}) // it may be gone already
     }
+    if (t.kind === 'page') await Backend.ClosePage(t.id)
     setAsks('')
     of.drop(t.id)
   })
@@ -112,6 +116,7 @@ export function Tools({ pane, of }: { pane: PaneRef; of: ToolsOf }) {
         <div class="tools-new" role="group" aria-label="Open a tool">
           {!of.tabs.some((t) => t.kind === 'files') && <button class="icon-btn" aria-label="Files" title="Files of the session's folder" onClick={() => of.add(files)}><FolderIcon /></button>}
           <button class="icon-btn" aria-label="New terminal" title="New terminal in the session's folder" onClick={newTerm}><TerminalIcon /><sup aria-hidden="true">+</sup></button>
+          <button class="icon-btn" aria-label="New page" title="New web page" onClick={newPage}><GlobeIcon /><sup aria-hidden="true">+</sup></button>
         </div>
         <button class="icon-btn" aria-label="Hide the tools" title="Hide. What runs in them goes on" onClick={() => of.set({ open: false })}>×</button>
       </div>
@@ -126,7 +131,8 @@ export function Tools({ pane, of }: { pane: PaneRef; of: ToolsOf }) {
         </div>
       ) : t === at ? (
         <div key={t.id} class="tool-body" id={`tool-${t.id}`} role="tabpanel" aria-labelledby={`tab-${t.id}`}>
-          <FilesTool pane={pane} dirs={of.dirs} setDirs={(dirs) => of.set({ dirs })} file={of.file} tree={of.tree} onTree={() => of.set({ tree: true })} onFile={(file) => of.set(file ? { file } : { file, tree: true })} />
+          {t.kind === 'page' ? <PageTool id={t.id} onName={(name) => of.name(t.id, name)} onGone={() => of.drop(t.id)} />
+            : <FilesTool pane={pane} dirs={of.dirs} setDirs={(dirs) => of.set({ dirs })} file={of.file} tree={of.tree} onTree={() => of.set({ tree: true })} onFile={(file) => of.set(file ? { file } : { file, tree: true })} />}
         </div>
       ) : null)}
       </div>
