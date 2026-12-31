@@ -343,7 +343,9 @@ func TestSetModel(t *testing.T) {
 		}
 		at = at.Add(time.Second) // a change is seen by the time of the file
 		_ = os.Chtimes(filepath.Join(dir, "local_1.json"), at, at)
+		c.c.mu.Lock()
 		c.c.at = time.Time{}
+		c.c.mu.Unlock()
 	}
 	desktop("claude-opus-5-6")
 	var jobs []job
@@ -393,7 +395,9 @@ func TestSetModel(t *testing.T) {
 	desktop("claude-opus-5-5") // picked in Claude Desktop since
 	is("claude-opus-5-5 (medium)")
 	*list = []listed{{home, "home-4f", "abcd-1", 1, "idle", 9}}
+	c.c.mu.Lock()
 	c.c.at = time.Time{}
+	c.c.mu.Unlock()
 	c.c.turns = map[string]*turn{}
 	set("sonnet", "", "open in Claude Desktop")
 }

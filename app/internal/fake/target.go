@@ -105,7 +105,7 @@ func NewWorld(seed bool) *World {
 				fs.Handover = session.HandedOver
 			}
 			if s[2] != session.Asleep {
-				fs.Owner = ownerOf(fs.Handover)
+				fs.Owner, fs.Remote = ownerOf(fs.Handover), session.RemoteOff
 			}
 			if s[0] == "Checkout bug" {
 				fs.WaitsOn = []string{"Checkout fix, take two"}
@@ -627,6 +627,7 @@ func (s *sessions) Start(_ context.Context, req session.StartRequest) (session.S
 	fs.lines = []string{banner(s.a.a.Spec.Program.Kind)}
 	if s.a.a.Metadata.Name == local.Name {
 		fs.Asks = session.AsksNever
+		fs.Remote = session.RemoteOff
 	}
 	if req.Prompt != "" {
 		fs.send(req.Prompt)
@@ -859,6 +860,19 @@ func (s *sessions) SetAsks(_ context.Context, name, asks string) error {
 	fs, err := s.get(name)
 	if err == nil {
 		fs.Asks = asks
+	}
+	return err
+}
+
+// SetRemote is for the same ones.
+func (s *sessions) SetRemote(_ context.Context, name string, on bool) error {
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	fs, err := s.get(name)
+	if err == nil {
+		if fs.Remote = session.RemoteOff; on {
+			fs.Remote = session.RemoteOn
+		}
 	}
 	return err
 }

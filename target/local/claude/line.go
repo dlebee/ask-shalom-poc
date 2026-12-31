@@ -231,6 +231,10 @@ func (h *host) recall(b []byte) {
 	case "control_response":
 		h.replied[text(m["response"], "request_id")] = true
 	case "control_request":
+		if text(m["request"], "subtype") == remoteAsk {
+			r, _ := m["request"].(map[string]any)
+			h.reached, _ = r["enabled"].(bool)
+		}
 		if text(m["request"], "subtype") == "cancel_async_message" {
 			h.taking[text(m, "request_id")] = text(m["request"], "message_uuid")
 		}
@@ -253,7 +257,7 @@ func (h *host) caughtUp() {
 }
 
 func (h *host) run(pid int, stop func()) run {
-	return run{pid: pid, stop: stop, more: h.more, sooner: h.sooner, model: h.model, asks: h.mode}
+	return run{pid: pid, stop: stop, more: h.more, sooner: h.sooner, model: h.model, asks: h.mode, remote: h.remote, settle: h.settle}
 }
 
 // rejoin takes up the lines to the sessions in the list that the app was working on before it was restarted, and clears away

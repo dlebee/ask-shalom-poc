@@ -443,6 +443,12 @@ export interface SessionView {
      * the choices in that; empty: all
      */
     "canAsk"?: string[] | null;
+
+    /**
+     * Remote is session.RemoteOn or RemoteOff where it can be within reach of the user's other computers.
+     */
+    "remote"?: string;
+    "remoteWhy"?: string;
     "name": string;
 
     /**

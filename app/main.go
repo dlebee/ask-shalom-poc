@@ -120,6 +120,12 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "fork" {
 		os.Exit(door.StartFork(home, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "sessions" {
+		os.Exit(door.Others(home, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "ask" {
+		os.Exit(door.AskOther(home, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) == 4 && os.Args[1] == hand.Command { // the app's own helper for one of Apple's simulators
 		os.Exit(hand.Run(os.Args[2], os.Args[3]))
 	}

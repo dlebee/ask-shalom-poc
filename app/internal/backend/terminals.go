@@ -109,6 +109,10 @@ func (b *Backend) forkOf(a door.Ask) (string, error) {
 }
 
 func (b *Backend) runFor(a door.Ask, say func(door.Said) error) {
+	if a.Other != nil {
+		b.othersFor(a, say)
+		return
+	}
 	if a.Fork != nil {
 		name, err := b.forkOf(a)
 		s := door.Said{Over: true, Output: []byte(name)}

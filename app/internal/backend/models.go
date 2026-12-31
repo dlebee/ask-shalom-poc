@@ -167,3 +167,19 @@ func (b *Backend) SetSessionAsks(p PaneRef, asks string) error {
 	go b.refresh(context.Background())
 	return err
 }
+
+// SetSessionRemote has a session be within reach of the user's other computers, or no longer.
+func (b *Backend) SetSessionRemote(p PaneRef, on bool) error {
+	sc, err := b.sessions(p)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	r, ok := sc.(target.Remoter)
+	if !ok {
+		return fmt.Errorf("%s can't do that", p.Agent)
+	}
+	err = r.SetRemote(context.Background(), p.Session, on)
+	go b.refresh(context.Background())
+	return err
+}

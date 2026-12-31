@@ -64,3 +64,5 @@ func (b *Backend) Later(d time.Duration) {
 	defer b.mu.Unlock()
 	b.reminded.at = b.reminded.at.Add(-d)
 }
+
+func SetOtherLook(d time.Duration) { otherLook = d }

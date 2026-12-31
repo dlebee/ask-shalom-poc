@@ -48,6 +48,7 @@ func (c *claude) active(rows []row, recs map[string]record) {
 		}
 	}
 	done, picks, newest, front := c.handled(), c.picks(), time.Time{}, -1
+	remotes := c.remotes()
 	for i := range rows {
 		r := &rows[i]
 		if ms := recs[r.id].ActiveAt; ms > 0 {
@@ -60,6 +61,11 @@ func (c *claude) active(rows []row, recs map[string]record) {
 		r.over = modelName(r.model, r.effort)
 		if r.Asks = c.mode(r.id, recs[r.id].Mode); r.Asks == "" {
 			r.Asks = session.AsksAsSet
+		}
+		if x, on := remotes[r.id]; on {
+			r.Remote, r.RemoteWhy = session.RemoteOn, x.Why
+		} else {
+			r.Remote = session.RemoteOff
 		}
 		p, here := picks[r.id]
 		if here = here && p.Over == r.over; here {

@@ -47,6 +47,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   const [asking, setAsking] = useState<{ p: PaneRef; s: SessionView; more: string[] } | null>(null)
   const [says, setSays] = useState<Says | null>(null)
   const [naming, setNaming] = useState<{ p: PaneRef; s: SessionView; to: string } | null>(null)
+  const [reach, setReach] = useState<{ p: PaneRef; s: SessionView } | null>(null)
   const [model, setModel] = useState<{ p: PaneRef; s: SessionView } | null>(null)
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => takeGiven((text) => setSays({ text, bad: true })), [])
@@ -100,6 +101,14 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
       setSays({ text: back ? `${s.name} is Claude's again. What was said here is in it.` : s.owner === 'terminal' ? `${s.name} is with you here now. It has ended in the terminal.` : `${s.name} is with you here now. It stays in Claude's list.`, passing: true })
     } catch (e) { setSays({ text: errText(e), bad: true }) }
   }
+  const setRemote = async (p: PaneRef, s: SessionView, on: boolean) => {
+    setReach(null)
+    setSays({ text: on ? `Connecting ${s.name}…` : `Disconnecting ${s.name}…` })
+    try {
+      await Backend.SetSessionRemote(p, on)
+      setSays({ text: !on ? `${s.name} is on this Mac only again.` : s.state === 'running' ? `${s.name} is connected.` : `${s.name} connects with your next message to it.`, passing: true })
+    } catch (e) { setSays({ text: errText(e), bad: true }) }
+  }
   const rename = async () => {
     const { p, s, to } = naming!
     setNaming(null)
@@ -136,6 +145,8 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
           {!menu.s.archived && <button role="menuitem" title="Shalom means this one when you don't name another" onClick={() => { void Backend.SetCurrent(menu.p); setMenu(null) }}>Talk to Shalom about it</button>}
           {!menu.s.archived && menu.p.target === 'this-mac' && <button role="menuitem" onClick={() => { setNaming({ p: menu.p, s: menu.s, to: menu.s.name }); setMenu(null) }}>Rename…</button>}
           {!menu.s.archived && menu.s.model && <button role="menuitem" onClick={() => { setModel({ p: menu.p, s: menu.s }); setMenu(null) }}>Model and effort…</button>}
+          {!menu.s.archived && menu.s.remote && (!menu.s.owner || menu.s.owner === 'shalom') && <button role="menuitem" title={menu.s.remoteWhy ? `It couldn't connect: ${menu.s.remoteWhy}` : undefined}
+            onClick={() => { if (menu.s.remote === 'on') void setRemote(menu.p, menu.s, false); else setReach({ p: menu.p, s: menu.s }); setMenu(null) }}>{menu.s.remote === 'on' ? 'Stop reaching other computers' : 'Reach my other computers…'}</button>}
           {!menu.s.archived && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : 'It comes back when something happens in it'} onClick={() => { setDone(menu.p, menu.s, !menu.s.done); setMenu(null) }}>{menu.s.done ? 'Active again' : 'Done for now'}</button>}
           {!menu.s.archived && (menu.s.snoozed
             ? <button role="menuitem" onClick={() => { void snooze(menu.p, menu.s, 0); setMenu(null) }}>Wake it now</button>
@@ -160,6 +171,20 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
               <button type="button" class="btn btn-outline" onClick={() => setNaming(null)}>Cancel</button>
             </span>
           </form>
+        </Scrim>
+      )}
+      {reach && (
+        <Scrim onClose={() => setReach(null)}>
+          <div class="dialog archive-ask" role="dialog" aria-modal="true" aria-label={`Connect ${reach.s.name} to your other computers`} onClick={(e) => e.stopPropagation()}>
+            <b>Let “{reach.s.name}” reach your other computers?</b>
+            <span class="small">It can then find your Claude sessions there, write to them and get their answers. This turns on Claude's Remote Control for this session only.</span>
+            <span class="small">It works both ways, through Anthropic's servers: you can also open this session, and tell it what to do, at claude.ai and in the Claude app, wherever you are signed in.</span>
+            <span class="small">The session on the other computer needs it too: write /remote-control there.</span>
+            <span class="ask-actions">
+              <button class="btn btn-hi" onClick={() => setRemote(reach.p, reach.s, true)}>Connect it</button>
+              <button class="btn btn-outline" onClick={() => setReach(null)}>Cancel</button>
+            </span>
+          </div>
         </Scrim>
       )}
       {asking && (

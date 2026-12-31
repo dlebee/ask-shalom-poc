@@ -25,9 +25,10 @@ type Ask struct {
 	Dir     string `json:"dir"`
 	Command string `json:"command,omitempty"`
 	// ID is what Claude calls the session; Pane what it writes there, instead of a command.
-	ID   string            `json:"id,omitempty"`
-	Pane *session.PaneNews `json:"pane,omitempty"`
-	Fork *Fork             `json:"fork,omitempty"` // or a fork of it to start
+	ID    string            `json:"id,omitempty"`
+	Pane  *session.PaneNews `json:"pane,omitempty"`
+	Fork  *Fork             `json:"fork,omitempty"`  // or a fork of it to start
+	Other *Other            `json:"other,omitempty"` // or another session to write to
 }
 
 // Said is a part of what came of it. The last one has Over.
@@ -51,7 +52,8 @@ func Open(dir, program string, run func(a Ask, say func(Said) error)) (io.Closer
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	for name, does := range map[string]string{"terminal": "runs a command in a terminal inside the app", "pane": "writes on the pane of this session", "fork": "starts a forked session next to this one"} {
+	for name, does := range map[string]string{"terminal": "runs a command in a terminal inside the app", "pane": "writes on the pane of this session", "fork": "starts a forked session next to this one",
+		"sessions": "lists the other sessions on this computer", "ask": "writes to another session and prints its answer"} {
 		script := "#!/bin/sh\n# Ask Shalom: " + does + ".\nexec " + quote(program) + " " + name + " \"$@\"\n"
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
 			return nil, err

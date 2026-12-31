@@ -37,6 +37,16 @@ keys in the keychain (`target/local/openmodels`). OpenCode gets both when it sta
 asks before it changes a file or runs a command (`target/local/acpagent/opencode.go`). A server of your own in Kevaso:
 [deploy/model](../deploy/model/README.md).
 
+## Sessions that write to each other
+
+A session run by Ask Shalom can list the other sessions on this Mac (`~/.shalom/sessions`), also those that are asleep and those of other
+programs, and give one a message and wait for its answer (`~/.shalom/ask`, `internal/backend/others.go`). The other one is told
+that a session wrote it, not the user.
+
+For sessions on the user's other computers there is **Reach my other computers** in a session's menu, off until picked. It connects
+that session to Claude's Remote Control (`target/local/claude/remote.go`), which also puts it within reach of claude.ai and the
+Claude app. While it is connected it stays for up to an hour after its last answer, so that others can write to it.
+
 ## Voice
 
 A call belongs to no chat: "Talk to Shalom" in the top bar starts one for all agents, and it has a strip under the

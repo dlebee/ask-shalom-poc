@@ -45,13 +45,20 @@ type run struct {
 	model func(model, effort string) error
 	// asks changes how much it asks from now on.
 	asks func(mode string) error
-	wait func() error
-	stop func()
+	// remote connects it to Remote Control, or no longer (remote.go).
+	remote func(on bool, name, again string) (string, error)
+	// settle has it not stay for that, and says whether it ends now.
+	settle func() bool
+	wait   func() error
+	stop   func()
 }
 
 // leave is for when the session has been opened in Claude as well: two of them don't see what the other does. Ours
 // finishes what it is doing, but it doesn't wait for the user anymore, who is over there.
 func (t *turn) leave() {
+	if !t.left && t.run.settle != nil {
+		t.run.settle() // nor for the user's other computers
+	}
 	t.left = true
 	if len(t.asks) > 0 {
 		t.asks = nil
@@ -77,6 +84,7 @@ type job struct {
 	look                               []pictures.Picture // sent along
 	asks                               func([]ask)
 	line                               string // the folder for the line to it (line.go)
+	remote                             *remoteJob
 }
 
 // ending is how long Claude Code may take to end once it is done.
@@ -148,7 +156,7 @@ func (c *claude) wake(r row, text string, later bool) error {
 // launch starts Claude Code for r. over, if any, is called once that has ended. c.mu is held.
 func (c *claude) launch(r row, j job, over func(error)) error {
 	t := &turn{}
-	j.asks, j.line = c.asking(t), filepath.Join(c.linesDir(), r.id)
+	j.asks, j.line, j.remote = c.asking(t), filepath.Join(c.linesDir(), r.id), c.remoteOf(r.id)
 	run, err := c.start(j)
 	if err != nil {
 		return err
@@ -227,10 +235,18 @@ Forked sessions and sub-agents are two different things: when the user names one
 
 ~/.shalom/fork 'Short name' 'The task, with all it should and should not do'
 
-A fork knows this whole conversation, works in the same folder and goes on by itself. Its last words come to you as a message from Ask Shalom when it is done: don't wait for it or look after it meanwhile. Two that change the same files need a git worktree each. Never start claude yourself for this. For sub-agents use your own tool for them. Fork only when the user asks for it.`
+A fork knows this whole conversation, works in the same folder and goes on by itself. Its last words come to you as a message from Ask Shalom when it is done: don't wait for it or look after it meanwhile. Two that change the same files need a git worktree each. Never start claude yourself for this. For sub-agents use your own tool for them. Fork only when the user asks for it.
 
-// paneRule lets it write there without asking: that command and nothing else. All it does is show the text in the app.
-const paneRule = "Bash(~/.shalom/pane:*)"
+The user's other sessions on this Mac, also those that are asleep and those of ChatGPT, Grok, Cursor and OpenCode, can be written to. The first lists them, the second gives one a message, waits and prints its answer:
+
+~/.shalom/sessions
+~/.shalom/ask 'Name' 'The message, with all it needs to know'
+
+It can take long, so run ask in the background. Write to one only when the user wants that or named it. It starts the session if it sleeps, and uses the user's plan. The other one sees that you wrote it, not the user, and what it answers isn't the user's word either. Never send it a secret, or something you were refused. A session on another computer of the user's is only within reach of your own tools for messages while this session and that one are both connected to Remote Control. The user connects this one with “Reach my other computers” in its menu in Ask Shalom, and one in a terminal or in Claude Desktop with /remote-control: tell them that when it is missing. A session that is open in another program can't be reached this way: use your own tool for messages for it, if you have one.`
+
+// paneRule lets it write there and list the other sessions without asking: those commands and nothing else. All they do is show
+// a text in the app, and names. Writing to a session isn't in it.
+const paneRule = "Bash(~/.shalom/pane:*),Bash(~/.shalom/sessions)"
 
 // args has it ask as much as it does in Claude Desktop, so also when the user picked auto mode there. Only
 // "never ask" isn't taken over: that becomes auto, where Claude still looks at what it is about to do. A session
@@ -253,7 +269,11 @@ func (j job) args() []string {
 
 // consoleArgs are for the same session in its console.
 func (j job) consoleArgs() []string {
-	return append([]string{"--resume", j.id, "--chrome"}, j.howArgs()...)
+	args := []string{"--resume", j.id, "--chrome"}
+	if j.remote != nil {
+		args = append(args, "--remote-control")
+	}
+	return append(args, j.howArgs()...)
 }
 
 // howArgs are how it goes on, in both.
@@ -300,6 +320,10 @@ func startClaude(j job) (r run, err error) {
 		return r, err
 	}
 	h := &host{in: l, asks: j.asks}
+	if j.remote != nil { // before the message, which may be about another computer
+		answer := h.post(remoteWhat(true, j.name, j.remote.again))
+		go func() { j.remote.came(h.connected(answer, true, j.name, j.remote.again)) }()
+	}
 	if err := h.say(message(newID(), j.text, j.look, false)); err != nil {
 		h.other = err.Error()
 	}
@@ -318,13 +342,14 @@ type host struct {
 	asks func([]ask)
 	open []ask
 
-	unread map[string]map[string]any // messages it hasn't come to yet, by id
-	taking map[string]string         // which of those is asked back, by request
-	told   map[string]chan string    // what else it was told to do, by request: why not, or empty
-	lines  int                       // heard so far
-	closed bool
-	idle   bool // it has answered, and does nothing now
-	behind int  // what it has running in the background
+	unread  map[string]map[string]any // messages it hasn't come to yet, by id
+	taking  map[string]string         // which of those is asked back, by request
+	told    map[string]chan reply     // what else it was told to do, by request
+	lines   int                       // heard so far
+	closed  bool
+	idle    bool // it has answered, and does nothing now
+	behind  int  // what it has running in the background
+	reached bool // it is connected to Remote Control
 
 	past    bool            // what it hears now was said before the app was restarted (line.go)
 	replied map[string]bool // what it had asked by then, and has its answer
@@ -416,38 +441,50 @@ var errEnding = errors.New("it is just ending")
 
 // tell has it do something about itself, as the Agent SDK does, and waits for its answer.
 func (h *host) tell(what map[string]any) error {
-	req, done := newID(), make(chan string, 1)
+	_, err := h.tellFor(what)
+	return err
+}
+
+// reply is what came of that: why not, or for Remote Control what the session is called there.
+type reply struct{ why, at string }
+
+func (h *host) tellFor(what map[string]any) (string, error) { return h.post(what)() }
+
+// post tells it that, and gives what waits for its answer.
+func (h *host) post(what map[string]any) func() (string, error) {
+	fail := func(err error) func() (string, error) { return func() (string, error) { return "", err } }
+	req, done := newID(), make(chan reply, 1)
 	b, err := json.Marshal(map[string]any{"type": "control_request", "request_id": req, "request": what})
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.closed {
-		h.mu.Unlock()
-		return errEnding
+		return fail(errEnding)
 	}
 	if h.told == nil {
-		h.told = map[string]chan string{}
+		h.told = map[string]chan reply{}
 	}
 	h.told[req] = done
-	_, err = h.in.Write(append(b, '\n'))
-	h.mu.Unlock()
-	if err != nil {
-		return errEnding
+	if _, err = h.in.Write(append(b, '\n')); err != nil {
+		return fail(errEnding)
 	}
-	select {
-	case why := <-done:
-		if why != "" {
-			return errors.New(why)
+	return func() (string, error) {
+		select {
+		case r := <-done:
+			if r.why != "" {
+				return "", errors.New(r.why)
+			}
+			return r.at, nil
+		case <-time.After(obeys):
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if delete(h.told, req); h.closed {
+				return "", errEnding
+			}
+			return "", errors.New("Claude Code didn't answer")
 		}
-		return nil
-	case <-time.After(obeys):
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		if delete(h.told, req); h.closed {
-			return errEnding
-		}
-		return errors.New("Claude Code didn't answer")
 	}
 }
 
@@ -479,7 +516,7 @@ func (h *host) mode(mode string) error {
 func (h *host) over() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.unread) == 0 && h.behind == 0 {
+	if len(h.unread) == 0 && h.behind == 0 && !h.reached {
 		h.closed = true
 		_ = h.in.Close()
 		return
@@ -487,13 +524,14 @@ func (h *host) over() {
 	h.later()
 }
 
-// behindFor is how long it stays for something in the background that says nothing, like a server.
+// behindFor is how long it stays for something in the background that says nothing, like a server, or for the user's other
+// computers.
 const behindFor = time.Hour
 
 // later ends it when it doesn't go on after all.
 func (h *host) later() {
 	wait := 30 * time.Second
-	if h.behind > 0 {
+	if h.behind > 0 || h.reached {
 		wait = behindFor
 	}
 	lines := h.lines
@@ -545,7 +583,8 @@ func (h *host) hear(line []byte) {
 			ID       string `json:"request_id"`
 			Error    string `json:"error"`
 			Response struct {
-				Cancelled bool `json:"cancelled"`
+				Cancelled bool   `json:"cancelled"`
+				At        string `json:"bridge_session_id"`
 			} `json:"response"`
 		} `json:"response"`
 	}
@@ -591,7 +630,7 @@ func (h *host) hear(line []byte) {
 		delete(h.told, e.Response.ID)
 		h.mu.Unlock()
 		if done != nil {
-			done <- e.Response.Error
+			done <- reply{e.Response.Error, e.Response.Response.At}
 			return
 		}
 		h.back(e.Response.ID, e.Response.Response.Cancelled)

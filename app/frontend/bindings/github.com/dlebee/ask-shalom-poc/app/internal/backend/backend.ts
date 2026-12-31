@@ -655,6 +655,13 @@ export function SetSessionModel(p: $models.PaneRef, pick: session$0.ModelPick): 
 }
 
 /**
+ * SetSessionRemote has a session be within reach of the user's other computers, or no longer.
+ */
+export function SetSessionRemote(p: $models.PaneRef, on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4020089694, p, on);
+}
+
+/**
  * SetShalomModel switches Shalom to another model once that one has answered. The conversation stays.
  */
 export function SetShalomModel(p: session$0.ModelPick): $CancellablePromise<$models.AppInfo> {

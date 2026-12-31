@@ -91,7 +91,10 @@ type SessionView struct {
 	Model   string           `json:"model,omitempty"`
 	Asks    string           `json:"asks,omitempty"`   // how much it asks, where that can be changed: session.AsksNever and so on
 	CanAsk  []string         `json:"canAsk,omitempty"` // the choices in that; empty: all
-	Name    string           `json:"name"`
+	// Remote is session.RemoteOn or RemoteOff where it can be within reach of the user's other computers.
+	Remote    string `json:"remote,omitempty"`
+	RemoteWhy string `json:"remoteWhy,omitempty"`
+	Name      string `json:"name"`
 	// Workspace is the folder it works in, by its name there.
 	Workspace string `json:"workspace,omitempty"`
 	// Parent is the session it was forked or started from.
@@ -221,7 +224,7 @@ func (f *fleet) agentsOn(ctx context.Context, ref target.Ref) []AgentView {
 			sc.Close()
 			if err == nil {
 				for _, s := range ss {
-					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, Helpers: s.Helpers, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Console: s.Console, Worktree: s.Worktree, Context: s.Context, Model: s.Model, Asks: s.Asks, CanAsk: s.CanAsk, answered: ms(s.Answered), seen: ms(s.Seen), judged: s.Judged, Page: s.Page})
+					v.Sessions = append(v.Sessions, SessionView{Name: s.Name, Workspace: s.Workspace, Parent: s.Parent, From: s.From, WaitsOn: s.WaitsOn, Helpers: s.Helpers, State: s.State, Title: s.Title, Active: f.lastUsed(v, s), Waiting: s.Waiting, Ask: s.Ask, AskThere: s.AskThere, Handover: s.Handover, Owner: s.Owner, Console: s.Console, Worktree: s.Worktree, Context: s.Context, Model: s.Model, Asks: s.Asks, CanAsk: s.CanAsk, Remote: s.Remote, RemoteWhy: s.RemoteWhy, answered: ms(s.Answered), seen: ms(s.Seen), judged: s.Judged, Page: s.Page})
 					v.Sessions[len(v.Sessions)-1].itself(s)
 				}
 			} else {

@@ -138,6 +138,7 @@ func (c *client) GiveBack(ctx context.Context, name string) error {
 	if err := c.c.free(&r); err != nil {
 		return err
 	}
+	c.c.settle(r.id)
 	c.c.mu.Lock()
 	defer c.c.mu.Unlock()
 	if c.c.turns[r.id].atWork() {

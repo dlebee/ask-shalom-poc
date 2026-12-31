@@ -76,6 +76,11 @@ func OwnerWords(owner string) string {
 	return "Nobody has this session open: not Ask Shalom, and not Claude Desktop."
 }
 
+const (
+	RemoteOn  = "on"
+	RemoteOff = "off"
+)
+
 // How much a session asks, by Claude Code's names.
 const (
 	AsksNever    = "auto"        // the program itself looks at what it is about to do, and stops what seems dangerous
@@ -126,6 +131,10 @@ type Session struct {
 	Asks string `json:"asks,omitempty"`
 	// CanAsk are the choices its program has in that; empty: all.
 	CanAsk []string `json:"canAsk,omitempty"`
+	// Remote, where that can be chosen: whether it is to be within reach of the user's other computers, RemoteOn or RemoteOff;
+	// RemoteWhy is why it wasn't the last time.
+	Remote    string `json:"remote,omitempty"`
+	RemoteWhy string `json:"remoteWhy,omitempty"`
 	// Context is how full the model's context is, when known.
 	Context *Context `json:"context,omitempty"`
 	// Model is the one in use, as the program names it, e.g. "Grok 4.7 (high)".

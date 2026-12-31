@@ -28,6 +28,7 @@ func (c *client) Console(ctx context.Context, name string, start func(dir, comma
 	if err != nil {
 		return 0, errors.New("Claude Code isn't installed on this computer")
 	}
+	c.c.settle(r.id)
 	c.c.mu.Lock()
 	defer c.c.mu.Unlock()
 	if pid := c.c.console(r.id); pid != 0 {
@@ -48,7 +49,7 @@ func (c *client) Console(ctx context.Context, name string, start func(dir, comma
 			rec = x
 		}
 	}
-	j := job{id: r.id, name: r.Name, model: r.model, effort: r.effort, mode: c.c.mode(r.id, rec.Mode), folders: rec.folders()}
+	j := job{id: r.id, name: r.Name, model: r.model, effort: r.effort, mode: c.c.mode(r.id, rec.Mode), folders: rec.folders(), remote: c.c.remoteOf(r.id)}
 	words := append([]string{"/usr/bin/env", "ASK_SHALOM_INSIDE=1", "ASK_SHALOM_SESSION=" + r.Name, bin}, j.consoleArgs()...)
 	for i, w := range words {
 		words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
