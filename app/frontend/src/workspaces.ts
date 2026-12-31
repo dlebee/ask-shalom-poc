@@ -75,4 +75,6 @@ export const workspaceOf = (agents: AgentView[], p: { target: string; namespace:
 // isComputer: the sessions there are the owner's own. Nothing opens one unless the owner picks it. New ones can be
 // started where its program lets others do that (starts).
 export const isComputer = (a: AgentView) => !!(a as { computer?: boolean }).computer
+// canStop: what it does right now can be ended from here, and the session stays. One that is open in another program is stopped there.
+export const canStop = (a: AgentView | undefined, s: { state: string; owner?: string } | undefined) => !!a?.starts && isComputer(a) && s?.state === 'running' && (a.program !== 'claude' || s.owner === 'shalom')
 export const canStart = (a: AgentView) => a.phase === 'Ready' && (!isComputer(a) || !!a.starts)

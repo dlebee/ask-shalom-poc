@@ -10,6 +10,7 @@ import (
 
 	v1 "github.com/dlebee/ask-shalom-poc/api/v1"
 	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/target"
 	"github.com/dlebee/ask-shalom-poc/target/local/here"
 )
 
@@ -73,8 +74,8 @@ func (c *client) Stop(ctx context.Context, name string) error {
 		return c.c.stop(r.pid)
 	}
 	if !t.atWork() || t.left {
-		if r.console {
-			return fmt.Errorf("%s is in its console: press Esc there", r.Name)
+		if r.console && r.State == string(v1.SessionRunning) {
+			return &target.ConsoleError{Name: r.Name, PID: c.c.console(r.id)}
 		}
 		if r.State == session.Asleep || r.ours && r.State != string(v1.SessionRunning) {
 			return fmt.Errorf("%s isn't at work", r.Name)

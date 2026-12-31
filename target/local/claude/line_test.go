@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dlebee/ask-shalom-poc/session"
+	"github.com/dlebee/ask-shalom-poc/target"
 )
 
 // talker stands in for Claude Code: it repeats messages, asks one thing for "ask", and is done with each.
@@ -184,6 +185,10 @@ func TestConsoleAndTerminal(t *testing.T) {
 	is("idle", session.InShalom, "", true)
 	at(61, "busy", "home-4f")
 	is("running", session.InShalom, "", true)
+	var in *target.ConsoleError
+	if err := c.Stop(t.Context(), "Docs"); !errors.As(err, &in) || in.PID != 61 {
+		t.Fatal("stop:", err)
+	}
 	var jobs []job
 	ends := make(chan error)
 	c.c.start = func(j job) (run, error) {

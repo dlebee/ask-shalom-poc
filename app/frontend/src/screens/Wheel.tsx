@@ -97,8 +97,8 @@ function Corner({ of }: { of: { current: HTMLDivElement | null } }) {
 
 const drafts = new Map<string, string>() // what you were writing to a session when its window went away
 
-export function Wheel({ of, info, pane, own, s, doing, forks, forksOpen, onForks, onOpen, onDone, onMore, onSnooze, onModel, onClose }: {
-  of: { current: HTMLDivElement | null }; info: AppInfo; pane: PaneRef; own: boolean; s: SessionView; doing: string; forks: number; forksOpen: boolean
+export function Wheel({ of, info, pane, own, stops, s, doing, forks, forksOpen, onForks, onOpen, onDone, onMore, onSnooze, onModel, onClose }: {
+  of: { current: HTMLDivElement | null }; info: AppInfo; pane: PaneRef; own: boolean; stops: boolean; s: SessionView; doing: string; forks: number; forksOpen: boolean
   onForks: () => void; onOpen: (file?: string) => void; onDone: () => void; onMore: (e: MouseEvent) => void; onSnooze: (e: MouseEvent) => void; onModel: () => void; onClose: () => void
 }) {
   const id = `${pane.target}/${pane.namespace}/${pane.agent}/${pane.session}`
@@ -174,7 +174,7 @@ export function Wheel({ of, info, pane, own, s, doing, forks, forksOpen, onForks
         {!!says?.replies?.length && !sent.length && <div class="wheel-replies" role="group" aria-label="Suggested replies">{says.replies.map((r) => <button key={r} title="Send this. Suggested by the model on this Mac" onClick={() => send(r)}>{r}</button>)}</div>}
         {error && <p class="form-error" role="alert">{error}</p>}
         <Composer key={talks} info={info} to={pane} typing={typing} placeholder={`Message ${s.name}`} text={text} setText={setText} onSend={(t) => send(t)} listen={talks > 0}
-          onLater={own && talk?.state === 'running' ? (t) => send(t, true) : undefined} />
+          onLater={own && talk?.state === 'running' ? (t) => send(t, true) : undefined} onStop={stops ? () => Backend.StopSession(pane) : undefined} />
         <Corner of={of} />
       </section>
     </div>

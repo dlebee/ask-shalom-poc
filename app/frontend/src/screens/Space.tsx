@@ -6,7 +6,7 @@ import { Backend, type AgentView, type AppInfo, type PaneRef, type SessionView }
 import { agentColor } from '../agentColor'
 import { type Doing, doing, doingAll } from '../doing'
 import { type Bot, FLY, Space, type Area } from '../space'
-import { HOME, byWorkspace, canStart, isComputer, madeFrom, shownState, folderKey } from '../workspaces'
+import { HOME, byWorkspace, canStart, canStop, isComputer, madeFrom, shownState, folderKey } from '../workspaces'
 import type { StartAt } from './Agent'
 import { PlusIcon } from '../icons'
 import { useConversation } from './Chat'
@@ -271,7 +271,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
           ))}
         </div>
       </div>
-      {inRing && <div class="space-wheel"><Wheel key={wheel} of={ring} info={info} pane={inRing.pane} own={areas.some((x) => isComputer(x.a) && wheel.startsWith(`${x.key}/`))} s={inRing.s} doing={inRing.doing.text} forks={inRing.more} forksOpen={!!open[wheel]}
+      {inRing && <div class="space-wheel"><Wheel key={wheel} of={ring} info={info} pane={inRing.pane} own={areas.some((x) => isComputer(x.a) && wheel.startsWith(`${x.key}/`))} stops={canStop(areas.find((x) => wheel.startsWith(`${x.key}/`))?.a, inRing.s)} s={inRing.s} doing={inRing.doing.text} forks={inRing.more} forksOpen={!!open[wheel]}
         onForks={() => turn(wheel)} onOpen={(file) => choose(inRing, file)} onDone={() => setDone(inRing.pane, inRing.s, true)} onMore={(e) => onMenu(e, inRing.pane, inRing.s)} onSnooze={(e) => onMenu(e, inRing.pane, inRing.s, true)} onModel={() => onModel(inRing.pane, inRing.s)} onClose={() => setWheel('')} /></div>}
       {error && <p class="form-error" role="alert">{error}</p>}
       {!all.length && <p class="note space-empty">{time.words ? `Nothing was used in ${time.words}. Move the slider to see more.` : 'No sessions yet.'}</p>}

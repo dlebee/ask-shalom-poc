@@ -7,7 +7,7 @@ import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef, Renamed } from '../api'
 import { Brand, ChartIcon, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon, PlusIcon } from '../icons'
 import { agentColor } from '../agentColor'
-import { type Folder, type Group, HOME, byWorkspace, folderKey, sessionsIn, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
+import { type Folder, type Group, HOME, byWorkspace, folderKey, sessionsIn, canStart, canStop, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen, StartSession, type StartAt } from './Agent'
 import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, clock, useArchive } from './Archive'
 import { Console } from './Console'
@@ -690,7 +690,7 @@ function Direct({ typing, wants, setDone: finish, hand, onMenu, info, pane, work
           {hasConsole && <button aria-pressed={view === 'console'} title="Claude Code itself, with its / commands" onClick={() => { setFile(''); setChoice('console') }}>Console</button>}
           {!own && <button aria-pressed={view === 'term'} onClick={() => setChoice('term')}>Terminal</button>}
         </div>}
-        {agent?.starts && own && it?.state === 'running' && (agent.program !== 'claude' || it.owner === 'shalom' && !it.console) && <button class="btn btn-outline btn-sm" title="End what it is doing. The session stays" onClick={() => { setError(''); Backend.StopSession(pane).catch((e) => setError(errText(e))) }}>Stop</button>}
+        {view === 'console' && canStop(agent, it) && <button class="btn btn-outline btn-sm" title="End what it is doing. The session stays" onClick={() => { setError(''); Backend.StopSession(pane).catch((e) => setError(errText(e))) }}>Stop</button>}
         {it && <HandButton p={pane} s={it} hand={hand} />}
         {it && canBeDone(it) && <button class="btn btn-outline btn-sm" title="It comes back when something happens in it" onClick={() => finish(pane, it, true)}>✓ Done for now</button>}
         {it && !it.snoozed && <button class="btn btn-outline btn-sm" aria-haspopup="menu" title="Out of sight for a while. Shalom tells you when it's back" onClick={(e) => { e.stopPropagation(); onMenu(e, pane, it, true) }}>Snooze</button>}
@@ -717,7 +717,7 @@ function Direct({ typing, wants, setDone: finish, hand, onMenu, info, pane, work
             : view === 'files' ? <FileList files={made} />
             : <SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[...sent, ...(talk?.sent ?? []).map((x) => x.text).filter((t) => !sent.some((s) => squash(s) === squash(t)))]} late={[...late, ...(talk?.sent ?? []).filter((x) => x.later).map((x) => x.text)].filter((t) => !soon.includes(t))} onNow={(t) => void now(t)} onSeen={setSent} onAnswer={answer} />}
           {error && <p class="form-error" role="alert">{error}</p>}
-          {view !== 'console' && <Composer info={info} to={pane} typing={typing} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />}
+          {view !== 'console' && <Composer info={info} to={pane} typing={typing} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} onStop={canStop(agent, it) ? () => Backend.StopSession(pane) : undefined} />}
         </div>}
         {right && wide && <Divider label={own ? 'Tools width' : 'File width'} of={share} step={-3} at={(x, row) => ((row.right - x - 6.5) / row.width) * 100 /* less the gap */} />}
         {right && <div class="split-file" style={wide ? { flex: `0 0 ${share.size}%` } : undefined}>{right}</div>}

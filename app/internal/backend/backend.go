@@ -413,6 +413,12 @@ func (b *Backend) StopSession(p PaneRef) error {
 		return errors.New("that can only be stopped in its own program")
 	}
 	err = sc.Stop(context.Background(), p.Session)
+	var in *target.ConsoleError
+	if errors.As(err, &in) {
+		if id := b.runs.Of(in.PID); id != "" {
+			err = b.runs.Write(id, "\x1b") // Esc, as you would press it there
+		}
+	}
 	go b.refresh(context.Background())
 	return err
 }

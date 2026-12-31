@@ -19,7 +19,8 @@ const quiet = 2300 // ms after a sentence without another word: you are done. It
 
 let owner: object | null = null // the message box the words go to: several can be on screen
 
-export function Composer({ info, to, placeholder, text, setText, onSend, listen, onLater, typing }: {
+export function Composer({ info, to, placeholder, text, setText, onSend, listen, onLater, onStop, typing }: {
+  onStop?: () => Promise<unknown> // it is at work, and can be stopped
   typing?: number // the cursor goes to the box when this changes, and at the start unless it is 0
   onLater?: (t: string) => void // it is at work: send now, or for when it is done
   listen?: boolean // it starts right away
@@ -150,6 +151,15 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
     setSaving(false)
   }
 
+  const [stopping, setStopping] = useState(false)
+  useEffect(() => { // it takes a moment until it says so itself
+    if (!onStop) return setStopping(false)
+    if (!stopping) return
+    const t = setTimeout(() => setStopping(false), 8000)
+    return () => clearTimeout(t)
+  }, [!onStop, stopping])
+  const stop = () => { setError(''); setStopping(true); onStop!().catch((e) => { setError(errText(e)); setStopping(false) }) }
+
   const ready = !dictating && !ending && (!!text.trim() || pics.length > 0)
 
   return (
@@ -165,6 +175,7 @@ export function Composer({ info, to, placeholder, text, setText, onSend, listen,
           placeholder={dictating ? 'Listening… just stop talking when you are done' : placeholder} autoComplete="off"
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(e.altKey) } }} />
+        {onStop && !dictating && <button type="button" class="stop-btn" disabled={stopping} aria-label={`Stop what ${who} is doing`} title="End what it is doing. The session stays" onClick={stop}><StopIcon />{stopping ? 'Stopping…' : 'Stop'}</button>}
         {to && !onCall && liveCall && !dictating && (
           <button type="button" class="call-btn" aria-label={`Start a live call with ${who}`} title={engine === 'gpt-live' ? `Call ${who} with GPT Live` : `Call ${who}`} onClick={() => begin('call')}><PhoneIcon /></button>
         )}

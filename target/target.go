@@ -97,6 +97,15 @@ type SessionClient interface {
 	Close() error
 }
 
+// ConsoleError is Stop's answer for a session that works in its console: that belongs to whoever opened it (Consoler), who can
+// press Esc there.
+type ConsoleError struct {
+	Name string
+	PID  int
+}
+
+func (e *ConsoleError) Error() string { return e.Name + " is in its console: press Esc there" }
+
 // Handler is a SessionClient whose sessions can stop with something for the user to do (session.Session.Waiting).
 // Handled says it was done, outside the session: it no longer waits until it stops with something new.
 type Handler interface {

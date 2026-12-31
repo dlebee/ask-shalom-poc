@@ -706,6 +706,9 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 
 .send-btn { flex: none; height: 36px; padding: 0 14px 0 10px; display: flex; align-items: center; gap: 5px; border: 0; border-radius: 18px; background: var(--dawn); color: #1B2A41; font: 600 14px var(--font-body); }
 .send-btn:disabled { opacity: .5; }
+.stop-btn { flex: none; height: 36px; padding: 0 14px 0 9px; display: flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 18px; background: transparent; color: var(--fg); font: 600 14px var(--font-body); }
+.stop-btn:hover { background: var(--active); }
+.stop-btn:disabled { opacity: .6; }
 .mic.quiet { background: transparent; border: 1px solid var(--border); color: var(--fg); }
 
 .middle.dropping { position: relative; }
@@ -739,6 +742,7 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 @container (max-width: 480px) { /* with two ways to send, the words get a line of their own */
   .composer:has(.later-btn) { flex-wrap: wrap; justify-content: flex-end; }
   .composer:has(.later-btn) textarea { flex: 1 0 100%; }
+  .composer:has(.later-btn) .stop-btn { margin-right: auto; }
 }
 .current { position: relative; min-width: 0; }
 .current-btn { display: flex; align-items: center; gap: 7px; max-width: min(320px, 32vw); border: 0; border-radius: 16px; padding: 6px 12px; background: var(--chip); color: var(--fg); font-size: 13px; }

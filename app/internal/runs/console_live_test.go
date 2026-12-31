@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -90,6 +91,17 @@ func TestConsoleForReal(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	_ = all.Write(id, "\r")
 	shows(id, "tokens")
+	_ = all.Write(id, "Write 900 words about the sea.")
+	time.Sleep(500 * time.Millisecond)
+	_ = all.Write(id, "\r")
+	until("at work in its console", func(s session.Session) bool { return s.Console && s.State == "running" })
+	time.Sleep(time.Second)
+	var in *target.ConsoleError
+	if err := c.Stop(t.Context(), name); !errors.As(err, &in) || all.Of(in.PID) != id {
+		t.Fatal("stop:", err)
+	}
+	_ = all.Write(id, "\x1b")
+	until("stopped", func(s session.Session) bool { return s.Console && s.State == "idle" })
 	if err := c.Send(t.Context(), name, "Say pineapple and nothing else."); err != nil {
 		t.Fatal(err)
 	}
