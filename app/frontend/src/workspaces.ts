@@ -3,7 +3,7 @@ import type { AgentView, SessionView, Workspace } from './api'
 
 export const HOME = 'home'
 
-export type Group = { name: string; state: string; message: string; sessions: SessionView[] }
+export type Group = { name: string; path?: string; state: string; message: string; sessions: SessionView[] }
 
 // The last used first. All that work or need you now count as equal, so they keep their places.
 const used = (s: SessionView) => s.state === 'running' || s.state === 'needs-you' || s.waiting ? Infinity : s.active
@@ -16,6 +16,7 @@ export function byWorkspace(a: AgentView): Group[] {
   const groups = new Map<string, Group>([[HOME, { name: HOME, state: '', message: '', sessions: [] }]])
   const add = (name: string, w?: Workspace) => {
     if (!groups.has(name)) groups.set(name, { name, state: w?.state ?? '', message: w?.message ?? '', sessions: [] })
+    if (w?.path) groups.get(name)!.path = w.path
     return groups.get(name)!
   }
   for (const w of a.workspaces ?? []) add(w.name, w)
@@ -24,10 +25,28 @@ export function byWorkspace(a: AgentView): Group[] {
   return [...groups.values()].sort((x, y) => order(usedIn(a, x), usedIn(a, y), x.name, y.name))
 }
 
-// The folders with sessions of all places together.
-export const recent = (agents: AgentView[]) => agents
-  .flatMap((agent) => byWorkspace(agent).filter((g) => g.sessions.length > 0).map((group) => ({ agent, group })))
-  .sort((x, y) => order(usedIn(x.agent, x.group), usedIn(y.agent, y.group), `${x.group.name} ${x.agent.name}`, `${y.group.name} ${y.agent.name}`))
+// A folder and who has sessions in it: the programs of this computer share its folders.
+export type Part = { agent: AgentView; group: Group }
+export type Folder = { key: string; name: string; parts: Part[] }
+
+export const folderKey = (a: AgentView, g: Group) => isComputer(a) ? `here//${g.path ?? g.name}` : `${a.target}/${a.namespace}/${a.name}//${g.name}`
+
+// The folders with sessions of all places together, each once. With keep only some of the sessions count.
+export function recent(agents: AgentView[], keep: (a: AgentView, s: SessionView) => boolean = () => true): Folder[] {
+  const all = new Map<string, Folder>()
+  for (const agent of agents) for (const g of byWorkspace(agent)) {
+    const group = { ...g, sessions: g.sessions.filter((s) => keep(agent, s)) }, key = folderKey(agent, g)
+    if (!group.sessions.length) continue
+    if (!all.has(key)) all.set(key, { key, name: g.name, parts: [] })
+    all.get(key)!.parts.push({ agent, group })
+  }
+  const last = (f: Folder) => Math.max(...f.parts.map((p) => usedIn(p.agent, p.group))), named = (f: Folder) => `${f.name} ${f.parts[0].agent.name}`
+  return [...all.values()].sort((x, y) => order(last(x), last(y), named(x), named(y)))
+}
+
+// The sessions of a folder, whoever has them, the last used first.
+export const sessionsIn = (f: Folder) => f.parts.flatMap(({ agent, group }) => group.sessions.map((s) => ({ a: agent, s })))
+  .sort((x, y) => order(usedWithForks(x.a, x.s), usedWithForks(y.a, y.s), x.s.name, y.s.name))
 
 // needsYou: it asks something right now, or it stopped with something for you to do. Unseen: it finished, and you haven't
 // looked at its answer.

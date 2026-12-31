@@ -6,7 +6,7 @@ import { Backend, type AgentView, type AppInfo, type PaneRef, type SessionView }
 import { agentColor } from '../agentColor'
 import { type Doing, doing, doingAll } from '../doing'
 import { type Bot, FLY, Space, type Area } from '../space'
-import { HOME, byWorkspace, canStart, madeFrom, shownState } from '../workspaces'
+import { HOME, byWorkspace, canStart, madeFrom, shownState, folderKey } from '../workspaces'
 import type { StartAt } from './Agent'
 import { PlusIcon } from '../icons'
 import { useConversation } from './Chat'
@@ -84,7 +84,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
     }
     // In the order of names, so that nobody jumps around while you look.
     const folders = byWorkspace(a).filter((g) => g.sessions.length > 0).sort((x, y) => x.name.localeCompare(y.name))
-      .map((g) => ({ key: `${key}//${g.name}`, name: g.name === HOME ? '' : g.name, work: g.name, ones: g.sessions.map((s) => one(s)).sort((x, y) => x.s.name.localeCompare(y.s.name)) }))
+      .map((g) => ({ key: byFolder ? folderKey(a, g) : `${key}//${g.name}`, name: g.name === HOME ? '' : g.name, work: g.name, ones: g.sessions.map((s) => one(s)).sort((x, y) => x.s.name.localeCompare(y.s.name)) }))
     return { key, a, folders }
   }).filter((x) => x.folders.length > 0)
   const flat = (o: One): One[] => [o, ...o.forks.flatMap(flat)]
@@ -112,9 +112,15 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
   const scene = (): Area[] => {
     const as = areas.map((x) => { const color = agentColor(x.a); return { key: x.key, name: x.a.name, color, folders: x.folders.map((f) => ({ key: f.key, name: f.name, bots: f.ones.map((o) => bot(o, color)) })) } })
     if (!byFolder) return as
-    const fs = as.flatMap((a) => a.folders.map((f) => ({ a, f, name: f.name || HOME })))
-    return fs.map(({ a, f, name }) => ({ key: f.key, name, color: a.color, flat: true, folders: [f] }))
-      .sort((x, y) => x.name.localeCompare(y.name))
+    // A folder that several share is there once, and each has a part of its floor.
+    const all = new Map<string, Area>(), size = (b: Bot): number => 1 + b.forks.reduce((n, f) => n + size(f), 0)
+    for (const a of as) for (const f of a.folders) {
+      const x = all.get(f.key) ?? { key: f.key, name: f.name || HOME, color: a.color, flat: true, shares: [], folders: [{ ...f, bots: [] }] }
+      all.set(f.key, x)
+      x.shares!.push({ color: a.color, n: f.bots.reduce((n, b) => n + size(b), 0) })
+      x.folders[0].bots.push(...f.bots)
+    }
+    return [...all.values()].sort((x, y) => x.name.localeCompare(y.name))
   }
 
   useEffect(() => {
@@ -239,7 +245,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
         onContextMenu={(e) => { if (!(e.target instanceof HTMLCanvasElement)) return; e.preventDefault(); const s = under(e); if (s) onMenu(e, s.pane, s.s) }}>
         <div class="space-labels">
           <div class="bot-says" ref={bubble} aria-hidden="true"><span>{''}</span></div>
-          {areas.filter((x) => canStart(x.a)).flatMap((x) => x.folders.map((f) => { const what = `New session in ${f.work}${areas.length > 1 ? `, with ${x.a.name}` : ''}`; return (
+          {areas.filter((x) => canStart(x.a)).flatMap((x) => x.folders.filter((f) => areas.find((y) => canStart(y.a) && y.folders.some((g) => g.key === f.key)) === x).map((f) => { const what = `New session in ${f.work}${areas.length > 1 && areas.filter((y) => y.folders.some((g) => g.key === f.key)).length === 1 ? `, with ${x.a.name}` : ''}`; return (
             <button key={`new ${f.key}`} class="folder-new" aria-label={what} title={what} ref={(el) => { if (el) pluses.current.set(f.key, el); else pluses.current.delete(f.key) }}
               onClick={() => onNew({ agent: x.key, workspace: f.work })}><PlusIcon /></button>
           ) }))}

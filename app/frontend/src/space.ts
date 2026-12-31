@@ -11,7 +11,8 @@ import { boxes, face, finished, hammering, keyboard, plaque, terminal } from './
 
 export type Bot = { key: string; name: string; color: string; kind: Kind; model: string; forks: Bot[]; helpers: string[] } // helpers: a key for each, FLY at most
 export type Folder = { key: string; name: string; bots: Bot[] }
-export type Area = { key: string; name: string; color: string; flat?: boolean; folders: Folder[] }
+export type Area = { key: string; name: string; color: string; flat?: boolean; shares?: Share[]; folders: Folder[] }
+export type Share = { color: string; n: number } // of a floor: the robots of that color there
 // An area that is flat is one folder by itself.
 // Where a robot is in the window, in pixels: its label belongs at x, y; body is what shouldn't be covered.
 export type Spot = { key: string; x: number; y: number; far: number; room: number; body: Box; say?: string } // say: what it tells another robot
@@ -261,6 +262,62 @@ function pack(sizes: Size[], gap: number, ratio: number): Size & { at: { x: numb
     for (const i of r.of) { at[i] = { x: x + sizes[i].w / 2, z: r.z + sizes[i].d / 2 - d / 2 }; x += sizes[i].w + gap }
   }
   return { w, d: Math.max(0, d), at }
+}
+
+const light = (color: string) => new THREE.Color(color).lerp(new THREE.Color(PAPER), 0.62) // a floor in the color of its robots
+
+// slices are the parts of a round floor, like a pie: at is where each begins, from the first, and long how much it is.
+function slices(shares: Share[]) {
+  const sum = shares.reduce((n, s) => n + s.n, 0)
+  let at = 0
+  return shares.map((s) => { const long = (s.n / sum) * Math.PI * 2, x = { color: s.color, at, long }; at += long; return x })
+}
+
+// settle turns the pie, and has robots with as much room change places, so that they stand on their own color as far as
+// that goes. It gives where the first slice begins; at changes. up is how far the name moves them all to the back.
+function settle(at: { x: number; z: number }[], rs: number[], up: number, shares: Share[], colors: string[]): number {
+  const pie = slices(shares), full = Math.PI * 2
+  const fits = (color: string, p: { x: number; z: number }, from: number) => {
+    const s = pie.find((x) => x.color === color), z = p.z - up
+    if (!s) return 0
+    const a = Math.atan2(p.x, z) - from - s.at, turn = ((a % full) + full) % full
+    return (turn < s.long ? 1 : 0) + 0.3 * Math.cos(turn - s.long / 2) * Math.min(1, Math.hypot(p.x, z))
+  }
+  let best = { from: 0, sum: -Infinity, at }
+  for (let k = 0; k < 24; k++) {
+    const from = (k / 24) * full, now = [...at]
+    for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) {
+      if (colors[i] === colors[j] || Math.abs(rs[i] - rs[j]) > 0.01) continue
+      if (fits(colors[i], now[j], from) + fits(colors[j], now[i], from) > fits(colors[i], now[i], from) + fits(colors[j], now[j], from) + 0.001) [now[i], now[j]] = [now[j], now[i]]
+    }
+    const sum = now.reduce((n, p, i) => n + fits(colors[i], p, from), 0)
+    if (sum > best.sum + 0.001) best = { from, sum, at: now }
+  }
+  best.at.slice().forEach((p, i) => { at[i] = p })
+  return best.from
+}
+
+// stripes is the same for a square floor: parts side by side, or one behind the other where more robots stand on their own
+// color that way. It gives where each part begins and how much it is, from -0.5 to 0.5; at changes.
+function stripes(at: { x: number; z: number }[], sizes: Size[], up: number, floor: Size, shares: Share[], colors: string[]) {
+  const sum = shares.reduce((n, s) => n + s.n, 0)
+  let from = -0.5
+  const parts = shares.map((s) => { const x = { color: s.color, from, long: s.n / sum }; from += x.long; return x })
+  const tries = [false, true].map((deep) => {
+    const fits = (color: string, p: { x: number; z: number }) => {
+      const s = parts.find((x) => x.color === color), v = deep ? (p.z - up) / floor.d : p.x / floor.w
+      return s ? (v > s.from && v < s.from + s.long ? 1 : 0) - Math.abs(v - s.from - s.long / 2) : 0
+    }
+    const now = [...at]
+    for (let turn = 0; turn < now.length; turn++) for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) {
+      if (colors[i] === colors[j] || Math.abs(sizes[i].w - sizes[j].w) > 0.01 || Math.abs(sizes[i].d - sizes[j].d) > 0.01) continue
+      if (fits(colors[i], now[j]) + fits(colors[j], now[i]) > fits(colors[i], now[i]) + fits(colors[j], now[j]) + 0.001) [now[i], now[j]] = [now[j], now[i]]
+    }
+    return { deep, now, sum: now.reduce((n, p, i) => n + fits(colors[i], p), 0) }
+  })
+  const best = tries[1].sum > tries[0].sum + 0.001 ? tries[1] : tries[0]
+  best.now.forEach((p, i) => { at[i] = p })
+  return { deep: best.deep, parts }
 }
 
 const BEHIND = 1.35 // how much further apart robots are from front to back: the name of one is seen over the head of the next
@@ -559,11 +616,14 @@ export class Space {
     this.doors.set(key, { o, tall, wide, name })
   }
 
-  private disc(key: string, text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material, deeper = 1): Disc {
+  private disc(key: string, text: string, most: number, ink: string, on: Disc[], gap: number, edge: number, high: number, m: THREE.Material, deeper = 1, shares: Share[] = [], colors: string[] = []): Disc {
     const c = cluster(on.map((x) => x.r), gap, 1, deeper), o = new THREE.Group()
     const tall = Math.min(most, Math.max(0.36, c.r * 0.22)), name = text ? tall + 0.1 : 0 // small on a small one
     const r = Math.max(c.r, 1.2) + edge + name / 2
-    o.add(mesh(new THREE.CylinderGeometry(r, r, high, 72), m, 0, high / 2))
+    if (shares.length > 1) {
+      const from = settle(c.at, on.map((x) => x.r), name / 2, shares, colors)
+      for (const s of slices(shares)) o.add(mesh(new THREE.CylinderGeometry(r, r, high, Math.max(6, Math.round(s.long * 12)), 1, false, from + s.at, s.long), paint(light(s.color)), 0, high / 2))
+    } else o.add(mesh(new THREE.CylinderGeometry(r, r, high, 72), m, 0, high / 2))
     on.forEach((x, i) => { x.o.position.set(c.at[i].x, high, c.at[i].z - name / 2); o.add(x.o) })
     const at = r - tall / 2 - 0.12, w = writing(text, tall, at * 2, ink)
     const turn = w ? ((w.geometry as THREE.PlaneGeometry).parameters.width / 2 + tall * 0.6) / at : 0 // along the rim, after the name
@@ -576,7 +636,7 @@ export class Space {
 
   private roundArea(a: Area): Disc {
     const base = new THREE.Color(a.color)
-    const folders = a.folders.map((f) => this.disc(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), BEHIND))
+    const folders = a.folders.map((f) => this.disc(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.05, 0.12, a.flat ? 0.3 : 0.16, paint(light(a.color)), BEHIND, a.shares, f.bots.map((b) => b.color)))
     return a.flat ? folders[0] : this.disc('', a.name, 0.8, '#FFFFFF', folders, 0.15, 0.2, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)))
   }
 
@@ -630,11 +690,17 @@ export class Space {
   }
 
   // A plate with things on it, and its name at the front.
-  private plate(key: string, text: string, most: number, ink: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number) {
+  private plate(key: string, text: string, most: number, ink: string, on: { o: THREE.Object3D; size: Size }[], gap: number, edge: number, high: number, m: THREE.Material, ratio: number, shares: Share[] = [], colors: string[] = []) {
     const p = pack(on.map((x) => x.size), gap, ratio), o = new THREE.Group()
     const tall = Math.min(most, Math.max(0.38, p.w * 0.12)) // small on a small one
     const size = { w: Math.max(p.w, 2.4) + edge * 2, d: Math.max(p.d, 1) + edge * 2 + (text ? tall + 0.25 : 0) } // the name's room
-    o.add(rounded(size.w, high, size.d, Math.min(0.12, high / 2.2), m, 0, high / 2))
+    if (shares.length > 1) {
+      const { deep, parts } = stripes(p.at, on.map((x) => x.size), text ? (tall + 0.25) / 2 : 0, size, shares, colors)
+      for (const s of parts) {
+        const mid = s.from + s.long / 2, m = paint(light(s.color))
+        o.add(deep ? box(size.w, high, s.long * size.d, m, 0, high / 2, mid * size.d) : box(s.long * size.w, high, size.d, m, mid * size.w, high / 2))
+      }
+    } else o.add(rounded(size.w, high, size.d, Math.min(0.12, high / 2.2), m, 0, high / 2))
     on.forEach((x, i) => { x.o.position.set(p.at[i].x, high, p.at[i].z - (text ? (tall + 0.25) / 2 : 0)); o.add(x.o) })
     const name = writing(text, tall, size.w - 0.4, ink)
     name?.position.set(0, high + 0.012, size.d / 2 - tall / 2 - 0.16)
@@ -649,7 +715,7 @@ export class Space {
   private area(a: Area) {
     const base = new THREE.Color(a.color)
     const ratio = Math.min(2, this.shape())
-    const folders = a.folders.map((f) => this.plate(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, a.flat ? 0.35 : 0.25, a.flat ? 0.3 : 0.16, paint(base.clone().lerp(new THREE.Color(PAPER), 0.62)), ratio))
+    const folders = a.folders.map((f) => this.plate(f.key, a.flat ? a.name : f.name, a.flat ? 0.72 : 0.62, '#1B2A41', f.bots.map((b) => this.family(b, b.color)), 0.2, a.flat ? 0.35 : 0.25, a.flat ? 0.3 : 0.16, paint(light(a.color)), ratio, a.shares, f.bots.map((b) => b.color)))
     if (a.flat) return folders[0]
     return this.plate('', a.name, 0.8, '#FFFFFF', folders, 0.4, 0.4, 0.3, paint(base.clone().lerp(new THREE.Color(INK), 0.15)), ratio)
   }

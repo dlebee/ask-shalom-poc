@@ -198,6 +198,9 @@ legend { font: 600 18px var(--font-display); padding: 0 0 10px; }
 .sessions.recent { padding-left: 0; }
 .of-agent { display: flex; align-items: center; gap: 4px; max-width: 55%; border: 0; border-radius: 5px; background: transparent; padding: 1px 4px; font-size: 11px; color: var(--muted); }
 .of-agent > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.of-agents { display: flex; justify-content: flex-end; min-width: 0; max-width: 55%; }
+.of-agents .of-agent { max-width: 100%; }
+.of-agents .of-agent:not(:only-child) { padding: 1px 2px; }
 button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .in-folder { font-weight: 400; }
 .session-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -838,6 +841,7 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 
 /* A folder in the small menu: its sessions are under it, and its panel starts one there. */
 .rail-folder { width: 44px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.rail-folder i { width: 26px; height: 3px; margin-top: 1px; border-radius: 2px; }
 .rail-folder svg { width: 17px; height: 17px; }
 .rail-folder > span { max-width: 100%; overflow: hidden; white-space: nowrap; font: 500 10.5px/1.2 var(--font-body); color: var(--fg); text-overflow: ellipsis; }
 .peek-folder { display: flex; align-items: center; gap: 7px; padding: 3px 8px 5px; }

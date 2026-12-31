@@ -7,7 +7,7 @@ import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef, Renamed } from '../api'
 import { Brand, ChartIcon, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon, PlusIcon } from '../icons'
 import { agentColor } from '../agentColor'
-import { type Group, HOME, byWorkspace, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
+import { type Folder, type Group, HOME, byWorkspace, folderKey, sessionsIn, canStart, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen, StartSession, type StartAt } from './Agent'
 import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, clock, useArchive } from './Archive'
 import { Console } from './Console'
@@ -189,12 +189,14 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
   const asnooze = agents.flatMap((a) => (a.sessions ?? []).filter((s) => s.snoozed).map((s) => ({ a, s }))).sort((x, y) => x.s.snoozed! - y.s.snoozed!)
   const [waiting, setWaiting] = useState(false) // only those that need you
   const folders = (a: AgentView) => byWorkspace(a).map((g) => ({ ...g, sessions: g.sessions.filter((s) => stays(a, s)) })).filter((g) => !busyOnly || g.sessions.length > 0 || g.state)
-  const mixed = recent(agents).map((x) => ({ ...x, group: { ...x.group, sessions: x.group.sessions.filter((s) => stays(x.agent, s)) } })).filter((x) => x.group.sessions.length > 0)
+  const mixed = recent(agents, stays)
   const targets = new Set(agents.map((a) => a.target))
   const need = agents.flatMap((a) => (a.sessions ?? []).filter((s) => needsYou(s) && !s.snoozed).map((s) => ({ a, s }))).sort((x, y) => y.s.active - x.s.active)
   const only = waiting && need.length > 0
   const place = (a: AgentView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: '' })
-  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => <SessionRow key={s.name} agent={a} s={s} selected={selected} onSelect={onSelect} onMenu={onMenu} shows={(f) => stays(a, f)} />)
+  const rowOf = (a: AgentView, s: SessionView, who?: boolean) => <SessionRow key={`${a.target}/${a.namespace}/${a.name}/${s.name}`} agent={a} s={s} who={who} selected={selected} onSelect={onSelect} onMenu={onMenu} shows={(f) => stays(a, f)} />
+  const rows = (a: AgentView, g: Group) => g.sessions.map((s) => rowOf(a, s))
+  const rowsIn = (f: Folder) => sessionsIn(f).map(({ a, s }) => rowOf(a, s, f.parts.length > 1))
   const many = (a: AgentView) => byWorkspace(a).length > 1 // else its folder needs no name
   const about = (g: Group) => g.state === 'failed' ? `Not cloned: ${g.message}` : g.name === HOME ? 'Sessions in no workspace' : `Workspace ${g.name}`
   const waitList = need.map(({ a, s }) => (
@@ -225,13 +227,13 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
       </button>}
       {agents.length === 0 && <div class="side-empty">No agents yet.</div>}
       {!only && view === 'recent' && agents.length > 0 && mixed.length === 0 && <div class="side-empty">{agents.some((a) => a.sessions?.length) ? `Nothing was used in ${lately}.` : 'No sessions yet.'}</div>}
-      {only ? waitList : view === 'recent' ? mixed.map(({ agent: a, group: g }) => (
-        <div key={`${a.target}/${a.namespace}/${a.name}/${g.name}`} class="sessions in-workspace recent" role="group" aria-label={`${g.name}, ${a.name}`}>
+      {only ? waitList : view === 'recent' ? mixed.map((f) => (
+        <div key={f.key} class="sessions in-workspace recent" role="group" aria-label={`${f.name}, ${f.parts.map((p) => p.agent.name).join(' and ')}`}>
           <div class="workspace-row">
-            <FolderIcon /><span class="session-name" title={about(g)}>{g.name}</span>
-            <button class="of-agent" title={`See all of ${a.name}'s sessions, on ${a.target}`} onClick={() => onSelect(place(a))}><Avatar of={a} small /><span>{a.name}</span></button>
+            <FolderIcon /><span class="session-name" title={about(f.parts[0].group)}>{f.name}</span>
+            <span class="of-agents">{f.parts.map(({ agent: a }) => <button key={`${a.target}/${a.namespace}/${a.name}`} class="of-agent" aria-label={a.name} title={`See all of ${a.name}'s sessions, on ${a.target}`} onClick={() => onSelect(place(a))}><Avatar of={a} small />{f.parts.length === 1 && <span>{a.name}</span>}</button>)}</span>
           </div>
-          {rows(a, g)}
+          {rowsIn(f)}
         </div>
       )) : agents.map((a) => (
         <div key={`${a.target}/${a.namespace}/${a.name}`}>
@@ -275,9 +277,9 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
   )
   if (!rail) return <nav class="sidebar" aria-label="Shalom and your agents">{all}</nav>
 
-  const groups = view === 'recent' ? mixed : agents.flatMap((agent) => {
+  const groups: Folder[] = view === 'recent' ? mixed : agents.flatMap((agent) => {
     const with_ = folders(agent).filter((g) => g.sessions.length > 0)
-    return with_.length ? with_.map((group) => ({ agent, group })) : [{ agent, group: { name: HOME, state: '', message: '', sessions: [] } }]
+    return (with_.length ? with_ : [{ name: HOME, state: '', message: '', sessions: [] }]).map((group) => ({ key: `${agent.name} ${folderKey(agent, group)}`, name: group.name, parts: [{ agent, group }] }))
   })
   const at = { open: peek, setOpen: setPeek }
   // What is under a session shows on it too: a fork that needs you, or works.
@@ -292,19 +294,19 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
       <button type="button" class="rail-btn" aria-label="New session" title="New session" onClick={() => onNewSession()}><PlusIcon /></button>
       <Peek {...at} id="all" label="The whole menu" icon={<MenuIcon />}>{all}</Peek>
       {need.length > 0 && <Peek {...at} id="need" label={`${need.length} waiting for you`} icon={<span class="rail-count">{need.length}</span>}><b class="peek-title">Waiting for you</b>{waitList}</Peek>}
-      {groups.map(({ agent: a, group: g }) => {
-        const key = `${a.target}/${a.namespace}/${a.name}/${g.name}`
-        const named = g.name !== HOME || many(a)
+      {groups.map((f) => {
+        const { key, parts } = f, { agent: a, group: g } = parts[0], who = parts.map((p) => p.agent.name).join(' and ')
+        const named = g.name !== HOME || parts.length > 1 || many(a), starts = parts.find((p) => canStart(p.agent)), all = sessionsIn(f)
         const panel = <>
           {named && <div class="peek-folder" title={about(g)}><FolderIcon /><b>{g.name}</b></div>}
-          <button class="agent-row" title={`See all of ${a.name}'s sessions`} aria-current={same(selected, place(a))} onClick={() => onSelect(place(a))}>
+          {parts.map(({ agent: a }) => <button key={`${a.target}/${a.namespace}/${a.name}`} class="agent-row" title={`See all of ${a.name}'s sessions`} aria-current={same(selected, place(a))} onClick={() => onSelect(place(a))}>
             <Avatar of={a} /><span class="agent-name"><b>{a.name}</b><span>{a.target}</span></span>
-          </button>
-          {canStart(a) && <button class="space-item" onClick={() => { setPeek(''); onNewSession({ agent: `${a.target}/${a.namespace}/${a.name}`, workspace: g.name }) }}><PlusIcon />New session here</button>}
-          {g.sessions.length ? <div class="sessions recent">{rows(a, g)}</div> : <div class="side-empty">No sessions here{busyOnly ? ` in ${lately}` : ''}.</div>}
+          </button>)}
+          {starts && <button class="space-item" onClick={() => { setPeek(''); onNewSession({ agent: `${starts.agent.target}/${starts.agent.namespace}/${starts.agent.name}`, workspace: starts.group.name }) }}><PlusIcon />New session here</button>}
+          {all.length ? <div class="sessions recent">{rowsIn(f)}</div> : <div class="side-empty">No sessions here{busyOnly ? ` in ${lately}` : ''}.</div>}
         </>
         // The picture is one session, so its panel is about that one. What was forked from it has no picture of its own.
-        const card = (s: SessionView) => {
+        const card = (a: AgentView, s: SessionView) => {
           const forks = forksOf(a, s).filter((f) => stays(a, f)), helpers = s.helpers ?? []
           return <>
             <button class="peek-session" title="Open it" onClick={() => { setPeek(''); onSelect(inAgent(a, s)) }}>
@@ -319,13 +321,13 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
           </>
         }
         return (
-          <div key={key} class="rail-group" role="group" aria-label={`${a.name}, ${g.name}`}>
-            <Peek {...at} id={key} label={named ? `Folder ${g.name}, ${a.name}` : a.name} current={!named && same(selected, place(a))} onClick={named ? undefined : () => onSelect(place(a))}
-              icon={named ? <span class="rail-folder" style={{ color: agentColor(a) }}><FolderIcon /><span>{g.name}</span></span> : <Avatar of={a} />}>{panel}</Peek>
-            {g.sessions.map((s) => (
-              <Peek key={s.name} {...at} id={`${key}/${s.name}`} label={[s.name, stateLabel[stateOf(a, s)] ?? s.state, ownerWords(s.owner).toLowerCase()].filter(Boolean).join(', ')} current={family(a, s).some((x) => same(selected, inAgent(a, x)))}
+          <div key={key} class="rail-group" role="group" aria-label={`${who}, ${g.name}`}>
+            <Peek {...at} id={key} label={named ? `Folder ${g.name}, ${who}` : a.name} current={!named && same(selected, place(a))} onClick={named ? undefined : () => onSelect(place(a))}
+              icon={named ? <span class="rail-folder" style={{ color: agentColor(a) }}><FolderIcon /><span>{g.name}</span>{parts.length > 1 && <i style={{ background: shares(parts.map((p) => [agentColor(p.agent), p.group.sessions.length])) }} />}</span> : <Avatar of={a} />}>{panel}</Peek>
+            {all.map(({ a, s }) => (
+              <Peek key={`${a.name}/${s.name}`} {...at} id={`${key}/${a.name}/${s.name}`} label={[s.name, stateLabel[stateOf(a, s)] ?? s.state, ownerWords(s.owner).toLowerCase()].filter(Boolean).join(', ')} current={family(a, s).some((x) => same(selected, inAgent(a, x)))}
                 onClick={() => onSelect(inAgent(a, s))} onMenu={(e) => { setPeek(''); onMenu(e, inAgent(a, s), s) }}
-                icon={<span class={`rail-session${s.state === 'asleep' ? ' asleep' : ''}`} style={{ background: agentColor(a) }}>{letters(s.name)}<OwnerMark of={s.owner} size={10} /><span class={`dot dot-${stateOf(a, s)}`} /></span>}>{card(s)}</Peek>
+                icon={<span class={`rail-session${s.state === 'asleep' ? ' asleep' : ''}`} style={{ background: agentColor(a) }}>{letters(s.name)}<OwnerMark of={s.owner} size={10} /><span class={`dot dot-${stateOf(a, s)}`} /></span>}>{card(a, s)}</Peek>
             ))}
           </div>
         )
@@ -333,6 +335,13 @@ function Sidebar({ rail, onWiden, view, show, lately, busyOnly, time, stays, age
       <button type="button" class="rail-btn rail-wide" aria-label="Make the menu wide" title="Make the menu wide" onClick={onWiden}>»</button>
     </nav>
   )
+}
+
+// shares are colors next to each other, each as long as its number says.
+function shares(l: [string, number][]) {
+  const sum = l.reduce((n, x) => n + x[1], 0)
+  let at = 0
+  return `linear-gradient(90deg, ${l.map(([c, n]) => { const from = at; at += (n / sum) * 100; return `${c} ${from.toFixed(1)}% ${at.toFixed(1)}%` }).join(', ')})`
 }
 
 const inAgent = (a: AgentView, s: SessionView) => ({ target: a.target, namespace: a.namespace, agent: a.name, session: s.name })
@@ -343,14 +352,14 @@ function Fold({ open, onTurn, children }: { open: boolean; onTurn: () => void; c
 }
 
 // A session, and its forks under it. Those asleep are folded away; the one you have open never is.
-function SessionRow({ agent: a, s, selected, onSelect, onMenu, shows }: { agent: AgentView; s: SessionView; onMenu: OpenMenu; shows: (f: SessionView) => boolean; selected: PaneRef | null | undefined; onSelect: (p: PaneRef) => void }) {
+function SessionRow({ agent: a, s, who, selected, onSelect, onMenu, shows }: { agent: AgentView; s: SessionView; who?: boolean; onMenu: OpenMenu; shows: (f: SessionView) => boolean; selected: PaneRef | null | undefined; onSelect: (p: PaneRef) => void }) {
   const [open, setOpen] = useState(false)
   const at = (x: SessionView) => inAgent(a, x)
   const row = (x: SessionView) => (
     <div key={x.name} class="session-line">
     <button class={`session-btn${needsYou(x) ? ' needs' : shownState(x) === 'unseen' ? ' unseen' : x.state === 'asleep' ? ' asleep' : ''}`} aria-current={same(selected, at(x))} onClick={() => onSelect(at(x))} onContextMenu={(e) => onMenu(e, at(x), x)} title={[x.title || x.name, x.waiting].filter(Boolean).join('\n')}>
       <span class={`dot dot-${shownState(x)}`} title={stateLabel[shownState(x)] ?? x.state} /><span class="session-name">{x.name}</span>
-      <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span><OwnerMark of={x.owner} onClick={(e) => { e.stopPropagation(); onMenu(e, at(x), x) }} />
+      <span class="sr-only">{stateLabel[shownState(x)] ?? x.state}</span>{who && <Avatar of={a} small />}<OwnerMark of={x.owner} onClick={(e) => { e.stopPropagation(); onMenu(e, at(x), x) }} />
     </button>
     <MoreButton p={at(x)} s={x} onMenu={onMenu} />
     </div>
