@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"slices"
 	"sort"
@@ -787,8 +786,6 @@ func (s *sessions) Allow(_ context.Context, name, message string, alike bool) ([
 	}
 	return nil, errors.New("that is no longer in the conversation")
 }
-
-func (s *sessions) Folder(context.Context, string) (string, error) { return os.TempDir(), nil }
 
 func (s *sessions) Handled(_ context.Context, name string) error {
 	s.w.mu.Lock()

@@ -13,7 +13,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/target/local"
 )
 
-// TestFileHere opens files of this computer through the app: those a session mentions, and no others.
+// TestFileHere opens files of this computer through the app: those a session mentions or has in its folder, and no others.
 func TestFileHere(t *testing.T) {
 	home := t.TempDir()
 	here, err := os.Getwd()
@@ -72,7 +72,18 @@ func TestFileHere(t *testing.T) {
 	if v, err := b.OpenFile(p, "out/broken.pdf", ""); err == nil {
 		t.Errorf("not a PDF: %+v", v)
 	}
-	for _, path := range []string{"out/other.md", filepath.Join(work, "out", "other.md"), "/etc/hosts"} {
+	if v, err := b.OpenFile(p, "out/other.md", ""); err != nil || v.Text != "not mentioned" { // from the list of its folder
+		t.Errorf("%+v %v", v, err)
+	}
+	put(filepath.Join(home, "far.txt"), "far", 0o600)
+	put(filepath.Join(work, ".env"), "KEY=1", 0o600)
+	if err := os.Symlink(filepath.Join(home, "far.txt"), filepath.Join(work, "near.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := b.Folder(t.Context(), p, []string{"", "out", ".."}); err != nil || len(v.Dirs) != 3 || len(v.Dirs[0].Entries) != 3 || len(v.Dirs[1].Entries) != 4 || v.Dirs[2].Error == "" {
+		t.Errorf("%+v %v", v, err)
+	}
+	for _, path := range []string{"near.txt", ".env", "../go.mod", filepath.Join(work, "out", "other.md"), "/etc/hosts"} {
 		if v, err := b.OpenFile(p, path, ""); err == nil {
 			t.Errorf("opened %s: %q", path, v.Text)
 		}

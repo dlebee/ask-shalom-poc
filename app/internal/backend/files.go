@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/dlebee/ask-shalom-poc/app/internal/folder"
 	"github.com/dlebee/ask-shalom-poc/files"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/target"
@@ -51,8 +53,8 @@ type FileAt struct {
 	Path string `json:"path"`
 }
 
-// fetch reads a file the session shows on its pane or names in its conversation, and no other: the agent's disk also has its
-// login on it.
+// fetch reads a file the session shows on its pane or names in its conversation, or on this computer, one in the folder it
+// works in. No other: the agent's disk also has its login on it.
 func (b *Backend) fetch(p PaneRef, path string) (files.File, []byte, error) {
 	f, _, data, err := b.fetchAt(p, path)
 	return f, data, err
@@ -67,6 +69,13 @@ func (b *Backend) fetchAt(p PaneRef, path string) (files.File, string, []byte, e
 		return files.File{}, "", nil, err
 	}
 	defer sc.Close()
+	if in, ok := sc.(target.Folders); ok && filepath.IsLocal(path) { // from the list of its folder (tools.go)
+		if dir, err := in.Folder(ctx, p.Session); err == nil {
+			if at, data, err := folder.Read(dir, path, maxFile); err == nil {
+				return files.File{Path: path, Name: filepath.Base(path), Kind: cmp.Or(files.Kind(path), "code")}, at, data, nil
+			}
+		}
+	}
 	f, err := named(ctx, sc, p.Session, path)
 	if err != nil {
 		return files.File{}, "", nil, err

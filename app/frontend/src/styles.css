@@ -957,3 +957,54 @@ select.select { -webkit-appearance: none; appearance: none; padding-right: 30px;
   .stats-rank th:first-child { width: 44%; }
   .stats-rank .n:not(.on):not([aria-sort]):not(.c-last) { display: none; }
 }
+
+/* ---- the tools beside a session: its files, terminals, a browser, simulators ---- */
+.toolbox { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.tools-bar { flex: none; display: flex; align-items: center; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.tools-bar .icon-btn { flex: none; width: 28px; height: 28px; }
+.tools-new { flex: none; display: flex; gap: 2px; }
+.tools-new sup { font-size: 11px; line-height: 1; margin: -9px -3px 0 0; }
+.tools-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.tools-tab { flex: 0 1 auto; min-width: 58px; max-width: 190px; display: flex; align-items: center; border-radius: 8px; color: var(--muted); }
+.tools-tab:hover { background: var(--chip); }
+.tools-tab.on { background: var(--active); color: var(--fg); }
+.tools-tab button { border: 0; background: none; border-radius: 8px; }
+.tools-tab [role="tab"] { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 2px 5px 9px; font-size: 13px; }
+.tools-tab [role="tab"] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tools-tab svg { flex: none; width: 14px; height: 14px; }
+.tools-x { flex: none; width: 22px; height: 24px; padding: 0; color: var(--muted); font-size: 15px; }
+.tools-x:hover { color: var(--fg); }
+.tools-stack { position: relative; flex: 1; min-height: 0; }
+.tool-body { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; }
+.tool-body.away { visibility: hidden; }
+.tools-ask { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 7px 7px 12px; border-radius: 10px; background: var(--hi-soft); font-size: 13px; }
+.tools-ask span { flex: 1; min-width: 130px; }
+.tool-term { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+
+.files-tool { flex: 1; min-height: 0; min-width: 0; display: flex; gap: 6px; }
+.files-tree { flex: 1 1 0; min-width: 0; display: flex; overflow: hidden; }
+.files-file { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.tree-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.tree-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.tree-head:empty { display: none; }
+.tree-ignored { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.tree-ignored input { margin: 0; accent-color: var(--dawn); }
+.tree { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 2px; }
+.tree button { flex: none; display: flex; align-items: center; gap: 5px; padding: 3px 8px 3px calc((var(--level) - 1) * 13px + 2px); border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; line-height: 1.4; }
+.tree button:hover { background: var(--chip); }
+.tree button[aria-selected="true"] { background: var(--active); }
+.tree button:focus-visible { outline-offset: -2px; }
+.tree svg { flex: none; color: var(--muted); }
+.tree-turn { flex: none; width: 13px; text-align: center; font-size: 10px; color: var(--muted); }
+.tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-name small { margin-left: 7px; font-size: 11.5px; color: var(--muted); }
+.tree-mark { flex: none; font: 500 11px var(--font-mono); }
+.tree-dot { flex: none; width: 6px; height: 6px; margin-right: 1px; border-radius: 50%; background: var(--warn); }
+.tree .is-changed .tree-mark { color: var(--warn); }
+.tree .is-new .tree-mark { color: var(--ok); }
+.tree .is-deleted .tree-mark { color: var(--err); }
+.tree .is-deleted .tree-name { text-decoration: line-through; color: var(--muted); }
+.tree .ignored .tree-name, .tree .closed .tree-name { color: var(--muted); }
+.tree .closed { cursor: default; font-style: italic; }
+.tree-note { flex: none; padding: 2px 8px 2px calc((var(--level) - 1) * 13px + 18px); font-size: 12px; color: var(--muted); }
+.head-tools .btn-outline[aria-pressed="true"] { background: var(--active); }

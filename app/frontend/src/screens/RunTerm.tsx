@@ -52,7 +52,15 @@ export default function RunTerm({ id, fresh, fill, onState, onGone }: { id: stri
     const looks = new MutationObserver(() => { t.options.theme = theme(el) }) // light or dark
     looks.observe(document.documentElement, { attributes: true })
     // What a program asks the terminal itself is answered as if typed, but not once more when it is all shown again.
-    t.onData((keys) => { if (!old && !over) Backend.RunType(id, keys).catch(() => {}) })
+    // One call at a time, else fast keys can come in another order.
+    let keys = '', typing = false
+    const type = async () => {
+      if (typing) return
+      typing = true
+      while (keys && !over) { const now = keys; keys = ''; await Backend.RunType(id, now).catch(() => {}) }
+      typing = false
+    }
+    t.onData((k) => { if (!old && !over) { keys += k; void type() } })
     const read = async () => {
       while (alive) {
         const c = await Backend.RunRead(id, at)

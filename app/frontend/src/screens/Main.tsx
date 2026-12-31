@@ -25,6 +25,7 @@ import { LatelySlider, useLately } from './Lately'
 import { letters, Peek, RAIL } from './Rail'
 import { FileList, FileViewer, Files, PanePage } from './Files'
 import { SpeakerButton, readSession } from './VoiceButtons'
+import { Tools, useTools } from './Tools'
 
 const SpaceView = lazy(() => import('./Space')) // three.js comes only when it is wanted
 
@@ -657,7 +658,10 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
     try { await Backend.AnswerSession(pane, approve) } catch (err) { setError(errText(err)) }
   }
   // A file stands to the right of the conversation. Without the room for both it is in its place.
-  const right = file ? <FileViewer key={file} beside pane={pane} path={file} onClose={() => setFile('')} /> : null
+  // For a session of this computer it is one of the tools there.
+  const tools = useTools(pane)
+  const right = own && tools.open ? <Tools pane={pane} of={tools} /> : !own && file ? <FileViewer key={file} beside pane={pane} path={file} onClose={() => setFile('')} /> : null
+  const shown = own ? (tools.open ? tools.file : '') : file, show = own ? tools.show : setFile
   const share = useSize('viewer', 55, 100) // of the width, in %
   const body = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(true)
@@ -690,15 +694,16 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
         {it && !it.snoozed && <button class="btn btn-outline btn-sm" aria-haspopup="menu" title="Out of sight for a while. Shalom tells you when it's back" onClick={(e) => { e.stopPropagation(); onMenu(e, pane, it, true) }}>Snooze</button>}
         {it?.snoozed && <button class="btn btn-outline btn-sm" title="Wake it now" onClick={() => void Backend.Snooze(pane, 0)}>Snoozed until {clock(it.snoozed)} ×</button>}
         {it?.done && <button class="btn btn-outline btn-sm" title="You were done with it for now" onClick={() => finish(pane, it, false)}>Active again</button>}
+        {own && it && <button class="btn btn-outline btn-sm" aria-pressed={tools.open} title="Files and terminals of its folder, beside the conversation" onClick={tools.turn}>Tools</button>}
         {onFull && <button class="btn btn-outline btn-sm" title="Leave the 3D view for this session" onClick={onFull}>Full view</button>}
         {onClose && <button class="icon-btn" aria-label="Close the conversation" title="Close" onClick={onClose}>×</button>}
         </div>
       </div>
       {agent && <SignInCard agent={agent} />}
-      <Files.Provider value={{ files: talk?.files ?? [], open: setFile }}>
+      <Files.Provider value={{ files: talk?.files ?? [], open: show }}>
       <div class="split" ref={body}>
         {(!right || wide) && <div class="split-talk">
-          {(talk?.note || page) && <div class="pane-line"><PaneNote note={talk?.note} progress={talk?.progress} count={talk?.count} />{page && !file && <PanePage pane={pane} page={page} onOpen={() => setFile(page.path)} />}</div>}
+          {(talk?.note || page) && <div class="pane-line"><PaneNote note={talk?.note} progress={talk?.progress} count={talk?.count} />{page && shown !== page.path && <PanePage pane={pane} page={page} onOpen={() => show(page.path)} />}</div>}
       {waits && waits !== done && sent.length === 0 && <div class="waits-line">
         <span class="dot dot-needs-you" />
         <span>It stopped here, waiting for you: <q>{waits}</q></span>
@@ -712,7 +717,7 @@ function Direct({ typing, setDone: finish, hand, onMenu, info, pane, workspace, 
           {error && <p class="form-error" role="alert">{error}</p>}
           {view !== 'console' && <Composer info={info} to={pane} typing={typing} placeholder={`Message ${refName(pane)}`} text={text} setText={setText} onSend={(t) => void send(t)} onLater={own && talk?.state === 'running' ? (t) => void send(t, true) : undefined} />}
         </div>}
-        {right && wide && <Divider label="File width" of={share} step={-3} at={(x, row) => ((row.right - x - 6.5) / row.width) * 100 /* less the gap */} />}
+        {right && wide && <Divider label={own ? 'Tools width' : 'File width'} of={share} step={-3} at={(x, row) => ((row.right - x - 6.5) / row.width) * 100 /* less the gap */} />}
         {right && <div class="split-file" style={wide ? { flex: `0 0 ${share.size}%` } : undefined}>{right}</div>}
       </div>
       </Files.Provider>

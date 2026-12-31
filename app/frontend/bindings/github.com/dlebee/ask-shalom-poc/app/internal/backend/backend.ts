@@ -10,6 +10,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as v1$0 from "../../../api/v1/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as folder$0 from "../folder/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as runs$0 from "../runs/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -165,6 +168,14 @@ export function Focus(): $CancellablePromise<$models.PaneRef | null> {
 }
 
 /**
+ * Folder lists the session's folder and what is open in it: paths from there, "" being the folder itself. OpenFile and the
+ * others take the files it names.
+ */
+export function Folder(p: $models.PaneRef, open: string[] | null): $CancellablePromise<folder$0.View> {
+    return $Call.ByID(1795937072, p, open);
+}
+
+/**
  * Follow says that the user looks at what goes on. It lasts for a while.
  */
 export function Follow(): $CancellablePromise<void> {
@@ -282,6 +293,14 @@ export function OpenFile(p: $models.PaneRef, path: string, have: string): $Cance
  */
 export function OpenFileOutside(p: $models.PaneRef, path: string): $CancellablePromise<void> {
     return $Call.ByID(2660365253, p, path);
+}
+
+/**
+ * OpenShell opens a terminal of that size in the session's folder, with the user's own shell. It is for RunRead and the others,
+ * and stays until RunStop or the end of the app.
+ */
+export function OpenShell(p: $models.PaneRef, cols: number, rows: number): $CancellablePromise<string> {
+    return $Call.ByID(4192868086, p, cols, rows);
 }
 
 /**
@@ -538,6 +557,13 @@ export function ShalomModels(): $CancellablePromise<session$0.Model[] | null> {
  */
 export function ShalomPicture(path: string): $CancellablePromise<string> {
     return $Call.ByID(1008938860, path);
+}
+
+/**
+ * ShellBusy says whether something is still at work in it, that closing it would end.
+ */
+export function ShellBusy(id: string): $CancellablePromise<boolean> {
+    return $Call.ByID(2250046819, id);
 }
 
 /**

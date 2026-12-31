@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -75,10 +76,18 @@ func (a *All) Start(dir, command string, cols, rows int) (string, error) {
 	if Hidden(command) {
 		return "", errors.New("this command has characters in it that can't be seen, so it isn't run: type it in a terminal instead")
 	}
+	return a.start(dir, exec.Command(shell(), "-l", "-i", "-c", command), cols, rows)
+}
+
+// Shell opens the user's shell in dir, as a new terminal window would.
+func (a *All) Shell(dir string, cols, rows int) (string, error) {
+	return a.start(dir, exec.Command(shell(), "-l"), cols, rows)
+}
+
+func (a *All) start(dir string, cmd *exec.Cmd, cols, rows int) (string, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "", fmt.Errorf("the session's folder isn't there: %s", dir)
 	}
-	cmd := exec.Command(shell(), "-l", "-i", "-c", command)
 	cmd.Dir = dir
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "CLAUDE") && !strings.HasPrefix(e, "ASKSHALOM") && !strings.HasPrefix(e, "TERM=") && !strings.HasPrefix(e, "PWD=") {
@@ -217,6 +226,29 @@ func (a *All) PID(id string) int {
 		return r.cmd.Process.Pid
 	}
 	return 0
+}
+
+// Busy says whether something else than the shell itself is at work in a terminal.
+func (a *All) Busy(id string) bool {
+	r, err := a.get(id)
+	if err != nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.over {
+		return false
+	}
+	c, err := r.tty.SyscallConn()
+	if err != nil {
+		return false
+	}
+	busy := false
+	_ = c.Control(func(fd uintptr) {
+		front, err := unix.IoctlGetInt(int(fd), unix.TIOCGPGRP)
+		busy = err == nil && front != r.cmd.Process.Pid
+	})
+	return busy
 }
 
 // Of is the run with that process, empty when there is none.

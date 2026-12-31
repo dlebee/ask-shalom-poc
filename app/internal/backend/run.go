@@ -13,18 +13,7 @@ import (
 // that size inside the app. It is for the user's own
 // press: nothing Shalom can call leads here, and the session isn't told unless the user sends it the output.
 func (b *Backend) Run(p PaneRef, command string, cols, rows int) (string, error) {
-	sc, err := b.sessions(p)
-	if err != nil {
-		return "", err
-	}
-	defer sc.Close()
-	f, ok := sc.(target.Folders)
-	if !ok {
-		return "", errors.New("this session isn't on this computer")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	dir, err := f.Folder(ctx, p.Session)
+	dir, err := b.folderOf(p)
 	if err != nil {
 		return "", err
 	}
