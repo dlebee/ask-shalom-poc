@@ -6,7 +6,7 @@ import { Backend, type AgentView, type AppInfo, type PaneRef, type SessionView }
 import { agentColor } from '../agentColor'
 import { type Doing, doing, doingAll } from '../doing'
 import { type Bot, FLY, Space, type Area } from '../space'
-import { HOME, byWorkspace, canStart, madeFrom, shownState, folderKey } from '../workspaces'
+import { HOME, byWorkspace, canStart, isComputer, madeFrom, shownState, folderKey } from '../workspaces'
 import type { StartAt } from './Agent'
 import { PlusIcon } from '../icons'
 import { useConversation } from './Chat'
@@ -58,7 +58,7 @@ const calm = (s: SessionView): Doing => {
 
 // agents have only the sessions that the menu shows too.
 export default function SpaceView({ onNew, info, agents, byFolder, time, picked, onOpen, onPick, onMenu, onModel, setDone }: { onNew: (at?: StartAt) => void; onModel: Hand; info: AppInfo; setDone: SetDone;
-  byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef) => void; onPick: (p: PaneRef) => void; onMenu: OpenMenu
+  byFolder: boolean; agents: AgentView[]; time: ReturnType<typeof useLately>; picked: PaneRef | null; onOpen: (p: PaneRef, file?: string) => void; onPick: (p: PaneRef) => void; onMenu: OpenMenu
 }) {
   const host = useRef<HTMLDivElement>(null)
   const space = useRef<Space | null>(null)
@@ -99,7 +99,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
   const drawn = useRef('')
   const [wheel, setWheel] = useState('') // the robot whose options are open
   const bubble = useRef<HTMLDivElement | null>(null) // what a robot says to another
-  const ring = useRef<HTMLDivElement | null>(null), ringed = useRef(''), nudged = useRef('')
+  const ring = useRef<HTMLDivElement | null>(null), ringed = useRef(''), nudged = useRef({ what: '', times: 0 })
   ringed.current = wheel
   const inRing = all.find((x) => x.key === wheel)
   const pick = useRef(picked)
@@ -137,12 +137,13 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
         }
         const mid = ring.current && spots.find((p) => p.key === ringed.current)
         if (mid) {
-          const off = followRobot(ring.current!, mid, el.clientWidth, el.clientHeight), what = `${ringed.current} ${ring.current!.dataset.saying}`
+          const off = followRobot(ring.current!, mid, el.clientWidth, el.clientHeight), what = `${ringed.current} ${ring.current!.dataset.at}`
           if (space.current?.still) { // it has come closer
-            if (nudged.current !== what && Math.hypot(off.x, off.y) > 6) space.current.shift(off.x, off.y) // the robot comes to its ring
-            nudged.current = what
+            if (nudged.current.what !== what) nudged.current = { what, times: 0 }
+            // The robot comes to its ring. The first step is a little short, or long: how far it goes depends on how deep it stands.
+            if (nudged.current.times++ < 5 && Math.hypot(off.x, off.y) > 3) space.current.shift(off.x, off.y)
           }
-        } else nudged.current = ''
+        } else nudged.current = { what: '', times: 0 }
         if (space.current) space.current.hover = over.current
         const b = bubble.current, talks = spots.find((p) => p.say && p.far !== Infinity)
         if (b) {
@@ -203,7 +204,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
     if (at && clicked.current !== at) { const t = setTimeout(() => space.current?.visit(at), 250); return () => clearTimeout(t) } // the side bar takes its room first
     clicked.current = ''
   }, [at])
-  const choose = (x: One) => { clicked.current = x.key; onOpen(x.pane) }
+  const choose = (x: One, file?: string) => { clicked.current = x.key; onOpen(x.pane, file) }
   // One click shows what you can do with a robot, two open its session. The first waits for the second, or the view
   // would come closer and move the robot away from under the mouse. A key press (detail 0) has no second.
   const first = useRef<{ key: string; t: ReturnType<typeof setTimeout> } | null>(null)
@@ -270,8 +271,8 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
           ))}
         </div>
       </div>
-      {inRing && <div class="space-wheel"><Wheel key={wheel} of={ring} info={info} pane={inRing.pane} s={inRing.s} doing={inRing.doing.text} forks={inRing.more} forksOpen={!!open[wheel]}
-        onForks={() => turn(wheel)} onOpen={() => choose(inRing)} onDone={() => setDone(inRing.pane, inRing.s, true)} onMore={(e) => onMenu(e, inRing.pane, inRing.s)} onSnooze={(e) => onMenu(e, inRing.pane, inRing.s, true)} onModel={() => onModel(inRing.pane, inRing.s)} onClose={() => setWheel('')} /></div>}
+      {inRing && <div class="space-wheel"><Wheel key={wheel} of={ring} info={info} pane={inRing.pane} own={areas.some((x) => isComputer(x.a) && wheel.startsWith(`${x.key}/`))} s={inRing.s} doing={inRing.doing.text} forks={inRing.more} forksOpen={!!open[wheel]}
+        onForks={() => turn(wheel)} onOpen={(file) => choose(inRing, file)} onDone={() => setDone(inRing.pane, inRing.s, true)} onMore={(e) => onMenu(e, inRing.pane, inRing.s)} onSnooze={(e) => onMenu(e, inRing.pane, inRing.s, true)} onModel={() => onModel(inRing.pane, inRing.s)} onClose={() => setWheel('')} /></div>}
       {error && <p class="form-error" role="alert">{error}</p>}
       {!all.length && <p class="note space-empty">{time.words ? `Nothing was used in ${time.words}. Move the slider to see more.` : 'No sessions yet.'}</p>}
       <div class="space-time"><LatelySlider of={time} /></div>
