@@ -177,6 +177,12 @@ func (b *Backend) answerTo(ctx context.Context, p PaneRef, mark string) (answer 
 
 func (b *Backend) othersFor(a door.Ask, say func(door.Said) error) {
 	s := door.Said{Over: true}
+	for range 10 { // just started, the app doesn't know them yet
+		if len(b.others(context.Background(), a.Session)) > 0 {
+			break
+		}
+		time.Sleep(otherLook)
+	}
 	if a.Other.Name == "" {
 		s.Output = []byte(b.listOthers(context.Background(), a.Session))
 	} else if answer, err := b.askOther(context.Background(), a.Session, a.Other.Name, a.Other.Text, say); err != nil {
