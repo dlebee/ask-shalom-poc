@@ -30,7 +30,11 @@ func (c *codex) said(e appserver.Event) {
 			Last               struct{ TotalTokens int }
 			ModelContextWindow int
 		}
-		Plan []struct{ Step, Status string }
+		Plan     []struct{ Step, Status string }
+		Settings struct {
+			rights
+			Box json.RawMessage `json:"sandboxPolicy"`
+		} `json:"threadSettings"`
 	}
 	_ = json.Unmarshal(e.Params, &p)
 	c.mu.Lock()
@@ -50,7 +54,7 @@ func (c *codex) said(e appserver.Event) {
 		}
 		c.stale()
 		return
-	case "turn/started", "turn/completed", "turn/plan/updated", "item/started", "item/completed", "item/agentMessage/delta", "serverRequest/resolved", "thread/tokenUsage/updated", "thread/status/changed", "thread/closed", "thread/name/updated":
+	case "turn/started", "turn/completed", "turn/plan/updated", "item/started", "item/completed", "item/agentMessage/delta", "serverRequest/resolved", "thread/tokenUsage/updated", "thread/status/changed", "thread/closed", "thread/name/updated", "thread/settings/updated":
 	default:
 		return
 	}
@@ -60,6 +64,10 @@ func (c *codex) said(e appserver.Event) {
 	switch e.Method {
 	case "thread/status/changed", "thread/closed", "thread/name/updated":
 		c.stale()
+		return
+	case "thread/settings/updated":
+		p.Settings.Sandbox = p.Settings.Box
+		c.has(p.ThreadID, p.Settings.rights)
 		return
 	case "thread/tokenUsage/updated":
 		if u := p.TokenUsage; u.Last.TotalTokens > 0 {

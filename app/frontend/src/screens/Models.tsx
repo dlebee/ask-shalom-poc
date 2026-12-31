@@ -247,7 +247,7 @@ const asksWords: Record<string, [string, string]> = {
   acceptEdits: ['Asks for commands', 'It changes files without asking'],
   manual: ['Asks for everything', 'Commands and changes to files'],
 }
-const otherAsks: Record<string, string> = { settings: 'Asks as in Claude’s settings', plan: 'Only plans', dontAsk: 'Never asks, skips what isn’t allowed' }
+const otherAsks: Record<string, string> = { settings: 'Asks as in its own settings', plan: 'Only plans', dontAsk: 'Never asks, skips what isn’t allowed' }
 export function SessionAsks({ pane, s }: { pane: PaneRef; s: SessionView }) {
   const [error, setError] = useState('')
   const [picked, setPicked] = useState('') // until the list has it

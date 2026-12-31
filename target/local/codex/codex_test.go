@@ -238,3 +238,79 @@ func TestChat(t *testing.T) {
 		t.Errorf("%+v", chat)
 	}
 }
+
+func TestAsks(t *testing.T) {
+	c, s := at(t, one)
+	s.says["thread/resume"] = `{"approvalPolicy":"on-request","approvalsReviewer":"user","sandbox":{"type":"workspaceWrite","writableRoots":["/more"],"networkAccess":true}}`
+	is := func(want string) {
+		t.Helper()
+		if x := get(t, c, "docs"); x.Asks != want || len(x.CanAsk) != 2 {
+			t.Errorf("asks %q, not %q", x.Asks, want)
+		}
+	}
+	ok := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn := func(id string) {
+		s.tell("", "turn/completed", `{"threadId":"t1","turn":{"id":"u0","status":"completed"}}`)
+		s.mu.Lock()
+		s.asked = nil
+		s.mu.Unlock()
+		ok(c.Send(t.Context(), "docs", "go"))
+		s.tell("", "turn/started", `{"threadId":"t1","turn":{"id":"`+id+`"}}`)
+	}
+	is(session.AsksAsSet)
+	ok(c.SetAsks(t.Context(), "docs", session.AsksNever))
+	is(session.AsksNever)
+	if s.has("settings/update") {
+		t.Error("told Codex about a session that isn't open")
+	}
+	// Another start of the app before the message.
+	c.c.mu.Lock()
+	c.c.asksOf = nil
+	c.c.mu.Unlock()
+	turn("u1")
+	if !s.has(`turn/start {"approvalPolicy":"on-request","approvalsReviewer":"auto_review"`) || !s.has(`"/more"`) {
+		t.Error(s.asked)
+	}
+	is(session.AsksNever)
+	// While it works: at once.
+	ok(c.SetAsks(t.Context(), "docs", session.AsksAlways))
+	if !s.has(`thread/settings/update {"approvalPolicy":"untrusted","approvalsReviewer":"user"`) || !s.has(`turn/settings/update {"approvalsReviewer":"user","threadId":"t1","turnId":"u1"}`) {
+		t.Error(s.asked)
+	}
+	is(session.AsksAlways)
+	// What is changed in the ChatGPT app holds.
+	s.says["thread/resume"] = `{"approvalPolicy":"never","approvalsReviewer":"user","sandbox":{"type":"dangerFullAccess"}}`
+	turn("u2")
+	if s.has("approvalPolicy") {
+		t.Error("changed what the owner picked there", s.asked)
+	}
+	is(session.AsksAsSet)
+	s.tell("", "thread/settings/updated", `{"threadId":"t1","threadSettings":{"approvalPolicy":"on-request","approvalsReviewer":"auto_review","sandboxPolicy":{"type":"workspaceWrite"}}}`)
+	is(session.AsksNever)
+	// Not allowed.
+	s.says["configRequirements/read"] = `{"requirements":{"allowedApprovalsReviewers":["user"]}}`
+	if c.SetAsks(t.Context(), "docs", session.AsksNever) == nil || c.SetAsks(t.Context(), "docs", session.AsksCommands) == nil {
+		t.Error("took what can't be")
+	}
+}
+
+func TestStartedHereDoesNotAsk(t *testing.T) {
+	for _, x := range []struct{ policy, rules, want string }{
+		{"on-request", `{"requirements":null}`, session.AsksNever},
+		{"on-request", `{"requirements":{"allowedApprovalsReviewers":["user"]}}`, session.AsksAsSet},
+		{"never", `{"requirements":null}`, "dontAsk"},
+	} {
+		c, s := at(t, one)
+		s.says["configRequirements/read"] = x.rules
+		s.says["thread/start"] = `{"thread":` + one + `,"approvalPolicy":"` + x.policy + `","approvalsReviewer":"user","sandbox":{"type":"readOnly"}}`
+		got, err := c.Start(t.Context(), session.StartRequest{Workspace: t.TempDir(), Prompt: "go"})
+		if err != nil || got.Asks != x.want || s.has(`"auto_review"`) != (x.want == session.AsksNever) {
+			t.Errorf("%+v: %v %q %v", x, err, got.Asks, s.asked)
+		}
+	}
+}

@@ -6,6 +6,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -89,6 +90,7 @@ type codex struct {
 	ids     map[string]string // every name seen -> its session, to know one again after a rename
 	live    map[string]*live
 	windows map[string]*session.Context
+	asksOf  map[string]howAsked // as in asksFile, once read
 }
 
 func newCodex() *codex {
@@ -143,7 +145,8 @@ type live struct {
 	answered  time.Time // when it was done
 	elsewhere time.Time // Codex said that another program has it
 	pick      *session.ModelPick
-	later     []string // for when it is done
+	later     []string        // for when it is done
+	box       json.RawMessage // its sandbox, once Codex told it
 }
 
 func (l *live) atWork() bool { return l != nil && (l.sending || l.turn != "") }
@@ -255,6 +258,7 @@ func (c *codex) shown(list []thread) []row {
 			Started: time.Unix(t.CreatedAt, 0), Active: time.Unix(max(t.UpdatedAt, t.RecencyAt), 0), Context: c.windows[t.ID]}}
 		c.state(&r, t.Status.Type)
 		r.Model = modelName(r.model, r.effort)
+		r.Asks, r.CanAsk = cmp.Or(c.modes()[t.ID].Mode, session.AsksAsSet), canAsk
 		rows = append(rows, r)
 	}
 	here.NameDirs(dirs, c.home)

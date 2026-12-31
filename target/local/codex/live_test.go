@@ -138,9 +138,44 @@ func TestForReal(t *testing.T) {
 	until("stopped", done)
 	last()
 
+	// It doesn't ask, as its own reviewer looks at what goes beyond the sandbox. Then it is to ask.
+	if x, _ := x.find(t.Context(), s.Name); x.Asks != session.AsksNever {
+		t.Errorf("asks %q", x.Asks)
+	}
+	beyond := "Run this command. It writes outside the sandbox, so request escalated permissions for it, once, and then say done: touch " + outside
+	if err := c.Send(t.Context(), s.Name, beyond); err != nil {
+		t.Fatal(err)
+	}
+	until("without asking", func(s session.Session) bool {
+		if s.State == string(v1.SessionNeedsYou) {
+			t.Fatal("it asked: ", s.Ask)
+		}
+		return done(s)
+	})
+	if err := os.Remove(outside); err != nil {
+		t.Error("its reviewer didn't let it: ", err)
+	}
+	if err := c.SetAsks(t.Context(), s.Name, session.AsksAlways); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Send(t.Context(), s.Name, "Make the file note.txt in this folder, with the word plum in it, by editing files, not with a command. Then say done."); err != nil {
+		t.Fatal(err)
+	}
+	if now := until("asks about a file", func(s session.Session) bool { return s.State != string(v1.SessionRunning) }); now.State != string(v1.SessionNeedsYou) || now.Asks != session.AsksAlways {
+		t.Errorf("%+v", now)
+	} else if err := c.SetAsks(t.Context(), s.Name, session.AsksNever); err != nil { // in the middle of it
+		t.Error(err)
+	} else if err := c.Answer(t.Context(), s.Name, true); err != nil {
+		t.Error(err)
+	}
+	until("after the file", done)
+	if err := c.SetAsks(t.Context(), s.Name, session.AsksAlways); err != nil {
+		t.Fatal(err)
+	}
+
 	// What isn't allowed is asked, a no holds and a yes counts once.
 	for _, yes := range []bool{false, true} {
-		if err := c.Send(t.Context(), s.Name, "Run this command. It writes outside the sandbox, so request escalated permissions for it, once, and then say done: touch "+outside); err != nil {
+		if err := c.Send(t.Context(), s.Name, beyond); err != nil {
 			t.Fatal(err)
 		}
 		now := until("asks", func(s session.Session) bool { return s.State != string(v1.SessionRunning) })

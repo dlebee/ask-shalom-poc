@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -62,7 +63,7 @@ func (c *client) folder(ctx context.Context, name string) (string, error) {
 	return here.Folder(name, c.c.home, all)
 }
 
-// Start begins one, with the permissions the owner's own Codex settings give.
+// Start begins one. Codex checks its steps itself, if it can and the owner's settings don't already have it never ask.
 func (c *client) Start(ctx context.Context, req session.StartRequest) (session.Session, error) {
 	none, name := session.Session{}, strings.Join(strings.Fields(strings.ReplaceAll(req.Name, "/", "-")), " ")
 	if strings.TrimSpace(req.Prompt) == "" {
@@ -83,6 +84,7 @@ func (c *client) Start(ctx context.Context, req session.StartRequest) (session.S
 		Thread thread
 		Model  string
 		Effort string `json:"reasoningEffort"`
+		rights
 	}
 	if err := c.c.ask(ctx, "thread/start", p, &got); err != nil {
 		return none, err
@@ -98,9 +100,14 @@ func (c *client) Start(ctx context.Context, req session.StartRequest) (session.S
 	if t.Preview == "" {
 		t.Preview = req.Prompt
 	}
+	auto := string(got.Policy) != `"never"` && c.c.reviews(ctx) == nil
 	c.c.mu.Lock()
 	l := c.c.of(t.ID)
 	l.thread, l.pick = &t, req.Pick
+	c.c.has(t.ID, got.rights)
+	if auto {
+		_ = c.c.setMode(t.ID, howAsked{session.AsksNever, true})
+	}
 	c.c.mu.Unlock()
 	l.op.Lock()
 	err = c.turn(ctx, t.ID, l, req.Prompt)
@@ -152,8 +159,9 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 			return fmt.Errorf("not sent: %w", err)
 		} // else it was done just then
 	}
-	// Nothing about permissions: it goes on with those it has.
-	if err := c.c.ask(ctx, "thread/resume", map[string]any{"threadId": r.id, "excludeTurns": true}, nil); err != nil {
+	// Nothing about permissions: it goes on with those it has, unless the user picked others.
+	var may rights
+	if err := c.c.ask(ctx, "thread/resume", map[string]any{"threadId": r.id, "excludeTurns": true}, &may); err != nil {
 		if strings.Contains(err.Error(), "active writer") {
 			c.c.mu.Lock()
 			l.elsewhere = time.Now()
@@ -163,6 +171,9 @@ func (c *client) Send(ctx context.Context, name, text string) error {
 		}
 		return fmt.Errorf("not sent: %w", err)
 	}
+	c.c.mu.Lock()
+	c.c.has(r.id, may)
+	c.c.mu.Unlock()
 	return c.turn(ctx, r.id, l, text)
 }
 
@@ -224,6 +235,10 @@ func (c *client) turn(ctx context.Context, id string, l *live, text string) erro
 			p["effort"] = pick.Effort
 		}
 	}
+	asks := c.c.modes()[id]
+	if asks.Due {
+		maps.Copy(p, change(asks.Mode, l.box))
+	}
 	c.c.stale()
 	c.c.mu.Unlock()
 	err := c.c.ask(ctx, "turn/start", p, nil)
@@ -236,6 +251,9 @@ func (c *client) turn(ctx context.Context, id string, l *live, text string) erro
 	}
 	if l.pick == pick { // it is the session's own from now on
 		l.pick = nil
+	}
+	if asks.Due {
+		_ = c.c.setMode(id, howAsked{Mode: asks.Mode})
 	}
 	return nil
 }
@@ -423,4 +441,5 @@ var (
 	_ target.Folders       = (*client)(nil)
 	_ target.Starter       = (*client)(nil)
 	_ target.Later         = (*client)(nil)
+	_ target.Asker         = (*client)(nil)
 )
