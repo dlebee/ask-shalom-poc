@@ -821,6 +821,11 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .kind:disabled { cursor: default; border-style: dashed; color: var(--muted); }
 .found { display: flex; flex-direction: column; gap: 6px; }
 .found .note { font-size: 11px; overflow-wrap: anywhere; }
+.server-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.server-row b { overflow-wrap: anywhere; }
+.server-form { display: flex; flex-direction: column; gap: 8px; }
+.server-row .link-btn { padding: 0; }
+.server-form .btn { align-self: flex-start; }
 .found-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--fg); font: 400 14px var(--font-body); text-align: left; cursor: pointer; }
 .found-row b { overflow-wrap: anywhere; }
 .found-row:hover:not(:disabled), .found-row:focus-visible { background: var(--active); }

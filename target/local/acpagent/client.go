@@ -275,7 +275,7 @@ func (c *client) Models(context.Context) ([]session.Model, error) {
 		return nil, nil
 	}
 	var efforts []string
-	if e := c.p.settings.Get(effortID); e != nil {
+	if e := effortOf(c.p.settings); e != nil {
 		for _, x := range e.Choices {
 			efforts = append(efforts, x.Value)
 		}
@@ -319,7 +319,13 @@ func (c *client) pick(ctx context.Context, conn *acp.Conn, k *conv, pick session
 		}
 	}
 	if pick.Effort != "" {
-		return set(effortID, pick.Effort)
+		id := "reasoning_effort"
+		c.p.mu.Lock()
+		if e := effortOf(c.p.settings); e != nil {
+			id = e.ID
+		}
+		c.p.mu.Unlock()
+		return set(id, pick.Effort)
 	}
 	return nil
 }

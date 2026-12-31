@@ -49,6 +49,7 @@ var programs = []struct {
 	{kind: codex.Kind, agent: "chatgpt", open: func() Program { return codex.New() }, missing: codex.Missing},
 	{kind: acpagent.KindCursor, agent: "cursor", open: func() Program { return acpagent.Cursor() }, missing: func() error { return acpagent.Cursor().Missing() }},
 	{kind: acpagent.KindGrok, agent: "grok-build", open: func() Program { return acpagent.Grok() }, missing: func() error { return acpagent.Grok().Missing() }},
+	{kind: acpagent.KindOpenCode, agent: "opencode", open: func() Program { return acpagent.OpenCode() }, missing: func() error { return acpagent.OpenCode().Missing() }},
 }
 
 // Ref is this computer, as settings keep it. Its Context has the kinds of the programs to show, with commas between; empty is

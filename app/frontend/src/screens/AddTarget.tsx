@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { Backend } from '../api'
-import type { ConfigFile, Settings, TargetView } from '../api'
+import type { ConfigFile, ModelServer, Settings, TargetView } from '../api'
 import { StarIcon } from '../icons'
 import { Scrim, errText } from './common'
 import { LinkSetup } from './LinkSetup'
@@ -16,6 +16,7 @@ const here: Kind[] = [
   { id: 'grok', name: 'Grok Build', what: 'Your own Grok sessions', icon: <Svg><circle cx="12" cy="12" r="7.500" /><path d="M5 21 20 3" /></Svg> },
   { id: 'codex', name: 'ChatGPT', what: 'Your own Codex sessions', icon: <Svg><path d="m5 8 4 4-4 4M12 17h7" /></Svg> },
   { id: 'cursor', name: 'Cursor', what: 'Sessions started here', icon: <Svg><path d="M5 4l14 7-6 2-2 6z" /></Svg> },
+  { id: 'opencode', name: 'Open models', what: 'OpenCode, with your own server', icon: <Svg><rect x="4" y="4" width="16" height="6.500" rx="1.500" /><rect x="4" y="13.500" width="16" height="6.500" rx="1.500" /><path d="M7.500 7.250h.01M7.500 16.750h.01" /></Svg> },
 ]
 const clusters: Kind[] = [
   { id: 'kevaso', name: 'Kevaso', what: 'Agents in silos', icon: <Svg><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9" /></Svg> },
@@ -113,6 +114,17 @@ export function AddTarget({ targets, link, setLink, onSettings, onChange, onClos
           <p>Cursor is added, as “cursor” on this Mac. Open it in the menu to start a session.</p>
           {others('cursor') && <button class="btn btn-outline" disabled={busy} onClick={() => show('cursor', false)}>Stop showing it</button>}
         </>)}
+        {kind?.id === 'opencode' && <>
+          <p>Sessions of OpenCode on this Mac, with open models such as gpt-oss or Qwen. The model can run on another machine.</p>
+          <p class="note">What a session reads and what you write goes to the server of the model you pick. It asks you before it changes a file or runs a command. Shalom's model does see the names of the sessions and folders.</p>
+          <ModelServers onAdded={async () => { if (!has('opencode')) { onSettings(await Backend.ShowProgram('opencode', true)); await onChange() } }} />
+          {!has('opencode')
+            ? <button class="btn btn-outline" disabled={busy} onClick={() => show('opencode', true)}>Add OpenCode</button>
+            : <>
+              <p class="ok">OpenCode is added, as “opencode” on this Mac. Open it in the menu to start a session.</p>
+              {others('opencode') && <button class="btn btn-outline" disabled={busy} onClick={() => show('opencode', false)}>Stop showing it</button>}
+            </>}
+        </>}
         {kind && kind.id in usual && !done && <Clusters platform={kind.id} name={kind.name} targets={targets} busy={busy}
           onAdd={(f, c) => run(async () => {
             const s = await Backend.AddTarget(f, c)
@@ -141,6 +153,54 @@ export function AddTarget({ targets, link, setLink, onSettings, onChange, onClos
       </div>
     </Scrim>
   )
+}
+
+// ModelServers are where open models run: each an address and mostly a key.
+function ModelServers({ onAdded }: { onAdded: () => Promise<unknown> }) {
+  const [servers, setServers] = useState<ModelServer[]>([])
+  const [name, setName] = useState('')
+  const [at, setAt] = useState('')
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState('')
+  const [bad, setBad] = useState('')
+  const load = () => Backend.ModelServers().then((l) => setServers(l ?? []), (e) => setBad(errText(e)))
+  useEffect(() => { void load() }, [])
+  const run = async (what: string, how: () => Promise<unknown>) => {
+    setBad('')
+    setBusy(what)
+    try { await how() } catch (e) { setBad(errText(e)) }
+    await load()
+    setBusy('')
+  }
+  const add = (e: Event) => {
+    e.preventDefault()
+    void run('add', async () => {
+      await Backend.AddModelServer(name, at, key.trim())
+      setName(''); setAt(''); setKey('')
+      await onAdded()
+    })
+  }
+  return <>
+    {servers.map((s) => (
+      <div class="found" key={s.url}>
+        <div class="server-row">
+          <b>{s.name}</b>
+          <button type="button" class="link-btn" disabled={!!busy} aria-label={`Remove ${s.name}`} onClick={() => run(s.url, () => Backend.RemoveModelServer(s.url))}>Remove</button>
+        </div>
+        <span class="note">{(s.models ?? []).slice(0, 4).join(', ')}{(s.models ?? []).length > 4 && ` and ${s.models!.length - 4} more`}</span>
+        <span class="note mono">{s.url}</span>
+      </div>
+    ))}
+    <form class="server-form" onSubmit={add}>
+      <h2>{servers.length ? 'Another model server' : 'Your model server'}</h2>
+      <input class="input" aria-label="Its address" placeholder="Address, such as https://models.example.com" value={at} spellcheck={false} autocomplete="off" autocapitalize="off" onInput={(e) => setAt(e.currentTarget.value)} />
+      <input class="input" type="password" aria-label="Its key" placeholder="Key, if it wants one" value={key} autocomplete="off" onInput={(e) => setKey(e.currentTarget.value)} />
+      <input class="input" aria-label="What to call it" placeholder="What to call it (optional)" value={name} autocomplete="off" onInput={(e) => setName(e.currentTarget.value)} />
+      <button class="btn btn-primary" disabled={!!busy || !at.trim()}>{busy === 'add' ? 'Asking it for its models…' : 'Add this server'}</button>
+      <p class="note small">Ollama, vLLM, LM Studio and llama.cpp work, and services such as Hugging Face (https://router.huggingface.co/v1). The key goes in this Mac's keychain.</p>
+    </form>
+    {bad && <p class="form-error" role="alert">{bad}</p>}
+  </>
 }
 
 // Clusters are the ones found in the usual places; another file only when asked for.

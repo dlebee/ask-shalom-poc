@@ -64,15 +64,21 @@ func modelOf(s acp.Settings) string {
 		}
 	}
 	effort := ""
-	if e := s.Get(effortID); e != nil {
+	if e := effortOf(s); e != nil {
 		effort = e.Value
 	} else if f := inName.FindStringSubmatch(m.Value); f != nil {
 		effort = f[1]
 	}
-	if effort != "" {
+	if effort != "" && effort != "default" {
 		name += " (" + effort + ")"
 	}
 	return name
 }
 
-const effortID = "reasoning_effort"
+// effortOf is the setting for how hard it thinks: Grok Build's name for it, or OpenCode's.
+func effortOf(s acp.Settings) *acp.Setting {
+	if e := s.Get("reasoning_effort"); e != nil {
+		return e
+	}
+	return s.Get("effort")
+}

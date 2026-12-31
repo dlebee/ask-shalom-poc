@@ -37,6 +37,7 @@ type state struct {
 
 	mu        sync.Mutex
 	conn      *acp.Conn
+	with      string // the version of its env
 	signedOut bool
 	convs     map[string]*conv
 	settings  acp.Settings // of the last conversation opened: what can be chosen
@@ -96,28 +97,52 @@ func (p *Program) connect(ctx context.Context) (*acp.Conn, error) {
 	p.starting.Lock()
 	defer p.starting.Unlock()
 	p.mu.Lock()
-	c := p.conn
+	c, with := p.conn, p.with
 	p.mu.Unlock()
+	now := ""
+	if p.version != nil {
+		now = p.version()
+	}
 	if c != nil {
 		select {
 		case <-c.Gone():
 		default:
-			return c, nil
+			if with == now || p.busy() {
+				return c, nil
+			}
+			c.Stop() // it only reads that when it starts; what is said is kept
 		}
 	}
 	command, err := p.command()
 	if err != nil {
 		return nil, err
 	}
-	me, err := acp.Start(ctx, acp.Options{Command: command, Dir: p.home,
+	var env []string
+	if p.env != nil {
+		if env, err = p.env(ctx); err != nil {
+			return nil, err
+		}
+	}
+	me, err := acp.Start(ctx, acp.Options{Command: command, Dir: p.home, Env: env,
 		Update: p.update, Ask: p.ask})
 	if err != nil {
 		return nil, p.say(err, "")
 	}
 	p.mu.Lock()
-	p.conn, p.signedOut = me, !me.SignedIn
+	p.conn, p.with, p.signedOut = me, now, !me.SignedIn
 	p.mu.Unlock()
 	return me, nil
+}
+
+func (p *Program) busy() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, k := range p.convs {
+		if k.running {
+			return true
+		}
+	}
+	return false
 }
 
 // say puts a problem in the owner's words.

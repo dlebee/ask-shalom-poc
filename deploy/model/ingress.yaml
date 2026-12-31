@@ -1,0 +1,63 @@
+# An ingress class "public" whose nginx runs in a small VM, for a worker without the docker runtime.
+# With docker there, `kvo ingress install --class public --public --host NAME=ask-shalom-model` does the same.
+# @HOST@ is the worker @NAME@ leads to; its ports 80 and 443 must be free.
+apiVersion: kevaso/v1
+kind: Silo
+metadata:
+  name: ingress-public
+  namespace: kevaso-system
+spec:
+  runtime: cloud-hypervisor
+  vm:
+    image: ubuntu-24.04
+  placement:
+    hostSelector:
+      kevaso.com/hostname: "@HOST@"
+  resources:
+    requests:
+      cpu: "1"
+      memory: 1Gi
+  disk:
+    size: 10Gi
+  ports:
+    - name: http
+      port: 80
+    - name: https
+      port: 443
+  services:
+    - type: HostPort
+      hostPort:
+        worker: external
+      ports:
+        - port: http
+        - port: https
+  init:
+    steps:
+      - name: nginx
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod +x /usr/sbin/policy-rc.d # the daemon below starts it
+          apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq nginx-light
+          rm -f /etc/nginx/sites-enabled/default
+          systemctl disable nginx 2>/dev/null || true
+  daemons:
+    - name: nginx
+      run: exec nginx -g 'daemon off;'
+---
+apiVersion: kevaso/v1
+kind: IngressClass
+metadata:
+  name: public
+spec:
+  public: true
+  controller:
+    driver: nginx
+    options:
+      user: www-data
+    namespace: kevaso-system
+    silo: ingress-public
+  hosts:
+    - host: "@NAME@"
+      namespaces:
+        - ask-shalom-model

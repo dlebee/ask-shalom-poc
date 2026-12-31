@@ -29,6 +29,14 @@ agent or session can start on a model of its own.
 Settings live in `~/Library/Application Support/Ask Shalom/settings[-fake|-demo].json`
 (`ASKSHALOM_SETTINGS` overrides). They hold only target refs, theme and voice choices.
 
+## Open models
+
+**Add a target › Open models** shows the sessions of OpenCode (`brew install opencode`) on this Mac. Their models are those of the
+servers you add there, by address and key, and of this Mac's Ollama. The addresses are in `~/.shalom/opencode/servers.json`, the
+keys in the keychain (`target/local/openmodels`). OpenCode gets both when it starts, so its own configuration stays as it is, and it
+asks before it changes a file or runs a command (`target/local/acpagent/opencode.go`). A server of your own in Kevaso:
+[deploy/model](../deploy/model/README.md).
+
 ## Voice
 
 A call belongs to no chat: "Talk to Shalom" in the top bar starts one for all agents, and it has a strip under the

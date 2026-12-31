@@ -20,6 +20,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
 	"github.com/dlebee/ask-shalom-poc/target"
+	"github.com/dlebee/ask-shalom-poc/target/local/openmodels"
 )
 
 // Wiring is the one switch between fake and real data. The UI only ever talks to Backend, and
@@ -41,6 +42,8 @@ type Wiring struct {
 	NewModel func(session.ModelPick) (shalom.Model, func(), error)
 	// Ollama sets where local models run; with check, it has to answer.
 	Ollama func(ctx context.Context, addr string, check bool) error
+	// Servers are where OpenCode's open models run. nil: none can be added.
+	Servers *openmodels.Servers
 	// Background is the model for small jobs about what sessions said (shalom/background): the one picked for them, else
 	// one on this machine. nil: none.
 	Background func(pick, shaloms session.ModelPick) (shalom.Model, error)
@@ -93,6 +96,8 @@ func ProgramLabel(kind string) string {
 		return "ChatGPT"
 	case "cursor":
 		return "Cursor"
+	case "opencode":
+		return "OpenCode"
 	}
 	return kind
 }

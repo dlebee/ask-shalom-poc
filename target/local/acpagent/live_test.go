@@ -12,8 +12,8 @@ import (
 	"github.com/dlebee/ask-shalom-poc/session"
 )
 
-// With the real program, in a folder that is thrown away and a few short turns: LOCAL_ACP=cursor or grok. It must be
-// signed in. The conversation stays in the program's own list: Cursor can't delete one.
+// With the real program, in a folder that is thrown away and a few short turns: LOCAL_ACP=cursor, grok or opencode. It must be
+// signed in; OpenCode takes the first model of the first server that was added, and LOCAL_ACP_SLOW=10m gives a slow one time. The conversation stays in the program's own list: Cursor can't delete one.
 func TestForReal(t *testing.T) {
 	var p *Program
 	switch os.Getenv("LOCAL_ACP") {
@@ -24,8 +24,14 @@ func TestForReal(t *testing.T) {
 		p.command = func() ([]string, error) { return acp.Cursor(bin[0], true), nil } // the folder is the test's own
 	case "grok":
 		p = Grok()
+	case "opencode":
+		p = OpenCode()
 	default:
 		t.Skip("LOCAL_ACP")
+	}
+	patience := 40 * time.Second
+	if d, err := time.ParseDuration(os.Getenv("LOCAL_ACP_SLOW")); err == nil {
+		patience = d
 	}
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	_ = exec.Command("git", "init", "-q", dir).Run()
@@ -42,7 +48,7 @@ func TestForReal(t *testing.T) {
 	ok(t, err)
 	wait := func(states ...string) session.Session {
 		t.Helper()
-		for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 			l, err := c.List(t.Context())
 			ok(t, err)
 			for _, x := range l {
@@ -85,7 +91,7 @@ func TestForReal(t *testing.T) {
 		}
 	}
 	ok(t, c.Send(t.Context(), s.Name, "Write the numbers 1 to 500, each on its own line, no tools."))
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && !strings.Contains(said(t, c, s.Name), "\n2"); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(patience / 2); time.Now().Before(end) && !strings.Contains(said(t, c, s.Name), "\n2"); time.Sleep(20 * time.Millisecond) {
 	}
 	ok(t, c.SendNow(t.Context(), s.Name, "Which word should you remember? Only that word."))
 	wait("idle")

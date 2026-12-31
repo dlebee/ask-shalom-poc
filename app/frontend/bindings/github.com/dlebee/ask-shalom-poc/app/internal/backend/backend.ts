@@ -32,6 +32,9 @@ import * as shalom$0 from "../../../shalom/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as target$0 from "../../../target/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as openmodels$0 from "../../../target/local/openmodels/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -49,6 +52,13 @@ export function AddComputer(): $CancellablePromise<$models.Settings> {
  */
 export function AddHere(kind: string): $CancellablePromise<void> {
     return $Call.ByID(724356217, kind);
+}
+
+/**
+ * AddModelServer keeps a server that answers with its models. The key goes to the Mac's keychain.
+ */
+export function AddModelServer(name: string, address: string, key: string): $CancellablePromise<openmodels$0.Server> {
+    return $Call.ByID(3707036767, name, address, key);
 }
 
 /**
@@ -353,6 +363,13 @@ export function LiveSound($from: number, loud: boolean): $CancellablePromise<sha
 }
 
 /**
+ * ModelServers are the servers with open models that OpenCode's sessions can use. Their keys don't come here.
+ */
+export function ModelServers(): $CancellablePromise<openmodels$0.Server[] | null> {
+    return $Call.ByID(4071599967);
+}
+
+/**
  * Mute has a call not hear you, until it is turned off or the call ends. You still hear it, and what you said before
  * goes on its way.
  */
@@ -469,6 +486,10 @@ export function ReadAnswer(p: $models.PaneRef): $CancellablePromise<void> {
 
 export function RemoveLink(): $CancellablePromise<string> {
     return $Call.ByID(273229412);
+}
+
+export function RemoveModelServer(url: string): $CancellablePromise<void> {
+    return $Call.ByID(1984826086, url);
 }
 
 export function RemoveTarget(name: string): $CancellablePromise<$models.Settings> {

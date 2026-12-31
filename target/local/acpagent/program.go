@@ -1,4 +1,4 @@
-// Package acpagent is Cursor's and Grok Build's agent programs on this computer, both through the Agent Client Protocol.
+// Package acpagent is Cursor's, Grok Build's and OpenCode's agent programs on this computer, all through the Agent Client Protocol.
 // The conversations are the owner's own in that program; the ones gone on with here run in one process of it, under the
 // permissions the owner gave the program. What those don't cover is asked, or checked by the program itself (asks.go).
 package acpagent
@@ -16,6 +16,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 	"github.com/dlebee/ask-shalom-poc/target"
 	"github.com/dlebee/ask-shalom-poc/target/local/here"
+	"github.com/dlebee/ask-shalom-poc/target/local/openmodels"
 )
 
 const (
@@ -26,8 +27,11 @@ const (
 type Program struct {
 	kind, name string
 	command    func() ([]string, error)
-	auto       bool   // it can check its steps by itself instead of asking (asks.go)
-	trust      string // what to do about a folder it doesn't trust yet
+	auto       bool                                    // it can check its steps by itself instead of asking (asks.go)
+	trust      string                                  // what to do about a folder it doesn't trust yet
+	env        func(context.Context) ([]string, error) // nil: this program's
+	version    func() string                           // of what env gives; nil: that doesn't change
+	servers    *openmodels.Servers                     // OpenCode's
 
 	home string
 	temp []string // conversations in these folders aren't the owner's work

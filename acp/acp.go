@@ -203,7 +203,7 @@ func (c *Conn) greet(ctx context.Context) error {
 	// Grok wants to be told to use the sign-in it has. The other ways to sign in open a browser: never from here.
 	c.SignedIn = len(v.Auth) == 0
 	for _, m := range v.Auth {
-		c.SignedIn = c.SignedIn || m.ID == "cached_token" || m.ID == "cursor_login"
+		c.SignedIn = c.SignedIn || m.ID == "cached_token" || m.ID == "cursor_login" || m.ID == "opencode-login" // OpenCode needs none for a model with a key
 	}
 	for _, m := range v.Auth {
 		if m.ID == "cached_token" {

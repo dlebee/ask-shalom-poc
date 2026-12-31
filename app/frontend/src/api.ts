@@ -16,6 +16,7 @@ export type { Size } from '../bindings/github.com/dlebee/ask-shalom-poc/api/v1'
 export type { File } from '../bindings/github.com/dlebee/ask-shalom-poc/files'
 export type { Message, Model, ModelPick, Used, Workspace } from '../bindings/github.com/dlebee/ask-shalom-poc/session'
 export type { Health, Host, Ref } from '../bindings/github.com/dlebee/ask-shalom-poc/target'
+export type { Server as ModelServer } from '../bindings/github.com/dlebee/ask-shalom-poc/target/local/openmodels'
 
 export function on<T>(name: string, cb: (data: T) => void): () => void {
   return Events.On(name as never, (e: { data: unknown }) => cb(e.data as T))

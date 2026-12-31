@@ -16,6 +16,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/pictures"
 	"github.com/dlebee/ask-shalom-poc/session"
 	"github.com/dlebee/ask-shalom-poc/shalom"
+	"github.com/dlebee/ask-shalom-poc/target/local/openmodels"
 )
 
 // Wiring is everything fake. seed starts the fake clusters with a few agents and sessions.
@@ -38,6 +39,7 @@ func Wiring(seed bool) backend.Wiring {
 		ClaudeDir: own,
 		Ollama:    func(context.Context, string, bool) error { return nil },
 		Programs:  Programs,
+		Servers:   &openmodels.Servers{File: filepath.Join(own, "servers.json"), Keys: keys{}},
 		Usage: func(context.Context) []usage.Account {
 			at := time.Now().Add(31 * time.Hour).UnixMilli()
 			return []usage.Account{{Name: "Claude", Plan: "Max", Limits: []usage.Limit{{Name: "5 hours", Percent: 22, Resets: time.Now().Add(2 * time.Hour).UnixMilli()}, {Name: "Week", Percent: 73, Resets: at}, {Name: "Week, Fable", Percent: 78, Resets: at}}}, {Name: "ChatGPT", Plan: "Pro", Limits: []usage.Limit{{Name: "Week", Percent: 1, Resets: at}}}, {Name: usage.Grok, SignIn: true, Limits: []usage.Limit{}}}
@@ -50,6 +52,12 @@ func Wiring(seed bool) backend.Wiring {
 		},
 	}
 }
+
+// keys is a keychain that forgets.
+type keys map[string]string
+
+func (k keys) Get(_ context.Context, at string) (string, error) { return k[at], nil }
+func (k keys) Set(_ context.Context, at, key string) error      { k[at] = key; return nil }
 
 // keeper is a credential-vault with one closed vault.
 type keeper struct{ open atomic.Bool }

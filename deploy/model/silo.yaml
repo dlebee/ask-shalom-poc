@@ -1,0 +1,108 @@
+# An Ollama behind a key, in a Kevaso silo, for agents elsewhere that use open models. See README.md here.
+# The cluster's Ingress does HTTPS. It can't ask for a key and neither can Ollama, so a small Caddy in the silo does.
+# @HOST@ is the worker it runs on, @NAME@ the public name of the Ingress, @MODELS@ what it has.
+apiVersion: kevaso/v1
+kind: Namespace
+metadata:
+  name: ask-shalom-model
+---
+apiVersion: kevaso/v1
+kind: Silo
+metadata:
+  name: model
+  namespace: ask-shalom-model
+spec:
+  runtime: cloud-hypervisor
+  vm:
+    image: ubuntu-24.04
+  placement:
+    hostSelector:
+      kevaso.com/hostname: "@HOST@"
+  resources:
+    requests:
+      cpu: "4" # as many threads: more than the machine has cores is slower
+      memory: 25Gi
+  disk:
+    size: 80Gi
+  ports:
+    - name: http
+      port: 8080
+  services:
+    - name: model
+      ports:
+        - port: http
+  init:
+    timeout: 25m
+    steps:
+      - name: programs
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update -q && apt-get install -yq zstd curl openssl
+          cd "$(mktemp -d)"
+          curl -fsSLO https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-linux-amd64.tar.zst
+          curl -fsSL https://github.com/ollama/ollama/releases/download/v0.40.26/sha256sum.txt | grep '/ollama-linux-amd64.tar.zst$' | sed 's#\./##' | sha256sum -c
+          tar --zstd -xf ollama-linux-amd64.tar.zst -C /usr/local
+          curl -fsSLO https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz
+          curl -fsSL https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_checksums.txt | grep ' caddy_2.11.9_linux_amd64.tar.gz$' | sha512sum -c
+          tar -xzf caddy_2.11.9_linux_amd64.tar.gz -C /usr/local/bin caddy
+      - name: key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /etc/model && chmod 700 /etc/model
+          [ -s /etc/model/key ] || (umask 077; openssl rand -hex 32 > /etc/model/key)
+          cat > /etc/model/Caddyfile <<'C'
+          {
+            admin off
+            auto_https off
+          }
+          :8080 {
+            @no not header Authorization "Bearer {$MODEL_KEY}"
+            @use path /v1/chat/completions /v1/completions /v1/responses /v1/messages /v1/models /v1/models/* /api/chat /api/generate /api/tags /api/show /api/ps /api/version
+            route { # in this order: Caddy would else put the proxy before the question for the key
+              respond @no "no key" 401
+              reverse_proxy @use 127.0.0.1:11434 {
+                header_up Host localhost:11434
+                header_up -Authorization
+                flush_interval -1
+              }
+              respond "not here" 404
+            }
+          }
+          C
+  daemons:
+    - name: ollama
+      run: |
+        export HOME=/root OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS=/var/lib/ollama OLLAMA_CONTEXT_LENGTH=32768 OLLAMA_KEEP_ALIVE=24h
+        export OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 OLLAMA_NO_CLOUD=1
+        exec /usr/local/bin/ollama serve
+    - name: key
+      run: |
+        export HOME=/root MODEL_KEY="$(cat /etc/model/key)"
+        exec /usr/local/bin/caddy run --config /etc/model/Caddyfile --adapter caddyfile
+    - name: models
+      restart: onFailure
+      run: |
+        export HOME=/root OLLAMA_HOST=127.0.0.1:11434
+        for m in @MODELS@; do /usr/local/bin/ollama pull "$m" >/var/log/model-pull.log 2>&1 || exit 1; done
+---
+apiVersion: kevaso/v1
+kind: Ingress
+metadata:
+  name: model
+  namespace: ask-shalom-model
+  annotations:
+    nginx/buffering: "false"
+    nginx/proxy-read-timeout: 30m
+    nginx/proxy-body-size: 64m
+spec:
+  ingressClass: public
+  hosts:
+    - "@NAME@"
+  tls:
+    issuer: letsencrypt
+  rules:
+    - service:
+        name: model
+        port: http
