@@ -1,6 +1,6 @@
 // What you can do with a robot in 3D, in a ring around it, once you click it.
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { Backend } from '../api'
 import type { AppInfo, PaneRef, SessionView } from '../api'
 import { ChatIcon, CheckIcon, DotsIcon, ForkIcon, MicIcon, PenIcon, SnoozeIcon } from '../icons'
@@ -29,24 +29,70 @@ function verdict(s: SessionView, last: string): { how: 'you' | 'busy' | 'calm' |
   return { how: 'calm', text: 'Stopped, nothing needed from you' }
 }
 
+// How big you like the small window. It gets less where the view has no room for that.
+const usual = { w: 460, h: 430 }, least = { w: 320, h: 200 }
+let liked = usual
+try { liked = { ...usual, ...JSON.parse(localStorage.getItem('wheel.size') ?? '{}') } } catch { /* the usual one */ }
+const pins = new WeakMap<HTMLElement, { l: number; t: number }>() // once you size it: where its top left corner stays
+
+const keep = (at: number, from: number, to: number) => Math.max(from, Math.min(Math.max(from, to), at))
+
 // followRobot keeps the ring around its robot with the session's small window beside it, or under it without the room for
 // that, and all of it in the view. It gives how far off the robot that is.
 export function followRobot(el: HTMLElement, { body: b }: Spot, wide: number, high: number) {
   const half = Math.min(90, Math.hypot(b.r - b.l, b.b - b.t) / 2), r = Math.max(80, half + 38), side = r + 44
-  const keep = (at: number, from: number, to: number) => Math.max(from, Math.min(Math.max(from, to), at))
-  const mx = (b.l + b.r) / 2, my = (b.t + b.b) / 2, w = Math.min(460, wide - 16)
-  const right = keep(mx, side, wide - side - w - 8), left = keep(mx, side + w + 8, wide - side), beside = wide >= 2 * side + w + 8
+  const mx = (b.l + b.r) / 2, my = (b.t + b.b) / 2, pin = pins.get(el), room = wide - 2 * side - 16
+  const spare = (w: number) => Math.min(260, Math.max(0, room - w)) // left free on the right, to make it wider
   // Where it was put it stays: the robot moves a little while you read.
-  if (!beside) el.dataset.at = 'under'
-  else if (!el.dataset.at || el.dataset.at === 'under') el.dataset.at = Math.abs(right - mx) <= Math.abs(left - mx) ? 'right' : 'left'
-  const at = el.dataset.at, h = at === 'under' ? keep(high - 2 * side - 16, 190, 340) : keep(high - 24, 190, 430)
-  const x = at === 'right' ? right : at === 'left' ? left : keep(mx, side, wide - side)
-  const y = keep(my, r + 40, high - (at === 'under' ? side + h + 8 : r + 40))
-  const wx = at === 'right' ? side : at === 'left' ? -side - w : keep(-w / 2, 8 - x, wide - w - 8 - x), wy = at === 'under' ? side : keep(-h / 2, 8 - y, high - h - 12 - y)
+  if (room < usual.w && !pin) el.dataset.at = 'under'
+  else if (!el.dataset.at || el.dataset.at === 'under' && !pin) {
+    const w = Math.min(liked.w, room), grow = spare(w)
+    el.dataset.at = Math.abs(keep(mx, side, wide - side - w - 8 - grow) - mx) <= Math.abs(keep(mx, side + w + 8, wide - side - grow) - mx) ? 'right' : 'left'
+  }
+  const at = el.dataset.at, under = at === 'under'
+  let w = keep(liked.w, least.w, under ? wide - 16 : room), h = keep(liked.h, least.h, under ? high - 2 * side - 16 : high - 24)
+  if (pin) {
+    w = keep(liked.w, least.w, wide - pin.l - 8 - (at === 'left' ? 2 * side : 0))
+    h = keep(liked.h, least.h, high - pin.t - 12)
+  }
+  let x = at === 'right' ? keep(mx, side, wide - side - w - 8 - spare(w)) : at === 'left' ? keep(mx, side + w + 8, wide - side - spare(w)) : keep(mx, side, wide - side)
+  const y = keep(my, r + 40, high - (under ? side + (pin ? least.h : h) + 8 : r + 40))
+  if (pin && !under) x = at === 'right' ? pin.l - side : pin.l + w + side // the ring makes room, or stays
+  const wx = pin ? pin.l - x : at === 'right' ? side : at === 'left' ? -side - w : keep(-w / 2, 8 - x, wide - w - 8 - x)
+  const wy = pin ? pin.t - y : under ? side : keep(-h / 2, 8 - y, high - h - 12 - y)
   el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
   for (const [k, v] of Object.entries({ r, w, h, wx, wy })) el.style.setProperty(`--${k}`, `${v.toFixed(0)}px`)
   el.style.visibility = 'visible'
   return { x: x - mx, y: y - my }
+}
+
+// Corner makes the small window bigger or smaller, by its bottom right corner.
+function Corner({ of }: { of: { current: HTMLDivElement | null } }) {
+  const from = useRef<{ x: number; y: number; w: number; h: number } | null>(null)
+  const win = () => of.current!.querySelector<HTMLElement>('.wheel-win')!
+  const hold = () => {
+    const a = win().getBoundingClientRect(), b = of.current!.parentElement!.getBoundingClientRect()
+    if (!pins.has(of.current!)) pins.set(of.current!, { l: a.left - b.left, t: a.top - b.top })
+    return a
+  }
+  const size = (w: number, h: number) => { liked = { w: Math.round(Math.max(least.w, w)), h: Math.round(Math.max(least.h, h)) }; of.current!.dataset.size = `${liked.w} ${liked.h}` }
+  const save = () => { // what fitted, not how far the mouse went
+    const a = win()
+    size(a.offsetWidth, a.offsetHeight)
+    localStorage.setItem('wheel.size', JSON.stringify(liked))
+  }
+  const keys: Record<string, [number, number]> = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }
+  return (
+    <button type="button" class="wheel-corner" aria-label="Size of this window: drag, or use the arrow keys" title="Drag to make it bigger or smaller. Double-click for the usual size"
+      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const a = hold(); from.current = { x: e.clientX, y: e.clientY, w: a.width, h: a.height } }}
+      onPointerMove={(e) => { const f = from.current; if (f) size(f.w + e.clientX - f.x, f.h + e.clientY - f.y) }}
+      onPointerUp={() => { if (from.current) save(); from.current = null }}
+      onPointerCancel={() => { from.current = null }}
+      onDblClick={() => { pins.delete(of.current!); size(usual.w, usual.h); localStorage.removeItem('wheel.size') }}
+      onKeyDown={(e) => { const k = keys[e.key]; if (!k) return; e.preventDefault(); const a = hold(); size(a.width + k[0], a.height + k[1]); localStorage.setItem('wheel.size', JSON.stringify(liked)) }}>
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M9 1 1 9M9 5.5 5.5 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
+    </button>
+  )
 }
 
 const drafts = new Map<string, string>() // what you were writing to a session when its window went away
@@ -129,6 +175,7 @@ export function Wheel({ of, info, pane, own, s, doing, forks, forksOpen, onForks
         {error && <p class="form-error" role="alert">{error}</p>}
         <Composer key={talks} info={info} to={pane} typing={typing} placeholder={`Message ${s.name}`} text={text} setText={setText} onSend={(t) => send(t)} listen={talks > 0}
           onLater={own && talk?.state === 'running' ? (t) => send(t, true) : undefined} />
+        <Corner of={of} />
       </section>
     </div>
   )

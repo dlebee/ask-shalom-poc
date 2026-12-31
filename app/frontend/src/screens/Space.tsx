@@ -137,7 +137,7 @@ export default function SpaceView({ onNew, info, agents, byFolder, time, picked,
         }
         const mid = ring.current && spots.find((p) => p.key === ringed.current)
         if (mid) {
-          const off = followRobot(ring.current!, mid, el.clientWidth, el.clientHeight), what = `${ringed.current} ${ring.current!.dataset.at}`
+          const off = followRobot(ring.current!, mid, el.clientWidth, el.clientHeight), what = `${ringed.current} ${ring.current!.dataset.at} ${ring.current!.dataset.size}`
           if (space.current?.still) { // it has come closer
             if (nudged.current.what !== what) nudged.current = { what, times: 0 }
             // The robot comes to its ring. The first step is a little short, or long: how far it goes depends on how deep it stands.
