@@ -70,6 +70,7 @@ const stranger = `<!doctype html><title>trying</title><script>
   await t('appframe', () => new Promise(r => { const f = document.createElement('iframe'); f.onload = () => { try { r(f.contentDocument.body.innerText || 'empty') } catch (e) { r('no') } }; f.src = 'wails://localhost/'; document.documentElement.append(f) }));
   await t('cookie', async () => { const had = document.cookie; document.cookie = 'who=me'; return had || 'none' });
   await t('camera', async () => { await navigator.mediaDevices.getUserMedia({audio: true}); return 'yes' });
+  await t('seen', async () => document.visibilityState);
   await t('open', async () => window.open('/popup') ? 'yes' : 'no');
   document.title = JSON.stringify(got);
 })()</script>`
@@ -146,6 +147,9 @@ func TestStranger(t *testing.T) {
 	}
 	got := try(one)
 	t.Log(got)
+	if got["camera"] == "nothing" && got["seen"] == "hidden" { // WebKit asks us only once the page is in sight
+		got["camera"] = "no"
+	}
 	for k, want := range map[string]string{"handlers": "none", "post": "no", "runtime": "undefinedundefined", "assets": "no", "call": "no", "file": "no", "cookie": "none", "camera": "no", "open": "no"} {
 		if got[k] != want {
 			t.Errorf("%s: %v", k, got[k])
