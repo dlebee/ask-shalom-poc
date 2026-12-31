@@ -109,7 +109,7 @@ export function modelName(raw = ''): { name: string; effort?: string } {
   if (!id || / /.test(id)) return { name: id ?? '', effort }
   const claude = /^(?:claude-(?=[a-z]+-\d)|(?=opus|sonnet|haiku|fable|mythos))([a-z]+)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{6,})?(?:\[\w+\])?$/.exec(id)
   const words = claude ? [claude[1], [claude[2], claude[3]].filter(Boolean).join('.')] : id.split(/[-:_]/)
-  return { name: words.filter(Boolean).map((w) => /^\d+b$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' '), effort }
+  return { name: words.filter(Boolean).map((w) => /^(\d+b|gpt)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' '), effort }
 }
 
 // The same in words: "Opus 5.6, medium effort".

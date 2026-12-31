@@ -24,6 +24,7 @@ type statistics struct {
 
 type agentStats struct {
 	of       PaneRef
+	program  StatsProgram
 	sessions []session.Stats
 }
 
@@ -46,6 +47,18 @@ type StatsView struct {
 	Total    session.Used `json:"total"`
 	Helpers  session.Used `json:"helpers"`
 	Sessions []StatsRow   `json:"sessions"`
+	// Programs are all that have numbers, of all times. Only is the one shown, "" for all of them.
+	Programs []StatsProgram `json:"programs"`
+	Only     string         `json:"only"`
+	// Calls are those with GPT Live, which take of the ChatGPT plan.
+	Calls CallStats `json:"calls"`
+}
+
+// StatsProgram is an agent whose sessions are counted.
+type StatsProgram struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Kind  string `json:"kind"`
 }
 
 // StatsBar is one day, or a week in a long period.
@@ -84,25 +97,37 @@ type SessionStats struct {
 // longPeriod: from here on a bar is a week.
 const longPeriod = 100
 
-// Statistics is what is known now, for the last days (0: all). It never waits: what is old is read anew behind it, and
+// Statistics is what is known now, for the last days (0: all), of one program or of all (""). It never waits: what is old is read anew behind it, and
 // EventStats tells how that goes.
-func (b *Backend) Statistics(days int) StatsView {
+func (b *Backend) Statistics(days int, only string) StatsView {
 	b.readStats()
+	calls := b.calls.all()
 	b.stats.mu.Lock()
 	defer b.stats.mu.Unlock()
-	v := b.stats.view(days, time.Now())
+	v := b.stats.view(days, only, time.Now())
+	v.Calls = callsFrom(calls, v.From)
 	return v
 }
 
-func (s *statistics) view(days int, now time.Time) StatsView {
-	v := StatsView{Progress: s.progress, Bars: []StatsBar{}, Models: []string{}, Sessions: []StatsRow{}}
+func (s *statistics) view(days int, only string, now time.Time) StatsView {
+	v := StatsView{Progress: s.progress, Bars: []StatsBar{}, Models: []string{}, Sessions: []StatsRow{}, Programs: []StatsProgram{}}
+	for _, a := range s.all {
+		if len(a.sessions) > 0 {
+			v.Programs = append(v.Programs, a.program)
+		}
+	}
+	sort.Slice(v.Programs, func(i, j int) bool { return v.Programs[i].Label < v.Programs[j].Label })
+	all := s.all
+	if a, ok := all[only]; ok && len(a.sessions) > 0 {
+		all, v.Only = map[string]agentStats{only: a}, only
+	}
 	if !s.at.IsZero() {
 		v.At = s.at.UnixMilli()
 	}
 	today := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location()) // noon: no clock change moves it to another day
 	first := today
 	var ever session.Used
-	for _, a := range s.all {
+	for _, a := range all {
 		for _, x := range a.sessions {
 			for _, by := range []map[string]session.Used{x.Days, x.HelperDays} {
 				for d, u := range by {
@@ -138,7 +163,7 @@ func (s *statistics) view(days int, now time.Time) StatsView {
 		}
 		v.Bars = append(v.Bars, StatsBar{Day: d.Format(time.DateOnly), Days: n})
 	}
-	for _, a := range s.all {
+	for _, a := range all {
 		for _, x := range a.sessions {
 			var own, helpers session.Used
 			last := ""
@@ -246,7 +271,7 @@ func (b *Backend) readStats() {
 			if s.all == nil {
 				s.all = map[string]agentStats{}
 			}
-			s.all[statsKey(p)] = agentStats{p, ss}
+			s.all[statsKey(p)] = agentStats{p, StatsProgram{statsKey(p), a.ProgramLabel, a.Program}, ss}
 			s.mu.Unlock()
 		}
 		s.mu.Lock()

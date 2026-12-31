@@ -132,6 +132,9 @@ func main() {
 	}
 	w := wiring()
 	var window *application.WebviewWindow
+	if home, err := os.UserHomeDir(); err == nil && w.Mode == "real" {
+		w.CallsFile = filepath.Join(home, ".shalom", "statistics", "calls.json")
+	}
 	if w.Door = os.Getenv("ASKSHALOM_DOOR"); w.Mode == "real" {
 		w.Door = home
 	}

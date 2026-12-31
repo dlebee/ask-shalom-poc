@@ -17,6 +17,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/target"
 	"github.com/dlebee/ask-shalom-poc/target/local/here"
 	"github.com/dlebee/ask-shalom-poc/target/local/openmodels"
+	"github.com/dlebee/ask-shalom-poc/target/local/tally"
 )
 
 const (
@@ -38,6 +39,8 @@ type Program struct {
 	dir  string   // for the app's files about them
 	now  func() time.Time
 
+	counts tally.Book
+
 	state
 }
 
@@ -45,6 +48,7 @@ func newProgram(kind, name string) *Program {
 	home, _ := os.UserHomeDir()
 	p := &Program{kind: kind, name: name, home: here.Real(home), dir: filepath.Join(home, ".shalom", kind), now: time.Now,
 		temp: []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())}}
+	p.counts.Path = filepath.Join(home, ".shalom", "statistics", kind+".json")
 	p.convs = map[string]*conv{}
 	p.ids = map[string]string{}
 	return p

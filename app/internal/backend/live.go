@@ -143,8 +143,11 @@ func (b *Backend) liveCall(ctx context.Context, run *voiceRun) {
 	if run.to != nil {
 		c.With = run.to.Agent
 	}
+	meter := &callMeter{b: b}
+	defer meter.end()
 	c.State = func(s shalom.LiveState) {
 		change(func() { run.live = s })
+		meter.at(s)
 		if s.Phase == "listening" && run.to != nil && !greeted { // a question already waiting is said first
 			greeted = true
 			go func() {

@@ -25,6 +25,7 @@ import (
 	"github.com/dlebee/ask-shalom-poc/shalom/cli"
 	"github.com/dlebee/ask-shalom-poc/target"
 	"github.com/dlebee/ask-shalom-poc/target/local/here"
+	"github.com/dlebee/ask-shalom-poc/target/local/tally"
 )
 
 const (
@@ -91,11 +92,13 @@ type codex struct {
 	live    map[string]*live
 	windows map[string]*session.Context
 	asksOf  map[string]howAsked // as in asksFile, once read
+
+	counts tally.Book
 }
 
 func newCodex() *codex {
 	home, _ := os.UserHomeDir()
-	return &codex{home: here.Real(home), pics: filepath.Join(home, ".shalom", "codex", "pictures"), ids: map[string]string{}, live: map[string]*live{}, windows: map[string]*session.Context{},
+	return &codex{counts: tally.Book{Path: filepath.Join(home, ".shalom", "statistics", "codex.json")}, home: here.Real(home), pics: filepath.Join(home, ".shalom", "codex", "pictures"), ids: map[string]string{}, live: map[string]*live{}, windows: map[string]*session.Context{},
 		temp: []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders", filepath.Clean(os.TempDir())},
 		start: func(ctx context.Context, said func(appserver.Event)) (server, error) {
 			return appserver.Start(ctx, home, said)

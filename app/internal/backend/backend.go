@@ -127,6 +127,7 @@ type Backend struct {
 	follows  follows // progress.go
 	plans    plans   // usage.go
 	stats    statistics
+	calls    calls
 	ctx      context.Context // until the app stops
 	drops    drops           // drops.go
 
@@ -143,6 +144,7 @@ func New(w Wiring, settingsPath string) (*Backend, error) {
 		return nil, err
 	}
 	b := &Backend{w: w, st: st, model: w.Model, release: func() {}, fl: newFleet(w.Open), last: map[string]string{}, since: map[string]time.Time{}, given: map[string]bool{}, quiet: map[string]time.Time{}, waiters: map[string]int{}, said: map[string]time.Time{}, starting: map[string]time.Time{}, emit: func(string, any) {}}
+	b.calls.path, b.calls.list = w.CallsFile, w.Calls
 	b.browser = browser.New(w.Window, application.InvokeSync, func(s browser.State) { b.emit(EventBrowser, s) })
 	b.devices = simulator.New(simulator.Found)
 	b.firstModel()

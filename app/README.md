@@ -47,6 +47,10 @@ For sessions on the user's other computers there is **Reach my other computers**
 that session to Claude's Remote Control (`target/local/claude/remote.go`), which also puts it within reach of claude.ai and the
 Claude app. While it is connected it stays for up to an hour after its last answer, so that others can write to it.
 
+## Statistics
+
+What Claude Code, ChatGPT (Codex) and Grok Build used on this Mac, counted from the files they keep: only numbers and the names of sessions are kept, in `~/.shalom/statistics`, and they stay when a conversation is deleted. Calls with GPT Live are measured by the app itself: how long each was, and the ChatGPT plan's percentage just before and a minute after. OpenAI doesn't tell what calls take apart from the rest.
+
 ## Programs of the Mac
 
 Ask Shalom to show a program ("show the office software", "bring Ask Shalom to the front") and it comes forward (`internal/desktop`).

@@ -757,11 +757,11 @@ export function StartSession(p: $models.PaneRef, prompt: string, workspace: stri
 }
 
 /**
- * Statistics is what is known now, for the last days (0: all). It never waits: what is old is read anew behind it, and
+ * Statistics is what is known now, for the last days (0: all), of one program or of all (""). It never waits: what is old is read anew behind it, and
  * EventStats tells how that goes.
  */
-export function Statistics(days: number): $CancellablePromise<$models.StatsView> {
-    return $Call.ByID(1446237239, days);
+export function Statistics(days: number, only: string): $CancellablePromise<$models.StatsView> {
+    return $Call.ByID(1446237239, days, only);
 }
 
 export function StopLearning(): $CancellablePromise<void> {

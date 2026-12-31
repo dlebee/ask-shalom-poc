@@ -953,6 +953,9 @@ select.select { -webkit-appearance: none; appearance: none; padding-right: 30px;
 .stats-share i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--series-none); }
 .stats-more { margin-top: 6px; }
 .stats-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.stats-choices { flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.stats-calls { width: auto; }
+.stats-calls td.muted { color: var(--muted); padding-left: 14px; }
 .stats-tools { table-layout: fixed; }
 .stats-tools th { width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stats-tools .n { width: 74px; }

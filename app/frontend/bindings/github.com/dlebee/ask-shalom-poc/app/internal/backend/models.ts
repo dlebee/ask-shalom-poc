@@ -123,6 +123,29 @@ export interface BackgroundModels {
 }
 
 /**
+ * CallStats are the calls of a period.
+ */
+export interface CallStats {
+    "count": number;
+
+    /**
+     * ms
+     */
+    "time": number;
+
+    /**
+     * by OpenAI's price list
+     */
+    "dollars": number;
+
+    /**
+     * Points is how far the plan's percentage moved during those of which that is known: Measured, in ms.
+     */
+    "points": number;
+    "measured": number;
+}
+
+/**
  * ChatEntry is one line of the conversation as the UI shows it.
  */
 export interface ChatEntry {
@@ -623,6 +646,15 @@ export interface StatsBar {
 }
 
 /**
+ * StatsProgram is an agent whose sessions are counted.
+ */
+export interface StatsProgram {
+    "key": string;
+    "label": string;
+    "kind": string;
+}
+
+/**
  * StatsProgress is how far the reading is.
  */
 export interface StatsProgress {
@@ -692,6 +724,17 @@ export interface StatsView {
     "total": session$0.Used;
     "helpers": session$0.Used;
     "sessions": StatsRow[] | null;
+
+    /**
+     * Programs are all that have numbers, of all times. Only is the one shown, "" for all of them.
+     */
+    "programs": StatsProgram[] | null;
+    "only": string;
+
+    /**
+     * Calls are those with GPT Live, which take of the ChatGPT plan.
+     */
+    "calls": CallStats;
 }
 
 export interface TargetView {

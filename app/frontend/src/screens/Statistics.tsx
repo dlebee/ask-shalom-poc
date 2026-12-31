@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { Backend, EV, on } from '../api'
-import type { AgentView, PaneRef, StatsBar, StatsRow, StatsView, Used } from '../api'
+import type { AgentView, CallStats, PaneRef, StatsBar, StatsProgram, StatsRow, StatsView, Used } from '../api'
 import { ChartIcon, FolderIcon } from '../icons'
 import { HOME } from '../workspaces'
 import { ago, modelWords } from './common'
@@ -67,31 +67,55 @@ function choice<S extends string>(key: string, all: readonly S[], first: S) {
 export function Statistics({ agents, onOpen }: { agents: AgentView[]; onOpen: (p: PaneRef) => void }) {
   const [days, setDays] = useState(() => Number(choice('stats.days', periods.map((p) => String(p.days)), '30')))
   const [measure, setMeasure] = useState(() => choice('stats.measure', order, 'output'))
-  const { v, old } = useStats<StatsView>(() => Backend.Statistics(days), [days])
+  const [only, setOnly] = useState(() => localStorage.getItem('stats.only') ?? '')
+  const { v, old } = useStats<StatsView>(() => Backend.Statistics(days, only), [days, only])
   const pick = (m: Measure) => { setMeasure(m); localStorage.setItem('stats.measure', m) }
   const first = v && !v.at && v.progress.reading // nothing to show yet
   const p = v?.progress
+  const programs = v?.programs ?? [], called = (x: StatsProgram) => programs.some((y) => y !== x && y.label === x.label) ? `${x.label} (${x.key.split('/').pop()})` : x.label
+  const gpt = programs.find((x) => x.kind === 'codex')
   return (
     <section class="middle stats" aria-label="Statistics">
       <div class="agent-head">
         <div class="middle-head"><h1>Statistics</h1>
           {p?.reading && <span role="status">{p.total > 20 ? `Reading: ${p.done.toLocaleString('en')} of ${p.total.toLocaleString('en')} files` : 'Reading…'}</span>}
         </div>
-        <div class="head-tools"><div class="seg" role="group" aria-label="Period">
+        <div class="head-tools stats-choices">{programs.length > 1 && <div class="seg" role="group" aria-label="Program">
+          {[{ key: '', name: 'All' }, ...programs.map((x) => ({ key: x.key, name: called(x) }))].map((x) => <button key={x.key} aria-pressed={v!.only === x.key} onClick={() => { setOnly(x.key); localStorage.setItem('stats.only', x.key) }}>{x.name}</button>)}
+        </div>}<div class="seg" role="group" aria-label="Period">
           {periods.map((x) => <button key={x.days} aria-pressed={days === x.days} onClick={() => { setDays(x.days); localStorage.setItem('stats.days', String(x.days)) }}>{x.name}</button>)}
         </div></div>
       </div>
       {p?.error && <p class="form-error" role="alert">{p.error}</p>}
       {!v ? null : first ? <p class="note">The files of your sessions are read for the first time. That takes a few seconds, or a minute when there are very many. You can go on meanwhile.</p>
-        : !v.sessions?.length ? <p class="note">{agents.some((a) => a.counts) ? 'Nothing was used in this period.' : 'There are statistics for Claude Code on this Mac so far, and it isn’t among your agents.'}</p>
+        : !v.sessions?.length ? <div class={`stats-body${old ? ' old' : ''}`}><p class="note">{agents.some((a) => a.counts) ? 'Nothing was used in this period.' : 'There are statistics for Claude Code, ChatGPT and Grok Build on this Mac, and none of them is among your agents.'}</p>
+          {gpt && (!v.only || v.only === gpt.key) && <Calls c={v.calls} />}</div>
         : <div class={`stats-body${old ? ' old' : ''}`}>
           <Tiles v={v} measure={measure} onPick={pick} />
           {days !== 1 && <Bars v={v} measure={measure} />}
           <Ranking v={v} measure={measure} onPick={pick} onOpen={onOpen} />
+          {gpt && (!v.only || v.only === gpt.key) && <Calls c={v.calls} />}
           <div class="stats-pair"><ModelsUsed v={v} /><ToolsUsed used={v.total} /></div>
-          <p class="note small">Counted from the files Claude Code keeps on this Mac, each answer once. Time at work goes from your message to the end of the answer, and a step of more than 10 minutes counts as 10; sessions at work at the same time each count. Sessions in temporary folders are left out. This isn’t what your plan counts: for that see its bar at the top.</p>
+          <p class="note small">Counted from the files the programs keep on this Mac, each answer once. Time at work goes from your message to the end of the answer, and a step of more than 10 minutes counts as 10; sessions at work at the same time each count. Sessions in temporary folders are left out.{programs.some((x) => x.kind === 'grok') && (!v.only || programs.find((x) => x.key === v.only)?.kind === 'grok') && ' Grok Build doesn’t tell which tools it used, and its time is that of whole turns.'} This isn’t what your plans count: for that see their bars at the top.</p>
         </div>}
     </section>
+  )
+}
+
+// What calls with GPT Live took. OpenAI doesn't tell it apart from the rest of the plan, so this says what is measured.
+function Calls({ c }: { c: CallStats }) {
+  return (
+    <div class="stats-card">
+      <div class="stats-card-head"><h2>Calls with GPT Live</h2></div>
+      {!c.count ? <p class="note small">None in this period. Each call is measured since Dec 31, 2026.</p> : <>
+        <table class="stats-table stats-calls"><tbody>
+          <tr><th scope="row">On calls</th><td class="n">{c.time < 60_000 ? 'under 1 min' : span(c.time)}</td><td class="muted">in {count(c.count)} call{c.count === 1 ? '' : 's'}</td></tr>
+          <tr><th scope="row">By OpenAI’s price list</th><td class="n">${c.dollars.toFixed(2)}</td><td class="muted">of what your ChatGPT plan includes, not an extra bill</td></tr>
+          {c.measured > 0 && <tr><th scope="row">Your ChatGPT plan moved</th><td class="n">{c.points ? `${count(c.points)} point${c.points === 1 ? '' : 's'}` : 'under 1 point'}</td><td class="muted">of the week’s 100, during {c.measured < 60_000 ? 'under 1 min' : span(c.measured)} of calls</td></tr>}
+        </tbody></table>
+        {c.measured > 0 && <p class="note small">OpenAI gives the percentage in whole numbers, and whatever else used ChatGPT during a call is in it. Over many calls it gets closer.</p>}
+      </>}
+    </div>
   )
 }
 
@@ -217,6 +241,7 @@ function Ranking({ v, measure, onPick, onOpen }: { v: StatsView; measure: Measur
   }
   const most = Math.max(1, ...lines.map((l) => m.of(l.row)))
   const several = new Set(rows.map((r) => agentKey(r.pane))).size > 1
+  const program = (r: StatsRow) => v.programs?.find((x) => x.key === agentKey(r.pane))?.label ?? r.pane.agent
   const cells = (r: StatsRow) => <>
     <td class="stats-share"><div><i style={{ width: `${m.of(r) / most * 100}%` }} /></div></td>
     {order.map((x) => <td key={x} class={`n c-${x}${x === measure ? ' on' : ''}`}>{measures[x].says(measures[x].of(r))}</td>)}
@@ -225,7 +250,7 @@ function Ranking({ v, measure, onPick, onOpen }: { v: StatsView; measure: Measur
   const session = (l: Line, under = false) => (
     <tr key={l.key} class={under ? 'under' : ''}>
       <th scope="row">{l.row.listed ? <button class="stats-name" title={`Open ${l.name}`} onClick={() => onOpen(l.row.pane)}>{l.name}</button> : <span class="stats-name gone" title={`${l.name}: it isn’t in your list any more`}>{l.name}</span>}
-        {l.folder && l.folder !== HOME && <small>{l.folder}</small>}</th>
+        {(l.folder && l.folder !== HOME || several && l.folder) && <small>{[l.folder !== HOME && l.folder, several && program(l.row)].filter(Boolean).join(' · ')}</small>}</th>
       {cells(l.row)}
     </tr>
   )
@@ -245,7 +270,7 @@ function Ranking({ v, measure, onPick, onOpen }: { v: StatsView; measure: Measur
           <tr key={l.key}>
             <th scope="row"><button class="stats-name" aria-expanded={open.includes(l.key)} title={l.row.path} onClick={() => setOpen(open.includes(l.key) ? open.filter((k) => k !== l.key) : [...open, l.key])}>
               <span aria-hidden="true">{open.includes(l.key) ? '▾' : '▸'}</span><FolderIcon />{l.name}</button>
-              <small>{l.inside.length} session{l.inside.length === 1 ? '' : 's'}{several ? ` · ${l.row.pane.agent}` : ''}</small></th>
+              <small>{l.inside.length} session{l.inside.length === 1 ? '' : 's'}{several ? ` · ${program(l.row)}` : ''}</small></th>
             {cells(l.row)}
           </tr>
           {open.includes(l.key) && <Inside key={`${l.key}/in`} lines={sorted(l.inside.map((r, i) => line(r, i, false)))} row={(x) => session(x, true)} />}

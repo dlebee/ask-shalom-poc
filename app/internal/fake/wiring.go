@@ -40,6 +40,7 @@ func Wiring(seed bool) backend.Wiring {
 		Ollama:    func(context.Context, string, bool) error { return nil },
 		Programs:  Programs,
 		Servers:   &openmodels.Servers{File: filepath.Join(own, "servers.json"), Keys: keys{}},
+		Calls:     madeCalls(),
 		Usage: func(context.Context) []usage.Account {
 			at := time.Now().Add(31 * time.Hour).UnixMilli()
 			return []usage.Account{{Name: "Claude", Plan: "Max", Limits: []usage.Limit{{Name: "5 hours", Percent: 22, Resets: time.Now().Add(2 * time.Hour).UnixMilli()}, {Name: "Week", Percent: 73, Resets: at}, {Name: "Week, Fable", Percent: 78, Resets: at}}}, {Name: "ChatGPT", Plan: "Pro", Limits: []usage.Limit{{Name: "Week", Percent: 1, Resets: at}}}, {Name: usage.Grok, SignIn: true, Limits: []usage.Limit{}}}

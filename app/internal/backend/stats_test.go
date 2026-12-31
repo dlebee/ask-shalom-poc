@@ -13,13 +13,13 @@ func TestStatisticsView(t *testing.T) {
 		return session.Used{Models: map[string]session.Tokens{model: {Output: out, Read: 10 * out}}, Messages: 1, Answers: 2, Work: 1000}
 	}
 	at := PaneRef{Target: "this-mac", Agent: "this-mac"}
-	s := &statistics{at: now, all: map[string]agentStats{statsKey(at): {at, []session.Stats{
+	s := &statistics{at: now, all: map[string]agentStats{statsKey(at): {at, StatsProgram{}, []session.Stats{
 		{Name: "new", Listed: true, Workspace: "shop", Last: 2, Days: map[string]session.Used{"2026-12-30": used("a", 5), "2026-12-24": used("a", 7), "2026-12-23": used("b", 100)},
 			HelperDays: map[string]session.Used{"2026-12-30": used("c", 3)}},
 		{Name: "old", Workspace: "shop", Last: 1, Days: map[string]session.Used{"2026-07-01": used("b", 50)}},
 	}}}}
 
-	v := s.view(7, now)
+	v := s.view(7, "", now)
 	if len(v.Bars) != 7 || v.From != "2026-12-24" || v.Bars[0].Day != v.From || v.Bars[6].Day != "2026-12-30" || v.Bars[6].Days != 1 {
 		t.Fatalf("7 days: from %s, %+v", v.From, v.Bars)
 	}
@@ -33,7 +33,7 @@ func TestStatisticsView(t *testing.T) {
 		t.Errorf("the order of models is that of all times: %v", v.Models)
 	}
 
-	v = s.view(0, now)
+	v = s.view(0, "", now)
 	if v.From != "2026-07-01" || v.Bars[0].Day != "2026-06-29" || v.Bars[0].Days != 7 || v.Bars[len(v.Bars)-1].Days != 3 || v.Total.Tokens().Output != 165 || len(v.Sessions) != 2 {
 		t.Errorf("all, by week from Monday: %s, %+v, %d", v.From, v.Bars[0], v.Total.Tokens().Output)
 	}
@@ -44,10 +44,10 @@ func TestStatisticsView(t *testing.T) {
 	if sum != 165 {
 		t.Errorf("the bars have %d", sum)
 	}
-	if v = s.view(1, now); len(v.Bars) != 1 || v.Total.Tokens().Output != 8 {
+	if v = s.view(1, "", now); len(v.Bars) != 1 || v.Total.Tokens().Output != 8 {
 		t.Errorf("today: %+v", v)
 	}
-	if v = (&statistics{}).view(30, now); v.At != 0 || v.Sessions == nil || len(v.Bars) != 30 {
+	if v = (&statistics{}).view(30, "", now); v.At != 0 || v.Sessions == nil || len(v.Bars) != 30 {
 		t.Errorf("nothing read yet: %+v", v)
 	}
 }
@@ -56,7 +56,7 @@ func TestSessionStatistics(t *testing.T) {
 	at := PaneRef{Target: "this-mac", Agent: "this-mac", Session: "new"}
 	today := time.Now().Format(time.DateOnly)
 	b := &Backend{}
-	b.stats = statistics{at: time.Now(), all: map[string]agentStats{statsKey(at): {at, []session.Stats{
+	b.stats = statistics{at: time.Now(), all: map[string]agentStats{statsKey(at): {at, StatsProgram{}, []session.Stats{
 		{Name: "new", Helpers: 9}, // another one, no longer listed, was called the same
 		{Name: "new", Listed: true, Helpers: 1, Days: map[string]session.Used{today: {Messages: 1}, "2020-01-01": {Messages: 2}}, HelperDays: map[string]session.Used{today: {Answers: 4}}},
 	}}}}

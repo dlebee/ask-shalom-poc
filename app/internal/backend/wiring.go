@@ -59,6 +59,9 @@ type Wiring struct {
 	ShowApp func(name string, start bool) (string, error)
 	// Window is the app's native window, for the pages of the browser. nil: there is none.
 	Window func() unsafe.Pointer
+	// CallsFile is where the length of calls with GPT Live is kept, "" for nowhere. Calls are some to begin with.
+	CallsFile string
+	Calls     []Call
 }
 
 // VaultKeeper is credential-vault.
