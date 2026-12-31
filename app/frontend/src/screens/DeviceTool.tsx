@@ -28,8 +28,12 @@ export function DeviceTool({ id, onPick }: { id: string; onPick: (id: string) =>
   const [busy, setBusy] = useState('')
   const attempt = async (f: () => Promise<unknown>) => { setError(''); try { await f() } catch (e) { setError(errText(e)) } }
   const all = list?.devices ?? [], d = all.find((x) => x.id === id)
+  const seen = useRef('') // the one that was on here: when it is off now, someone else did that
+  if (d && d.state !== 'off') seen.current = d.id
+  const gone = d?.state === 'off' && seen.current === d.id && busy !== d.id
   const start = (x: Device) => attempt(async () => {
     setBusy(x.id)
+    seen.current = ''
     try { await Backend.DeviceOn(x.id); onPick(x.id) } finally { setBusy(''); again() }
   })
   const problem = error && <p class="form-error" role="alert">{error}</p>
@@ -37,6 +41,7 @@ export function DeviceTool({ id, onPick }: { id: string; onPick: (id: string) =>
   return (
     <>
       {problem}
+      {gone && <p class="note" role="status">{d.name} was turned off outside of Ask Shalom.{d.kind === 'ios' && " Closing Apple's Simulator window can do that."} Start it again below.</p>}
       {!list && <p class="note">Looking for simulators…</p>}
       <div class="device-list">
         {all.map((x) => (

@@ -123,8 +123,15 @@ func TestApple(t *testing.T) {
 	if err := a.Window(ctx, phone); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Off(ctx, phone); err == nil { // it is its window's now
-		t.Error("turned off")
+	if got := log(); !strings.Contains(got, "-DetachOnWindowClose YES -DetachOnAppQuit YES") {
+		t.Error("closing Apple's window turns it off:", got)
+	}
+	if err := a.Off(ctx, phone); err != nil { // it is still ours
+		t.Error(err)
+	}
+	_ = a.Boot(ctx, phone)
+	if d := find(a.List(ctx), phone); d.State == "off" && a.Off(ctx, phone) == nil {
+		t.Error("still ours after it was turned off somewhere else")
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"image"
 	"image/jpeg"
 	_ "image/png"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -131,6 +132,9 @@ func runFor(ctx context.Context, most time.Duration, name string, args ...string
 // List looks for them.
 func (a *All) List(ctx context.Context) List {
 	l := List{Devices: []Device{}}
+	a.mu.Lock()
+	before := maps.Clone(a.ours)
+	a.mu.Unlock()
 	var ios, android []Device
 	var wg sync.WaitGroup
 	wg.Go(func() { ios, l.IOS = a.ios(ctx) })
@@ -143,6 +147,8 @@ func (a *All) List(ctx context.Context) List {
 			d.Ours = a.ours[d.ID]
 		} else if a.procs[d.ID] != nil {
 			d.State, d.Ours = "starting", true
+		} else if before[d.ID] { // turned off somewhere else, and whoever starts it next has it
+			delete(a.ours, d.ID)
 		}
 		l.Devices = append(l.Devices, d)
 	}
@@ -560,17 +566,13 @@ func (a *All) Dark(ctx context.Context, id string, dark bool) error {
 	return err
 }
 
-// Window opens Apple's own window for one, where it can be touched. From then on it is that window's to turn off.
+// Window opens Apple's own window for one too. By itself that turns the device off when it is closed or quit, also while you use it
+// here. Told so at its start it leaves it on, without a change to the user's settings. One that is open already can't be told.
 func (a *All) Window(ctx context.Context, id string) error {
 	d := apple(id)
 	if d == "" {
 		return errors.New("this one is used right here")
 	}
-	if _, err := run(ctx, a.tools().Open, "-a", "Simulator", "--args", "-CurrentDeviceUDID", d); err != nil {
-		return err
-	}
-	a.mu.Lock()
-	delete(a.ours, id)
-	a.mu.Unlock()
-	return nil
+	_, err := run(ctx, a.tools().Open, "-a", "Simulator", "--args", "-CurrentDeviceUDID", d, "-DetachOnWindowClose", "YES", "-DetachOnAppQuit", "YES")
+	return err
 }
