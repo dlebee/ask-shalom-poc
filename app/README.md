@@ -47,6 +47,11 @@ For sessions on the user's other computers there is **Reach my other computers**
 that session to Claude's Remote Control (`target/local/claude/remote.go`), which also puts it within reach of claude.ai and the
 Claude app. While it is connected it stays for up to an hour after its last answer, so that others can write to it.
 
+## Programs of the Mac
+
+Ask Shalom to show a program ("show the office software", "bring Ask Shalom to the front") and it comes forward (`internal/desktop`).
+One that isn't open is only started when you say so.
+
 ## Voice
 
 A call belongs to no chat: "Talk to Shalom" in the top bar starts one for all agents, and it has a strip under the

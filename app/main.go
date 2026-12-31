@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/dlebee/ask-shalom-poc/app/internal/backend"
+	"github.com/dlebee/ask-shalom-poc/app/internal/desktop"
 	"github.com/dlebee/ask-shalom-poc/app/internal/door"
 	"github.com/dlebee/ask-shalom-poc/app/internal/fake"
 	"github.com/dlebee/ask-shalom-poc/app/internal/gptlive"
@@ -67,7 +68,7 @@ func wiring() backend.Wiring {
 		return backend.Wiring{
 			Mode: "real", Open: target.Open, Discover: backend.FileDiscoverer{}, Programs: backend.RegisteredPrograms,
 			Model: model, Memory: mem, Voice: voice, Live: gptlive.New(voice), Vault: vault.New(),
-			ClaudeDir: claude.ClaudeDir(), Elsewhere: presence.Elsewhere,
+			ClaudeDir: claude.ClaudeDir(), Elsewhere: presence.Elsewhere, ShowApp: desktop.This().Show,
 			Choices: models.List, NewModel: models.Pick, Ollama: models.Ollama, Background: models.Background, Usage: usage.Read, Servers: openmodels.Here(),
 		}
 	}

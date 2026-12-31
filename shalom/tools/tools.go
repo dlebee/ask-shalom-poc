@@ -72,7 +72,10 @@ type Set struct {
 	SetReminder func(minutes int) (string, error)
 	// SetScreen changes what the app shows: one of ScreenActions. Nil where there is no app.
 	SetScreen func(action string) error
-	Speakers  []string // who can speak
+	// ShowApp brings a program of the user's computer to the front, by what they call it, and says its name. One that isn't running is
+	// only started with start. Nil where there is no app.
+	ShowApp  func(name string, start bool) (string, error)
+	Speakers []string // who can speak
 	// Open opens a target from its ref; nil is target.Open (the registered platforms).
 	Open target.Opener
 
@@ -466,6 +469,18 @@ func (s *Set) Tools() []Tool {
 					return "", errors.New("action must be open_panel, close_panel, 3d_on or 3d_off")
 				}
 				return says, s.SetScreen(str(args, "action"))
+			}})
+	}
+	if s.ShowApp != nil {
+		all = append(all, Tool{Tool: shalom.Tool{Name: "show_app", Description: "Bring a program of the user's computer to the front: 'show the office software', 'open Chrome'. Also your own window: \"Ask Shalom\". Not for sessions.",
+			Parameters: obj(map[string]any{"app": prop("string", "What they call it."), "start": prop("boolean", "They want it started if it isn't running.")}, "app")},
+			Terminal: true, Call: func(_ context.Context, args map[string]any) (string, error) {
+				start, _ := args["start"].(bool)
+				name, err := s.ShowApp(str(args, "app"), start)
+				if err != nil {
+					return "", err
+				}
+				return "Here is " + name + ".", nil
 			}})
 	}
 	if s.SetVoice != nil {

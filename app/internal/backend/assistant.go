@@ -100,6 +100,7 @@ func (b *Backend) router() *router.Router {
 		return b.switchModel(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name}, model, effort)
 	}
 	set.SetScreen = b.setScreen
+	set.ShowApp = b.w.ShowApp
 	set.SetReminder = b.setReminder
 	set.Waiting = func(tgt string, a target.AgentRef, name string) string {
 		return b.waitsFor(PaneRef{Target: tgt, Namespace: a.Namespace, Agent: a.Name, Session: name})

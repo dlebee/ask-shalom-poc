@@ -82,6 +82,7 @@ func TestManage(t *testing.T) {
 			set := tools.New(nil)
 			set.Manage = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
 			set.SetScreen = func(string) error { return nil }
+			set.ShowApp = func(string, bool) (string, error) { return "", nil }
 			set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "michael", "fenrir"}
 			a, err := m.Chat(t.Context(), []shalom.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: with}, {Role: "user", Content: q}}, New(m, set, nil).schema())
 			if err != nil {
@@ -101,26 +102,30 @@ func TestSwitch(t *testing.T) {
 	if name == "" {
 		t.Skip("ROUTE_MODEL is not set")
 	}
-	const mac = `- agent id "this-mac": The user's own computer. Program claude. Sessions: Password vault (ready, Claude Desktop has it); Takeover test (ready, Ask Shalom has it)
+	const mac = `- agent id "this-mac": The user's own computer. Program claude. Sessions: Password vault (ready, Claude Desktop has it); Takeover test (ready, Ask Shalom has it); 3D Virtual Office (ready, Ask Shalom has it)
 `
 	with := strings.Replace(note, "Current session: agent id \"home/agents/coder\", session \"panes\"", mac+"Current session: agent id \"this-mac\", session \"Takeover test\" (Ask Shalom has it)", 1)
 	for q, want := range map[string][3]string{
-		"Switch to the password vault session":               {"show_pane", "session", "Password vault"},
-		"Open the side panel for the password vault":         {"show_pane", "session", "Password vault"},
-		"Open the side panel":                                {"set_screen", "action", "open_panel"},
-		"Close the side panel":                               {"set_screen", "action", "close_panel"},
-		"Close it, I've seen enough of that panel":           {"set_screen", "action", "close_panel"},
-		"Hide the panel":                                     {"set_screen", "action", "close_panel"},
-		"Open this session on the right":                     {"set_screen", "action", "open_panel"},
-		"Show me the 3D view":                                {"set_screen", "action", "3d_on"},
-		"Let's try Fenrir":                                   {"set_voice", "speaker", "fenrir"},
-		"Remind me every ten minutes what is waiting for me": {"set_reminder", "minutes", "10"},
-		"Use Sonnet for this session":                        {"set_model", "model", "sonnet"},
-		"Put the password vault session on high effort":      {"set_model", "effort", "high"},
-		"Snooze this session for ten minutes":                {"manage_session", "minutes", "10"},
-		"Remind me about the password vault in an hour":      {"manage_session", "minutes", "60"},
-		"Stop reminding me":                                  {"set_reminder", "minutes", "0"},
-		"Can you speak a bit faster?":                        {"set_voice", "pace", "faster"},
+		"Switch to the password vault session":                                {"show_pane", "session", "Password vault"},
+		"Open the side panel for the password vault":                          {"show_pane", "session", "Password vault"},
+		"Open the side panel":                                                 {"set_screen", "action", "open_panel"},
+		"Close the side panel":                                                {"set_screen", "action", "close_panel"},
+		"Close it, I've seen enough of that panel":                            {"set_screen", "action", "close_panel"},
+		"Hide the panel":                                                      {"set_screen", "action", "close_panel"},
+		"Open this session on the right":                                      {"set_screen", "action", "open_panel"},
+		"Show me the 3D view":                                                 {"set_screen", "action", "3d_on"},
+		"Bring Ask Shalom to the front if it's in the back":                   {"show_app", "app", "Ask Shalom"},
+		"Hey, can you show the office software that's in the back right now?": {"show_app", "app", "office"},
+		"Show me the 3D Virtual Office session":                               {"show_pane", "session", "3D Virtual Office"},
+		"Bring Chrome to the front":                                           {"show_app", "app", "Chrome"},
+		"Let's try Fenrir":                                                    {"set_voice", "speaker", "fenrir"},
+		"Remind me every ten minutes what is waiting for me":                  {"set_reminder", "minutes", "10"},
+		"Use Sonnet for this session":                                         {"set_model", "model", "sonnet"},
+		"Put the password vault session on high effort":                       {"set_model", "effort", "high"},
+		"Snooze this session for ten minutes":                                 {"manage_session", "minutes", "10"},
+		"Remind me about the password vault in an hour":                       {"manage_session", "minutes", "60"},
+		"Stop reminding me":                                                   {"set_reminder", "minutes", "0"},
+		"Can you speak a bit faster?":                                         {"set_voice", "pace", "faster"},
 	} {
 		t.Run(q, func(t *testing.T) {
 			t.Parallel()
@@ -132,6 +137,7 @@ func TestSwitch(t *testing.T) {
 			set := tools.New(nil)
 			set.Manage = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
 			set.SetScreen = func(string) error { return nil }
+			set.ShowApp = func(string, bool) (string, error) { return "", nil }
 			set.SetVoice, set.Speakers = func(string, string) (string, error) { return "", nil }, []string{"heart", "michael", "fenrir"}
 			set.SetReminder = func(int) (string, error) { return "", nil }
 			set.SetModel = func(context.Context, string, target.AgentRef, string, string, string) (string, error) { return "", nil }
@@ -145,6 +151,9 @@ func TestSwitch(t *testing.T) {
 				if c.Name == "set_screen" && c.Arguments["action"] == "open_panel" || c.Name == "show_pane" && (c.Arguments["session"] == want[2] || want[2] == "open_panel" && c.Arguments["session"] == "Takeover test") {
 					return
 				}
+			}
+			if want[0] == "show_app" && len(a.ToolCalls) == 1 && a.ToolCalls[0].Name == "show_app" && strings.Contains(strings.ToLower(fmt.Sprint(a.ToolCalls[0].Arguments["app"])), strings.ToLower(want[2])) {
+				return
 			}
 			if len(a.ToolCalls) == 0 || a.ToolCalls[0].Name != want[0] || fmt.Sprint(a.ToolCalls[0].Arguments[want[1]]) != want[2] {
 				t.Fail()

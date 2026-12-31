@@ -55,6 +55,8 @@ type Wiring struct {
 	Door string
 	// Front brings the app before the user.
 	Front func()
+	// ShowApp brings a program of this computer to the front, by what the user calls it (package desktop). nil: it can't.
+	ShowApp func(name string, start bool) (string, error)
 	// Window is the app's native window, for the pages of the browser. nil: there is none.
 	Window func() unsafe.Pointer
 }
