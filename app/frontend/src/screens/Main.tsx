@@ -9,7 +9,7 @@ import { Brand, ChartIcon, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon, Pl
 import { agentColor } from '../agentColor'
 import { type Folder, type Group, HOME, byWorkspace, folderKey, sessionsIn, canStart, canStop, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen, StartSession, type StartAt } from './Agent'
-import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, canBeDone, clock, useArchive } from './Archive'
+import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, ReachButton, canBeDone, clock, useArchive } from './Archive'
 import { Console } from './Console'
 import { SessionChat, squash, useConversation } from './Chat'
 import { CurrentSession } from './Current'
@@ -72,7 +72,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
   // What the slider leaves, in the menu and in 3D: at work or used in the last hours, the one you have open, and the
   // parents of those. What you are done with for now goes. What waits for you since longer is in its own list.
   const stays = (a: AgentView, s: SessionView): boolean => !s.snoozed && !busyOnly || !s.snoozed && !s.done && (!!s.waitsOn?.length || !!s.unseen || Date.now() - s.active < time.hours * 3600_000 || same(space ? beside : selected, inAgent(a, s))) || forksOf(a, s).some((f) => stays(a, f))
-  const { openMenu, openModel, setDone, hand, bringBack, ui } = useArchive(agents, (p) => (space ? openBeside(p) : setSelected(p)), (p) => { if (same(p, selected)) select(null); if (same(p, beside)) setBeside(null) })
+  const { openMenu, openModel, setDone, hand, reach, bringBack, ui } = useArchive(agents, (p) => (space ? openBeside(p) : setSelected(p)), (p) => { if (same(p, selected)) select(null); if (same(p, beside)) setBeside(null) })
   const [chat, setChat] = useState<ChatEntry[]>([])
   const [focus, setFocus] = useState<PaneRef | null>(null)
   const [file, setFile] = useState<FileAt | null>(null) // the one open in the pane next to Shalom
@@ -148,7 +148,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
             {beside && !comes(beside) && <>
               <Divider label="Conversation width" of={talkSide} step={-16} at={(x, row) => row.left + row.width - x} />
               <aside class="beside" style={{ '--w': `${talkSide.size}px` }} aria-label="Conversation">
-                <Direct setDone={setDone} hand={hand} onMenu={openMenu} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} typing={opened} wants={withFile} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
+                <Direct setDone={setDone} hand={hand} reach={reach} onMenu={openMenu} key={`${beside.target}/${beside.namespace}/${beside.agent}/${beside.session}`} info={info} typing={opened} wants={withFile} pane={beside} workspace={workspaceOf(agents, beside)} agent={agents.find((a) => a.target === beside.target && a.namespace === beside.namespace && a.name === beside.agent)}
                   onAgent={() => setSelected({ ...beside, session: '' })} onFull={() => setSelected(beside)} onClose={() => { setBeside(null); setRoomy(false) }} onRight={setRoomy} />
               </aside>
             </>}
@@ -162,7 +162,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
         ) : selected && !selected.session ? (
           <section class="middle"><p class="note">{selected.agent} isn't there any more.</p></section>
         ) : selected ? (
-          <Direct setDone={setDone} hand={hand} onMenu={openMenu} info={info} workspace={workspaceOf(agents, selected)} agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
+          <Direct setDone={setDone} hand={hand} reach={reach} onMenu={openMenu} info={info} workspace={workspaceOf(agents, selected)} agent={agents.find((a) => a.target === selected.target && a.namespace === selected.namespace && a.name === selected.agent)} key={`${selected.target}/${selected.namespace}/${selected.agent}/${selected.session}`} pane={selected} onAgent={() => setSelected({ ...selected, session: '' })} />
         ) : (
           <>
             <ShalomChat info={info} onChanged={onChanged} chat={chat} merge={merge} hasAgents={agents.length > 0} onNewAgent={onNewAgent} onAgent={setSelected} />
@@ -612,7 +612,7 @@ function LiveTerm({ pane }: { pane: PaneRef }) {
 }
 
 // With onClose it stands beside something else, and onFull gives it the whole window.
-function Direct({ typing, wants, setDone: finish, hand, onMenu, info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { typing?: number; wants?: string; setDone: SetDone; hand: Hand; onMenu: OpenMenu; onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
+function Direct({ typing, wants, setDone: finish, hand, reach, onMenu, info, pane, workspace, agent, onAgent, onFull, onClose, onRight }: { typing?: number; wants?: string; setDone: SetDone; hand: Hand; reach: Hand; onMenu: OpenMenu; onRight?: (open: boolean) => void; onFull?: () => void; onClose?: () => void; info: AppInfo; pane: PaneRef; workspace: string; agent?: AgentView; onAgent: () => void }) {
   const [done, setDone] = useState('') // marked here, not in the list yet
   const it = agent?.sessions?.find((s) => s.name === pane.session), waits = it?.waiting
   useEffect(() => { // you look at its answer
@@ -697,6 +697,8 @@ function Direct({ typing, wants, setDone: finish, hand, onMenu, info, pane, work
         {it?.snoozed && <button class="btn btn-outline btn-sm" title="Wake it now" onClick={() => void Backend.Snooze(pane, 0)}>Snoozed until {clock(it.snoozed)} ×</button>}
         {it?.done && <button class="btn btn-outline btn-sm" title="You were done with it for now" onClick={() => finish(pane, it, false)}>Active again</button>}
         {own && it && <button class="btn btn-outline btn-sm" aria-pressed={tools.open} title="Its files, terminals, web pages and simulators, beside the conversation" onClick={tools.turn}>Tools</button>}
+        {it && <ReachButton p={pane} s={it} reach={reach} />}
+        {it && <MoreButton p={pane} s={it} onMenu={onMenu} />}
         {onFull && <button class="btn btn-outline btn-sm" title="Leave the 3D view for this session" onClick={onFull}>Full view</button>}
         {onClose && <button class="icon-btn" aria-label="Close the conversation" title="Close" onClick={onClose}>×</button>}
         </div>

@@ -28,6 +28,15 @@ export function MoreButton({ p, s, onMenu }: { p: PaneRef; s: SessionView; onMen
   return <button class="more-btn" aria-haspopup="menu" aria-label={`What to do with ${s.name}`} title="What you can do with it" onClick={(e) => { e.stopPropagation(); onMenu(e, p, s) }}><DotsIcon /></button>
 }
 
+const canReach = (s: SessionView) => !s.archived && !!s.remote && (!s.owner || s.owner === 'shalom')
+
+// ReachButton connects a session to those on the user's other computers, or ends that.
+export function ReachButton({ p, s, reach }: { p: PaneRef; s: SessionView; reach: Hand }) {
+  if (!canReach(s)) return null
+  const on = s.remote === 'on'
+  return <button class="btn btn-outline btn-sm" aria-pressed={on} title={s.remoteWhy ? `It couldn't connect: ${s.remoteWhy}` : on ? 'It can write to your Claude sessions on other computers, and they to it. Click to stop that' : 'Let it write to your Claude sessions on other computers'} onClick={() => reach(p, s)}>Other computers{s.remoteWhy ? ' !' : ''}</button>
+}
+
 // Until when a session can be put off, from now.
 export function snoozes(now = new Date()): { label: string; at: number }[] {
   const later = (label: string, minutes: number) => ({ label, at: now.getTime() + minutes * 60_000 })
@@ -42,12 +51,12 @@ export function clock(ms: number): string {
 
 type Says = { text: string; bad?: boolean; passing?: boolean; undo?: () => void }
 
-export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; openModel: Hand; setDone: SetDone; hand: Hand; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
+export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, onGone: (p: PaneRef) => void): { openMenu: OpenMenu; openModel: Hand; reach: Hand; setDone: SetDone; hand: Hand; bringBack: (p: PaneRef, id: string, name: string) => void; ui: ComponentChildren } {
   const [menu, setMenu] = useState<{ x: number; y: number; p: PaneRef; s: SessionView; snooze?: boolean } | null>(null)
   const [asking, setAsking] = useState<{ p: PaneRef; s: SessionView; more: string[] } | null>(null)
   const [says, setSays] = useState<Says | null>(null)
   const [naming, setNaming] = useState<{ p: PaneRef; s: SessionView; to: string } | null>(null)
-  const [reach, setReach] = useState<{ p: PaneRef; s: SessionView } | null>(null)
+  const [reaching, setReach] = useState<{ p: PaneRef; s: SessionView } | null>(null)
   const [model, setModel] = useState<{ p: PaneRef; s: SessionView } | null>(null)
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => takeGiven((text) => setSays({ text, bad: true })), [])
@@ -109,6 +118,7 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
       setSays({ text: !on ? `${s.name} is on this Mac only again.` : s.state === 'running' ? `${s.name} is connected.` : `${s.name} connects with your next message to it.`, passing: true })
     } catch (e) { setSays({ text: errText(e), bad: true }) }
   }
+  const reach: Hand = (p, s) => { if (s.remote === 'on') void setRemote(p, s, false); else setReach({ p, s }) }
   const rename = async () => {
     const { p, s, to } = naming!
     setNaming(null)
@@ -130,9 +140,9 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
   }
   const busy = menu && (menu.s.state === 'running' || menu.s.state === 'needs-you')
   return {
-    openMenu: (e, p, s, snooze) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 200), y: Math.min(e.clientY, innerHeight - (s.owner ? 320 : 255)), p, s, snooze }) },
+    openMenu: (e, p, s, snooze) => { e.preventDefault(); setMenu({ x: Math.min(e.clientX, innerWidth - 230), y: Math.min(e.clientY, innerHeight - (s.owner ? 350 : 285)), p, s, snooze }) },
     openModel: (p, s) => setModel({ p, s }),
-    bringBack, setDone, hand,
+    bringBack, setDone, hand, reach,
     ui: <>
       {menu && (
         <div class="context-menu" role="menu" aria-label={menu.s.name} style={{ left: `${menu.x}px`, top: `${menu.y}px` }} onPointerDown={(e) => e.stopPropagation()}>
@@ -145,8 +155,8 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
           {!menu.s.archived && <button role="menuitem" title="Shalom means this one when you don't name another" onClick={() => { void Backend.SetCurrent(menu.p); setMenu(null) }}>Talk to Shalom about it</button>}
           {!menu.s.archived && menu.p.target === 'this-mac' && <button role="menuitem" onClick={() => { setNaming({ p: menu.p, s: menu.s, to: menu.s.name }); setMenu(null) }}>Rename…</button>}
           {!menu.s.archived && menu.s.model && <button role="menuitem" onClick={() => { setModel({ p: menu.p, s: menu.s }); setMenu(null) }}>Model and effort…</button>}
-          {!menu.s.archived && menu.s.remote && (!menu.s.owner || menu.s.owner === 'shalom') && <button role="menuitem" title={menu.s.remoteWhy ? `It couldn't connect: ${menu.s.remoteWhy}` : undefined}
-            onClick={() => { if (menu.s.remote === 'on') void setRemote(menu.p, menu.s, false); else setReach({ p: menu.p, s: menu.s }); setMenu(null) }}>{menu.s.remote === 'on' ? 'Stop reaching other computers' : 'Reach my other computers…'}</button>}
+          {canReach(menu.s) && <button role="menuitem" title={menu.s.remoteWhy ? `It couldn't connect: ${menu.s.remoteWhy}` : undefined}
+            onClick={() => { reach(menu.p, menu.s); setMenu(null) }}>{menu.s.remote === 'on' ? 'Stop reaching other computers' : 'Reach my other computers…'}</button>}
           {!menu.s.archived && <button role="menuitem" disabled={!!busy} title={busy ? 'It is still at work' : 'It comes back when something happens in it'} onClick={() => { setDone(menu.p, menu.s, !menu.s.done); setMenu(null) }}>{menu.s.done ? 'Active again' : 'Done for now'}</button>}
           {!menu.s.archived && (menu.s.snoozed
             ? <button role="menuitem" onClick={() => { void snooze(menu.p, menu.s, 0); setMenu(null) }}>Wake it now</button>
@@ -173,15 +183,15 @@ export function useArchive(agents: AgentView[], onOpen: (p: PaneRef) => void, on
           </form>
         </Scrim>
       )}
-      {reach && (
+      {reaching && (
         <Scrim onClose={() => setReach(null)}>
-          <div class="dialog archive-ask" role="dialog" aria-modal="true" aria-label={`Connect ${reach.s.name} to your other computers`} onClick={(e) => e.stopPropagation()}>
-            <b>Let “{reach.s.name}” reach your other computers?</b>
+          <div class="dialog archive-ask" role="dialog" aria-modal="true" aria-label={`Connect ${reaching.s.name} to your other computers`} onClick={(e) => e.stopPropagation()}>
+            <b>Let “{reaching.s.name}” reach your other computers?</b>
             <span class="small">It can then find your Claude sessions there, write to them and get their answers. This turns on Claude's Remote Control for this session only.</span>
             <span class="small">It works both ways, through Anthropic's servers: you can also open this session, and tell it what to do, at claude.ai and in the Claude app, wherever you are signed in.</span>
             <span class="small">The session on the other computer needs it too: write /remote-control there.</span>
             <span class="ask-actions">
-              <button class="btn btn-hi" onClick={() => setRemote(reach.p, reach.s, true)}>Connect it</button>
+              <button class="btn btn-hi" onClick={() => setRemote(reaching.p, reaching.s, true)}>Connect it</button>
               <button class="btn btn-outline" onClick={() => setReach(null)}>Cancel</button>
             </span>
           </div>

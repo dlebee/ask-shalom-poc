@@ -375,7 +375,8 @@ button.of-agent:hover { background: var(--chip); color: var(--fg); }
 .ring { width: 15px; height: 15px; flex: none; transform: rotate(-90deg); fill: none; stroke: var(--border); stroke-width: 2.5; }
 .ring-on { stroke: var(--sky); stroke-linecap: round; }
 .ring.full .ring-on { stroke: var(--dawn); }
-.head-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; flex: none; }
+.head-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; flex: 0 1 auto; }
+.agent-head > .middle-head { flex: 1 0 min(300px, 100%); }
 
 /* ---- files ---- */
 .path-link { border: 0; background: transparent; padding: 0; font: inherit; color: var(--sky-text); text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
@@ -732,6 +733,7 @@ aside.beside { flex: none; overflow: hidden; width: min(var(--w), 100% - min(var
 .owner.is-shalom svg g { stroke: #1B2A41; stroke-width: 24; }
 .more-btn { border: 0; border-radius: 6px; width: 22px; height: 20px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--fg); background: var(--chip); }
 .more-btn:hover { background: var(--active); }
+.head-tools .more-btn { width: 30px; height: 28px; }
 .session-line .more-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); opacity: 0; }
 .session-line:hover .more-btn, .more-btn:focus-visible { opacity: 1; }
 .session-line:hover .session-btn { padding-right: 30px; } /* the button stands beside the mark, not on it */
