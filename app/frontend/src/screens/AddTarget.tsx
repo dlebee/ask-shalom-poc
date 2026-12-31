@@ -11,7 +11,7 @@ const Svg = ({ children }: { children: ComponentChildren }) => <svg viewBox="0 0
 
 type Kind = { id: string; name: string; what: string; icon: ComponentChildren; soon?: string }
 // Plain drawings, not the makers' logos.
-const here: Kind[] = [
+export const here: Kind[] = [
   { id: 'claude', name: 'Claude', what: 'Your own Claude Code sessions', icon: <StarIcon size={28} /> },
   { id: 'grok', name: 'Grok Build', what: 'Your own Grok sessions', icon: <Svg><circle cx="12" cy="12" r="7.500" /><path d="M5 21 20 3" /></Svg> },
   { id: 'codex', name: 'ChatGPT', what: 'Your own Codex sessions', icon: <Svg><path d="m5 8 4 4-4 4M12 17h7" /></Svg> },
@@ -26,16 +26,16 @@ const usual: Record<string, string> = { kevaso: '~/.kevaso/config.yaml and ~/.ke
 
 // The programs of this Mac that are shown, by the context of its target.
 export const shows = (context: string, kind: string) => (context || 'claude').split(',').includes(kind)
-export const names = (context: string) => here.filter((k) => shows(context, k.id)).map((k) => k.name).join(' and ')
 
 type Props = {
+  first?: string // the kind to begin with
   targets: TargetView[]; link: string; setLink: (s: string) => void
   onSettings: (s: Settings) => void; onChange: () => Promise<unknown>; onClose: () => void
 }
 
 // AddTarget: first what kind, then only what that kind needs.
-export function AddTarget({ targets, link, setLink, onSettings, onChange, onClose }: Props) {
-  const [kind, setKind] = useState<Kind | null>(null)
+export function AddTarget({ first, targets, link, setLink, onSettings, onChange, onClose }: Props) {
+  const [kind, setKind] = useState<Kind | null>(here.find((k) => k.id === first) ?? null)
   const [done, setDone] = useState('') // the target added
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

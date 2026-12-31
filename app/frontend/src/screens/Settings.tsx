@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Backend } from '../api'
-import type { AppInfo, Settings, TargetView, VaultState, VoiceSettings, VoiceSetup } from '../api'
+import type { AgentView, AppInfo, Settings, TargetView, VaultState, VoiceSettings, VoiceSetup } from '../api'
 import { VoiceSetupBody } from './VoiceButtons'
 import { VoiceTuning } from './VoiceTuning'
 import type { Route } from '../app'
 import { Brand } from '../icons'
 import { ModeBadge, ago, errText } from './common'
-import { AddTarget, names, shows } from './AddTarget'
+import { AddTarget, here, shows } from './AddTarget'
 import { LinkSetup } from './LinkSetup'
 import { CallStrip } from './Composer'
 import { BackgroundModelFields, ShalomModelFields } from './Models'
@@ -18,9 +18,7 @@ function RemoveRow({ t, onRemove, onCancel }: { t: TargetView; onRemove: () => v
       <td colSpan={7}>
         <div class="stack-2" role="group" aria-label={`Remove ${t.ref.name}?`}>
           <b>Remove {t.ref.name} from Ask Shalom?</b>
-          <span class="small">{t.ref.platform === 'local'
-            ? 'Its sessions leave the menu. In their own programs they stay as they are, and the Claude Code extension stays too.'
-            : 'Its agents leave the menu. They keep running there, nothing on the cluster is deleted.'} You can add it again any time.</span>
+          <span class="small">Its agents leave the menu. They keep running there, nothing on the cluster is deleted. You can add it again any time.</span>
           <span class="ask-actions">
             <button class="btn btn-hi" onClick={onRemove}>Remove</button>
             <button class="btn btn-outline" onClick={onCancel}>Cancel</button>
@@ -72,7 +70,69 @@ export function SettingsScreen({ page, info, onPage, onSettings, onDone }: Props
   )
 }
 
-const platformLabel = (p: string) => (p === 'kubernetes' ? 'Kubernetes' : p === 'kevaso' ? 'Kevaso' : p === 'local' ? 'This Mac' : p)
+const platformLabel = (p: string) => (p === 'kubernetes' ? 'Kubernetes' : p === 'kevaso' ? 'Kevaso' : p)
+
+// Programs are those of this Mac whose sessions are shown, each an agent in the menu.
+function Programs({ mac, link, setLink, onAdd, onSettings, onChange }: { mac?: TargetView; link: string; setLink: (s: string) => void; onAdd: (kind: string) => void; onSettings: (s: Settings) => void; onChange: () => Promise<unknown> }) {
+  const [agents, setAgents] = useState<AgentView[] | null>(null)
+  const [removing, setRemoving] = useState('')
+  const [error, setError] = useState('')
+  const context = mac?.ref.context
+  useEffect(() => {
+    let live = true
+    const look = () => Backend.Agents().then((a) => { if (live) setAgents((a ?? []).filter((x) => x.computer)) }, () => {})
+    void look()
+    const t = setInterval(look, 20000)
+    return () => { live = false; clearInterval(t) }
+  }, [context])
+  const shown = here.filter((k) => mac && shows(mac.ref.context, k.id)), rest = here.filter((k) => !shown.includes(k))
+  const remove = async (kind: string) => {
+    setRemoving('')
+    setError('')
+    try {
+      onSettings(shown.length > 1 ? await Backend.ShowProgram(kind, false) : await Backend.RemoveTarget(mac!.ref.name))
+      await onChange()
+    } catch (e) { setError(errText(e)) }
+  }
+  return <>
+    {mac?.error && <p class="form-error" role="alert">{mac.error}</p>}
+    {error && <p class="form-error" role="alert">{error}</p>}
+    {shown.length === 0 ? <p class="note">None yet. Add the programs whose sessions you want to see here.</p> : (
+      <table class="table">
+        <thead><tr>
+          <th scope="col" style={{ width: '24%' }}>Program</th>
+          <th scope="col" style={{ width: '17%' }}>In the menu</th>
+          <th scope="col" style={{ width: '17%' }}>Sessions</th>
+          <th scope="col" style={{ width: '38%' }}>State</th>
+          <th scope="col" style={{ width: '4%' }}><span class="sr-only">Remove</span></th>
+        </tr></thead>
+        <tbody>{shown.map((k) => {
+          if (removing === k.id) return (
+            <tr key={k.id}><td colSpan={5}><div class="stack-2" role="group" aria-label={`Stop showing ${k.name}?`}>
+              <b>Stop showing {k.name} in Ask Shalom?</b>
+              <span class="small">Its sessions leave the menu. In {k.name} itself they stay as they are{k.id === 'claude' && link !== 'missing' ? ', and the Claude Code extension stays too' : ''}. You can add it again any time.</span>
+              <span class="ask-actions"><button class="btn btn-hi" onClick={() => remove(k.id)}>Stop showing it</button><button class="btn btn-outline" onClick={() => setRemoving('')}>Cancel</button></span>
+            </div></td></tr>
+          )
+          const a = agents?.find((x) => x.program === k.id), n = (a?.sessions ?? []).filter((x) => !x.archived).length
+          return (
+            <tr key={k.id}>
+              <th scope="row"><span class="program">{k.icon}{k.name}</span></th>
+              <td>{a?.name ?? '…'}</td>
+              <td>{!a ? '…' : a.error ? '—' : n}</td>
+              <td>{a?.error ? <span class="err small">{a.error}</span> : <div class="stack-2">
+                <span class="ok">Added</span>
+                {k.id === 'claude' && <LinkSetup link={link} setLink={setLink} />}
+              </div>}</td>
+              <td><button class="icon-btn" aria-label={`Stop showing ${k.name}`} title="Stop showing it. Your sessions stay as they are" onClick={() => setRemoving(k.id)}>×</button></td>
+            </tr>
+          )
+        })}</tbody>
+      </table>
+    )}
+    {rest.length > 0 && <div class="program-more"><span class="muted">{shown.length ? 'Not added:' : 'Add:'}</span>{rest.map((k) => <button key={k.id} class="btn btn-outline btn-sm" onClick={() => onAdd(k.id)}>{k.name}…</button>)}</div>}
+  </>
+}
 
 function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
   const [targets, setTargets] = useState<TargetView[] | null>(null)
@@ -90,7 +150,8 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
     return () => { clearInterval(t); clearInterval(r) }
   }, [])
 
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState('') // 'all', or the kind to begin with
+  const clusters = targets?.filter((t) => t.ref.platform !== 'local') ?? []
   const [removing, setRemoving] = useState('') // asked for, not confirmed yet
   const remove = async (name: string) => {
     setRemoving('')
@@ -123,12 +184,17 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
 
       <section class="section">
         <div class="row-between">
-          <h2>Your targets</h2>
-          <button class="btn btn-primary" onClick={() => setAdding(true)}>Add a target…</button>
+          <h2>On this Mac</h2>
+          <button class="btn btn-primary" onClick={() => setAdding('all')}>Add a target…</button>
         </div>
         {error && <p class="form-error" role="alert">{error}</p>}
-        {targets && targets.length === 0 && <p class="note">None yet. Add this Mac, or a cluster your agents run on.</p>}
-        {targets && targets.length > 0 && (
+        {targets && <Programs mac={targets.find((t) => t.ref.platform === 'local')} link={link} setLink={setLink} onAdd={setAdding} onSettings={onSettings} onChange={load} />}
+      </section>
+
+      <section class="section">
+        <h2>Clusters</h2>
+        {targets && clusters.length === 0 && <p class="note">None yet. Add one your agents run on.</p>}
+        {clusters.length > 0 && (
           <table class="table">
             <thead><tr>
               <th scope="col" style={{ width: '13%' }}>Target</th>
@@ -140,18 +206,8 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
               <th scope="col" style={{ width: '4%' }}><span class="sr-only">Remove</span></th>
             </tr></thead>
             <tbody>
-              {targets.map((t) => removing === t.ref.name ? (
+              {clusters.map((t) => removing === t.ref.name ? (
                 <RemoveRow key={t.ref.name} t={t} onRemove={() => remove(t.ref.name)} onCancel={() => setRemoving('')} />
-              ) : t.ref.platform === 'local' ? (
-                <tr key={t.ref.name}>
-                  <th scope="row">{t.ref.name}</th>
-                  <td>{platformLabel(t.ref.platform)}</td>
-                  <td>Your own sessions in {names(t.ref.context)}</td>
-                  <td class={!shows(t.ref.context, 'claude') ? 'muted' : link === 'installed' ? 'ok' : 'muted'}>{!shows(t.ref.context, 'claude') ? '—' : link === 'installed' ? 'Claude Code extension installed' : link === 'old' ? 'Claude Code extension, out of date' : 'No extension'}</td>
-                  <td>{t.error ? <span class="err small">{t.error}</span> : shows(t.ref.context, 'claude') && <LinkSetup link={link} setLink={setLink} />}</td>
-                  <td class="muted">—</td>
-                  <td><button class="icon-btn" aria-label={`Remove ${t.ref.name}`} title="Stop showing it. Your sessions stay as they are" onClick={() => setRemoving(t.ref.name)}>×</button></td>
-                </tr>
               ) : (
                 <tr key={t.ref.name}>
                   <th scope="row">{t.ref.name}</th>
@@ -183,7 +239,7 @@ function Targets({ onSettings }: { onSettings: (s: Settings) => void }) {
         )}
       </section>
 
-      {adding && targets && <AddTarget targets={targets} link={link} setLink={setLink} onSettings={onSettings} onChange={load} onClose={() => { setAdding(false); void load() }} />}
+      {adding && targets && <AddTarget first={adding} targets={targets} link={link} setLink={setLink} onSettings={onSettings} onChange={load} onClose={() => { setAdding(''); void load() }} />}
 
       <p class="note">Ask Shalom keeps only which contexts you picked, on this Mac. Your credentials stay in your Kevaso config and kubeconfig. Agents, sessions and health are read live from each target.</p>
     </main>

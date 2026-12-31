@@ -102,6 +102,9 @@ button:disabled { cursor: default; }
 .table { width: 100%; font-size: 14px; border-collapse: separate; border-spacing: 0; overflow: clip; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
 .table th[scope="col"] { text-align: left; padding: 11px 14px; font-weight: 500; color: var(--muted); font-size: 13px; border-bottom: 1px solid var(--line); }
 .table th[scope="row"] { text-align: left; padding: 12px 14px; font-weight: 600; }
+.program { display: flex; align-items: center; gap: 10px; }
+.program svg { width: 22px; height: 22px; flex: none; }
+.program-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
 .table td { padding: 12px 14px; vertical-align: middle; }
 .table tbody tr:not(:last-child) > * { border-bottom: 1px solid var(--line); }
 .mono { font-family: var(--font-mono); font-size: 12px; }
