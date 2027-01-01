@@ -13,13 +13,13 @@ function Link({ href, children }: { href: string; children: ComponentChildren })
 
 // Code, and a link to a file, open the file when it is one the session made or read.
 function Code({ text }: { text: string }) {
-  const open = useFile(text)
-  return open ? <button type="button" class="path-link" title={`Open ${text}`} onClick={(e) => { e.stopPropagation(); open() }}><code>{text}</code></button> : <code>{text}</code>
+  const file = useFile(text)
+  return file ? <button type="button" class="path-link" title={`Open ${text}`} onContextMenu={file.menu} onClick={(e) => { e.stopPropagation(); file.open() }}><code>{text}</code></button> : <code>{text}</code>
 }
 
 function FileLink({ path, children }: { path: string; children: ComponentChildren }) {
-  const open = useFile(path)
-  return open ? <button type="button" class="path-link" title={`Open ${path}`} onClick={(e) => { e.stopPropagation(); open() }}>{children}</button> : <>{children}</>
+  const file = useFile(path)
+  return file ? <button type="button" class="path-link" title={`Open ${path}`} onContextMenu={file.menu} onClick={(e) => { e.stopPropagation(); file.open() }}>{children}</button> : <>{children}</>
 }
 
 const inlineRE = /\[([^\]\n]+)\]\(((?:~?\/|\.{0,2}\/)?[^\s():]+\.[A-Za-z0-9]{1,6})\)|((?:~\/|\/)[\w.@+-]+(?:\/[\w.@+-]+)*\.[A-Za-z][A-Za-z0-9]{0,5}(?![\w/]))|(`+)(.+?)\4(?!`)|\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)([^*\n]+?)\*(?![\w*])|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()`]+[^\s<>()`.,;:!?'"])/

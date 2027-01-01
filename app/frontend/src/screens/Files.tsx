@@ -7,28 +7,29 @@ import { Backend } from '../api'
 import type { File, FileView, PaneRef } from '../api'
 import { Doc } from '../markdown'
 import { errText } from './common'
+import { fileMenu } from './FileMenu'
 
 const Pdf = lazy(() => import('./Pdf')) // pdf.js comes only when it is wanted
 
-type Open = { files: File[]; open: (path: string) => void }
+type Open = { files: File[]; open: (path: string) => void; here?: PaneRef } // here: the session, when its files are on this computer
 export const Files = createContext<Open>({ files: [], open: () => {} })
 
 const kindName: Record<string, string> = { page: 'Page', pdf: 'PDF', image: 'Picture', doc: 'Document', md: 'Page', data: 'Data', code: 'Code' }
 
 // The file a piece of text names: its path, or its name when only one file has it.
-export function useFile(text: string): (() => void) | null {
-  const { files, open } = useContext(Files)
+export function useFile(text: string): { open: () => void; menu?: (e: MouseEvent) => void } | null {
+  const { files, open, here } = useContext(Files)
   const t = text.trim().replace(/:\d+(:\d+)?$/, '')
   if (!t || t.length > 400) return null
   const named = files.filter((f) => f.name === t)
   const f = files.find((x) => x.path === t) ?? (named.length === 1 ? named[0] : undefined)
-  return f ? () => open(f.path) : null
+  return f ? { open: () => open(f.path), menu: here && ((e) => fileMenu(e, here, f.path, () => open(f.path))) } : null
 }
 
 export function FileCard({ file }: { file: File }) {
-  const { open } = useContext(Files)
+  const { open, here } = useContext(Files)
   return (
-    <button class="file-card" onClick={() => open(file.path)} title={file.path}>
+    <button class="file-card" onClick={() => open(file.path)} onContextMenu={here && ((e) => fileMenu(e, here, file.path, () => open(file.path)))} title={file.path}>
       <span class={`file-icon k-${file.kind}`} aria-hidden="true">{(file.name.split('.').pop() ?? '').slice(0, 4)}</span>
       <span class="file-text"><b>{file.name}</b><span>{kindName[/\.md$/i.test(file.name) ? 'md' : file.kind] ?? 'File'}</span></span>
       <span class="file-open">Open</span>
@@ -94,7 +95,7 @@ export function FileViewer({ pane, path, beside, onClose }: { pane: PaneRef; pat
   const run = (f: () => Promise<unknown>) => { setNote(''); setError(''); f().catch((e) => setError(errText(e))) }
   return (
     <div class="viewer" role="region" aria-label={name}>
-      <div class="viewer-head">
+      <div class="viewer-head" onContextMenu={view?.here ? (e) => fileMenu(e, pane, path) : undefined}>
         {!beside && <button class="back-btn" onClick={onClose}>← Back</button>}
         <b title={`${path}\nIt follows the file: what the agent changes shows up here`}>{name}</b>
         <span class="grow" />

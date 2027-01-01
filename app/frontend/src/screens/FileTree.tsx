@@ -5,6 +5,7 @@ import type { FolderEntry, FolderView, PaneRef } from '../api'
 import { FolderIcon } from '../icons'
 import { errText } from './common'
 import { Divider, useSize } from './Divider'
+import { fileMenu } from './FileMenu'
 import { FileViewer } from './Files'
 
 const often = 4000 // ms between looks: what the agent makes shows up by itself
@@ -95,11 +96,12 @@ export function FileTree({ pane, dirs, setDirs, file, onFile }: { pane: PaneRef;
       {error && <p class="form-error" role="alert">{error}</p>}
       {!view && !error && <p class="note">Opening…</p>}
       {onlyChanged && !changes.length && <p class="note">Nothing changed since the last commit.</p>}
-      <div class="tree" role="tree" aria-label={view ? `Files in ${view.root}` : 'Files'} ref={box} onKeyDown={keys}>
+      <div class="tree" role="tree" aria-label={view ? `Files in ${view.root}` : 'Files'} ref={box} onKeyDown={keys} onContextMenu={(e) => fileMenu(e, pane, '')}>
         {rows.map((r) => r.note ? <div key={r.e.path} class="tree-note" style={{ '--level': r.level }}>{r.note}</div> : (
           <button key={r.e.path} data-path={r.e.path} role="treeitem" aria-level={r.level} aria-expanded={r.e.dir && !onlyChanged ? !!r.open : undefined} aria-selected={r.e.path === file} aria-disabled={!canOpen(r.e)}
             tabIndex={r === here ? 0 : -1} style={{ '--level': r.level }} class={[r.e.ignored && 'ignored', r.e.closed && 'closed', r.e.change && `is-${r.e.change}`].filter(Boolean).join(' ')}
-            title={r.e.closed ? `${r.e.path}\nIt may hold a sign-in or a key, or leads out of the folder, so it isn't opened here` : [r.e.path, changeWords[r.e.change ?? '']].filter(Boolean).join('\n')} onClick={() => press(r.e)}>
+            title={r.e.closed ? `${r.e.path}\nIt may hold a sign-in or a key, or leads out of the folder, so it isn't opened here` : [r.e.path, changeWords[r.e.change ?? '']].filter(Boolean).join('\n')} onClick={() => press(r.e)}
+            onContextMenu={(e) => { setAt(r.e.path); fileMenu(e, pane, r.e.path, canOpen(r.e) ? () => press(r.e) : undefined, r.e.change === 'deleted') }}>
             <span class="tree-turn" aria-hidden="true">{r.e.dir && !onlyChanged && !r.e.closed ? (r.open ? '▾' : '▸') : ''}</span>
             {r.e.dir && <FolderIcon />}
             <span class="tree-name">{onlyChanged ? <>{r.e.name}<small>{r.e.path.slice(0, -r.e.name.length - 1)}</small></> : r.e.name}</span>

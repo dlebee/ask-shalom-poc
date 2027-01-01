@@ -55,6 +55,16 @@ func installed() (out []App) {
 	return append(out, App{"Finder", "/System/Library/CoreServices/Finder.app"})
 }
 
+// Reveal shows a file or folder in the Finder, selected.
+func Reveal(path string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if exec.CommandContext(ctx, "/usr/bin/open", "-R", path).Run() != nil {
+		return errors.New("the Finder can't show that")
+	}
+	return nil
+}
+
 // front goes by open: macOS lets that bring another program forward also while this one is in the back, and it brings back a
 // window that was put away.
 func front(a App) error {

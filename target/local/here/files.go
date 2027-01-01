@@ -12,7 +12,7 @@ import (
 )
 
 // Read reads a file for the owner to look at; one that isn't a full path is looked for in dirs. Whoever calls it has
-// checked that the session mentions it.
+// checked that the session mentions it. Of one that is too big it still tells where it is.
 func Read(home string, dirs []string, path string, limit int) (string, []byte, error) {
 	var at []string
 	switch rest, ok := strings.CutPrefix(path, "~/"); {
@@ -38,7 +38,7 @@ func Read(home string, dirs []string, path string, limit int) (string, []byte, e
 			continue
 		}
 		if st.Size() > int64(limit) {
-			return "", nil, target.ErrTooBig
+			return p, nil, target.ErrTooBig
 		}
 		f, err := os.Open(p)
 		if err != nil {

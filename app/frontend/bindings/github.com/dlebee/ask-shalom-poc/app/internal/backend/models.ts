@@ -331,6 +331,11 @@ export interface FileView {
      * Browser: it can also be opened outside the app.
      */
     "browser"?: boolean;
+
+    /**
+     * Here: it is on this computer, so the Finder can show it.
+     */
+    "here"?: boolean;
 }
 
 export interface PaneOutput {

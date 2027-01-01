@@ -168,7 +168,7 @@ export function Wheel({ of, info, pane, own, stops, s, doing, forks, forksOpen, 
         <div class="wheel-is" aria-live="polite"><span>{is.text}</span>
           {!['Ready', 'Asleep', 'Failed', s.waiting ? '' : null].includes(now) && !asks && <span class="wheel-doing" title={now}>{now}</span>}</div>
         {noChat ? <p class="muted">This session keeps no conversation. Open it to see its terminal.</p>
-          : <Files.Provider value={{ files: talk?.files ?? [], open: (path) => { onClose(); onOpen(path) } }}><SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[...sent, ...kept.map((x) => x.text)]} late={[...late, ...kept.filter((x) => x.later).map((x) => x.text)]} onSeen={setSent}
+          : <Files.Provider value={{ files: talk?.files ?? [], open: (path) => { onClose(); onOpen(path) }, here: own ? pane : undefined }}><SessionChat pane={pane} own={own} talk={talk} agent={pane.agent} sent={[...sent, ...kept.map((x) => x.text)]} late={[...late, ...kept.filter((x) => x.later).map((x) => x.text)]} onSeen={setSent}
               onNow={(t) => { tried(Backend.SendNow(pane, t)).then(() => setLate((l) => l.filter((x) => x !== t)), () => {}) }} onAnswer={(yes) => { tried(Backend.AnswerSession(pane, yes)).catch(() => {}) }} /></Files.Provider>}
         {!says && <span class="wheel-wait">Thinking of replies…</span>}
         {!!says?.replies?.length && !sent.length && <div class="wheel-replies" role="group" aria-label="Suggested replies">{says.replies.map((r) => <button key={r} title="Send this. Suggested by the model on this Mac" onClick={() => send(r)}>{r}</button>)}</div>}

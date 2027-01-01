@@ -7,6 +7,7 @@ import { Backend, EV, on } from '../api'
 import type { Settings, AgentView, SessionView, AppInfo, ChatEntry, FileAt, PaneOutput, PaneRef, Renamed } from '../api'
 import { Brand, ChartIcon, CubeIcon, FolderIcon, Logo, MenuIcon, SlidersIcon, PlusIcon } from '../icons'
 import { agentColor } from '../agentColor'
+import { FileMenus } from './FileMenu'
 import { type Folder, type Group, HOME, byWorkspace, folderKey, sessionsIn, canStart, canStop, forksOf, isComputer, needsYou, recent, shownState, workspaceOf } from '../workspaces'
 import { AgentScreen, StartSession, type StartAt } from './Agent'
 import { type OpenMenu, type Hand, type SetDone, MoreButton, HandButton, ReachButton, canBeDone, clock, useArchive } from './Archive'
@@ -172,6 +173,7 @@ export function MainScreen({ info, agents: everything, onSettings, onChanged, on
         )}
       </div>
       {ui}
+      <FileMenus />
       {starting && <StartSession at={starting} agents={agents} onNewAgent={onNewAgent} onClose={() => setStarting(null)} onStarted={(p) => { if (space) openBeside(p); else setSelected(p) }} />}
     </>
   )
@@ -596,7 +598,7 @@ function LiveSession({ s, pane, workspace, own, file, small, onFile, onOpen }: {
       </div>}
       {!file && <PaneNote note={talk?.note} progress={talk?.progress} count={talk?.count} />}
       {!file && page && <PanePage pane={pane} page={page} onOpen={() => onFile(page.path)} />}
-      <Files.Provider value={{ files: talk?.files ?? [], open: onFile }}>
+      <Files.Provider value={{ files: talk?.files ?? [], open: onFile, here: own ? pane : undefined }}>
       {file ? <FileViewer key={file} pane={pane} path={file} onClose={() => onFile('')} />
         : !own && talk && !talk.error && !talk.available ? <LiveTerm pane={pane} />
         : list ? <FileList files={made} />
@@ -704,7 +706,7 @@ function Direct({ typing, wants, setDone: finish, hand, reach, onMenu, info, pan
         </div>
       </div>
       {agent && <SignInCard agent={agent} />}
-      <Files.Provider value={{ files: talk?.files ?? [], open: show }}>
+      <Files.Provider value={{ files: talk?.files ?? [], open: show, here: own ? pane : undefined }}>
       <div class="split" ref={body}>
         {(!right || wide) && <div class="split-talk">
           {(talk?.note || page) && <div class="pane-line"><PaneNote note={talk?.note} progress={talk?.progress} count={talk?.count} />{page && shown !== page.path && <PanePage pane={pane} page={page} onOpen={() => show(page.path)} />}</div>}

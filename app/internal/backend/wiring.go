@@ -61,6 +61,7 @@ type Wiring struct {
 	Window func() unsafe.Pointer
 	// CallsFile is where the length of calls with GPT Live is kept, "" for nowhere. Calls are some to begin with.
 	CallsFile string
+	Reveal    func(path string) error // shows a file in the Finder; nil: there is none
 	Calls     []Call
 }
 

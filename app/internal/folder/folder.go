@@ -107,6 +107,22 @@ func inside(root, rel string) (string, error) {
 	return in, nil
 }
 
+// At is where something in the folder is, "" being the folder itself. A link is told as it is, not where it leads.
+func At(dir, rel string) (string, error) {
+	root, err := rootOf(dir)
+	if err != nil {
+		return "", err
+	}
+	if rel != "" && !filepath.IsLocal(rel) {
+		return "", target.ErrNoFile
+	}
+	at := filepath.Join(root, rel)
+	if _, err := os.Lstat(at); err != nil {
+		return "", target.ErrNoFile
+	}
+	return at, nil
+}
+
 // Read reads a file that is in dir, and says where it is.
 func Read(dir, rel string, limit int) (string, []byte, error) {
 	top, err := rootOf(dir)

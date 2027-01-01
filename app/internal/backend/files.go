@@ -45,6 +45,8 @@ type FileView struct {
 	Web bool `json:"web,omitempty"`
 	// Browser: it can also be opened outside the app.
 	Browser bool `json:"browser,omitempty"`
+	// Here: it is on this computer, so the Finder can show it.
+	Here bool `json:"here,omitempty"`
 }
 
 // FileAt says that Shalom wants a file shown.
@@ -121,12 +123,12 @@ var outside = regexp.MustCompile(`(?i)<(?:script|img|iframe|video|audio|source|e
 
 // OpenFile reads a file to show it. have is the version you show already, or "".
 func (b *Backend) OpenFile(p PaneRef, path, have string) (FileView, error) {
-	f, data, err := b.fetch(p, path)
+	f, at, data, err := b.fetchAt(p, path)
 	if err != nil {
 		return FileView{}, err
 	}
 	sum := sha256.Sum256(data)
-	v := FileView{File: f, Size: len(data), Browser: inBrowser(f), Version: hex.EncodeToString(sum[:8])}
+	v := FileView{File: f, Size: len(data), Browser: inBrowser(f), Here: at != "", Version: hex.EncodeToString(sum[:8])}
 	if v.Same = v.Version == have; v.Same {
 		return v, nil
 	}
@@ -190,6 +192,48 @@ func (b *Backend) OpenFileOutside(p PaneRef, path string) error {
 		return err
 	}
 	return application.Get().Browser.OpenFile(local)
+}
+
+// ShowInFinder opens the folder a file of this computer is in, with the file selected. The path is one the session names or shows,
+// or one from the list of its folder, folders too, and "" for that folder itself. Nothing is read.
+func (b *Backend) ShowInFinder(p PaneRef, path string) error {
+	at, err := b.whereIs(p, path)
+	if err != nil {
+		return err
+	}
+	if b.w.Reveal == nil {
+		return errors.New("not with demo data")
+	}
+	return b.w.Reveal(at)
+}
+
+func (b *Backend) whereIs(p PaneRef, path string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	sc, err := b.sessions(p)
+	if err != nil {
+		return "", err
+	}
+	defer sc.Close()
+	if in, ok := sc.(target.Folders); ok && (path == "" || filepath.IsLocal(path)) {
+		if dir, err := in.Folder(ctx, p.Session); err == nil {
+			if at, err := folder.At(dir, path); err == nil {
+				return at, nil
+			}
+		}
+	}
+	here, ok := sc.(target.Here)
+	if !ok {
+		return "", errors.New("that file isn't on this computer")
+	}
+	if _, err := named(ctx, sc, p.Session, path); err != nil {
+		return "", err
+	}
+	at, _, err := here.ReadHere(ctx, p.Session, path, 0) // where it is, not what is in it
+	if err != nil && !errors.Is(err, target.ErrTooBig) {
+		return "", err
+	}
+	return at, nil
 }
 
 // ChooseFolder has the user choose or make a folder in the system's own window, beginning at from; "" when cancelled.

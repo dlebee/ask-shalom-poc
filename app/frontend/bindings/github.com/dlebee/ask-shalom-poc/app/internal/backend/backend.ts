@@ -702,6 +702,14 @@ export function ShellBusy(id: string): $CancellablePromise<boolean> {
 }
 
 /**
+ * ShowInFinder opens the folder a file of this computer is in, with the file selected. The path is one the session names or shows,
+ * or one from the list of its folder, folders too, and "" for that folder itself. Nothing is read.
+ */
+export function ShowInFinder(p: $models.PaneRef, path: string): $CancellablePromise<void> {
+    return $Call.ByID(3783513866, p, path);
+}
+
+/**
  * ShowPage puts a page over that part of the window, and the others away.
  */
 export function ShowPage(id: string, at: browser$0.Place): $CancellablePromise<void> {
